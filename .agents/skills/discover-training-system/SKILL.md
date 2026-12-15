@@ -10,9 +10,21 @@ metadata:
   tags: [discover, hardware, topology, nvlink, infiniband, numa, single-node, multi-node, h100-80gb]
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：核对训练硬件、拓扑、有效环境及执行路径；不用于无关文档/配置任务，不自动启动训练或接入上游 harness。
+- **输入与前置条件**：目标 checkout/revision、输入、资源预算、硬件/框架和预先约定的验收；先读该 Skill 的 UPSTREAM.md，核对上游专用接口和未验证项。
+- **工作流程**：读取 skills/discover-training-system/SKILL.md 和来源；按目标环境适配方法，保留对照与失败记录，不照搬固定阈值。
+- **验证**：实际进程 affinity、NUMA、版本和 backend 路径证据；不以配置存在证明执行；无环境时列出 not_run/blocked，不以结构验证替代实际结果。
+- **交付证据**：实际命令、双方版本与环境、原始日志/样本、结果与限制、未执行原因；候选改进需人工审查，不自动提交发布。
+<!-- END LOCAL CONTRACT -->
+
 ## 本仓库适配（使用前读取）
 
 本 Skill 为 InfraRSI 上游流程的本地迁入版本。先读[来源与本地适配边界](UPSTREAM.md)：下文 harness 接口、固定阈值、允许动作与历史案例只适用于其原环境，不自动成为本仓库要求或执行授权。没有目标设备或工具时报告未验证，不伪造 receipt。
+
+跨后端任务将下文 GPU/NCCL 特有问题模型映射到实际后端，但不继承参数和能力。Ascend 任务读取 [910C 能力矩阵](../../../docs/backends/ascend910c.md)，CUDA 任务读取 [CUDA 能力记录](../../../docs/backends/cuda.md)；逐项记录 supported_and_tested、declared_not_tested、unsupported 或 unknown。特性必须通过实际进程、调用计数或 trace 探针确认，未知能力不得转换为已验证。
 
 
 # Discover the training system

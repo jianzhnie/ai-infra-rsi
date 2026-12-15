@@ -3,6 +3,16 @@ name: sglang-code-cleanup
 description: Audit and clean up SGLang production code -- dead or unreachable code, duplicate implementations, redundant flags and env vars, compatibility shims, misplaced modules, wrong hardware gates -- using a catalog of patterns from this repo's refactor and cleanup PRs, RFCs and reverts, and the evidence bar those PRs were held to. Use when asked to clean up or simplify an area, remove dead code, dedupe kernels or helpers, retire a flag, env var, backend or feature, or review a cleanup or refactor PR.
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：按 sglang-code-cleanup 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/sglang-code-cleanup/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：证明候选非动态注册或公共依赖，执行受影响行为回归；无法证明的删除保留并报告。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 ## Applicability
 
 Paths and pattern history below refer to a target SGLang checkout. Use the user's selected base and scope; do not merge main, rewrite commits or publish a PR without authorization. Import walks and test collection execute target code: inspect and isolate them first. A low reference count is a candidate, not proof of dead code; check dynamic registration, public users and supported platforms. Apply the catalog only when its contract exists in the target project.

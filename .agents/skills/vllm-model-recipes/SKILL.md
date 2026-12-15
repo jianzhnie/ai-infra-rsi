@@ -3,6 +3,16 @@ name: vllm-model-recipes
 description: Find vLLM deployment recipes and configs for LLMs and Hugging Face models by model and hardware. Use for recipe lookup, creation, and updates.
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：按 vllm-model-recipes 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/vllm-model-recipes/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：核对官方配置来源、硬件/拓扑和验证状态，查询不启动服务；改写 recipe 需目标环境验证。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 # Model Recipes
 
 Model serving recipes are maintained in the upstream vLLM repository's

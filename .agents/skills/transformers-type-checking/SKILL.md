@@ -3,6 +3,16 @@ name: transformers-type-checking
 description: Fixes broken typing checks detected by ty, make typing, or make check-repo. Use when typing errors appear in local runs, CI, or PR logs.
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：按 transformers-type-checking 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/transformers-type-checking/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：运行目标 Transformers 的类型检查和受影响测试，报告残余类型错误；不套用到其他类型工具。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 # Add Or Fix Type Checking
 
 ## Input

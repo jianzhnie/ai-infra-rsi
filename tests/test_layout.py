@@ -57,6 +57,10 @@ class LayoutTests(unittest.TestCase):
                 str(p.relative_to(ROOT / ".agents"))
                 for p in (ROOT / ".agents" / folder).glob("*.md")
             )
+        catalog = (ROOT / "docs/skill-catalog.md").read_text()
+        links.extend(
+            re.findall(r"\]\(\.\./\.agents/(skills/[^)]+/SKILL\.md)\)", catalog)
+        )
         expected.update(
             "skills/" + str(p.relative_to(ROOT / ".agents/skills"))
             for p in (ROOT / ".agents/skills").glob("*/SKILL.md")

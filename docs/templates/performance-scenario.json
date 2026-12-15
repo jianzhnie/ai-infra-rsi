@@ -1,0 +1,13 @@
+{
+  "scenario_id": "replace-with-stable-task-id",
+  "domain": "training",
+  "objective": "Replace with the measured objective, workload and invariants",
+  "hardware": "Replace with actual hardware and software versions",
+  "has_baseline": false,
+  "symptoms": ["low_mfu", "communication_exposed"],
+  "budget": {
+    "max_experiments": 5,
+    "max_device_hours": 8,
+    "max_wall_seconds": 7200
+  }
+}

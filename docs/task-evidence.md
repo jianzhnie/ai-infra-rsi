@@ -12,7 +12,119 @@
 
 性能证据另行记录 baseline/candidate、模型与输入 revision、硬件数量和拓扑、驱动/runtime/compiler/framework 版本、dtype、shape、并发与并行配置、计时边界、缓存和 graph 模式、warmup、重复次数、原始样本及波动。禁止把 profiler 数据直接代替正式 benchmark。环境指纹只采集明确列出的非敏感字段，不保存全部环境变量或凭证。
 
-性能记录字段的合成示例见 `tests/test_benchmark.py` 的 `sample()`，仅用于格式测试，不是硬件测量。运行 `python scripts/validate_benchmark.py <report.json>`，校验 latency 记录的单位、重复样本、版本及固定环境字段，输出 median、范围和环境 SHA-256。当前仅支持延迟，不将吞吐量倒数当加速比。环境 hash 表示字段一致性，不证明环境真实或完整；硬件证据仍需实际采集。
+性能记录字段的合成示例见 `tests/test_benchmark.py` 的 `sample()` 和 `sample_v2()`，仅用于格式测试，不是硬件测量。运行 `python scripts/validate_benchmark.py <report.json>`。v1 保持原 latency 单位、重复样本、不同 revision 和固定环境字段行为，输出 median、范围和环境 SHA-256。
+
+Benchmark v2 支持 `effective_tokens_per_second`、`mfu`、`goodput`、`latency` 和 `peak_memory_bytes`，由 `objective.direction` 明确 maximize/minimize。根字段为 `version`、`task_id`、`objective`、`workload`、`measurement`、`arms`；arms 依次包含 baseline 和 candidate，每个 arm 记录 `code_revision`、64 位十六进制 `config_hash`、环境产物路径和实际环境，因此允许同 commit 不同配置，但两者标识不能完全相同。正式测量至少三次，样本数与 repeats 一致且关闭 profiler。
+
+v2 的主指标原始样本位于 `raw_metrics.samples`，单位由指标注册表限定；goodput 等允许合法零值，latency 必须为正。`objective.constraints` 同时约束双方，主指标以外的实测约束值放在 `raw_metrics.constraint_metrics`。`objective.acceptance` 可预先设置 `minimum_relative_improvement` 和 `max_relative_spread`。校验器输出双方统计、逐 arm 环境 hash、相对改善、波动、约束结果以及 accepted/rejected/inconclusive；accepted 仍需独立复测与人工晋级，不表示真实设备性能已验证。
+
+环境 hash 表示字段一致性，不证明环境真实或完整；硬件证据仍需实际采集。吞吐跨窗口用 `sum(work)/sum(time)` 聚合，请求延迟分位数从原始请求计算，不能平均多个 P99。
+
+## Serving 原始请求与 SLO goodput
+
+每个请求记录 `request_id`、`status`、`ttft_ms`、`latency_ms`、`output_tokens`。failed/timeout 的测量字段为 null；成功请求至少一个 output token。TPOT 仅对输出 token 数大于一的请求计算，若 SLO 包含 TPOT，单 token 请求不满足该约束。
+
+使用以下命令从原始请求计算 p50/p95/p99、失败数、输出 tokens/s 和满足全部 SLO 的 goodput，不平均多个窗口的 P99：
+
+```bash
+python3 scripts/analyze_serving.py requests.json --window-seconds 60 --slo slo.json
+```
+
+SLO 文件包含可空的 `max_ttft_ms`、`max_tpot_ms`、`max_latency_ms`。固定到达模型、输入/输出分布、采样、缓存和资源后，将多次独立窗口的 goodput 原始值交给 Benchmark v2；格式校验不证明请求或服务日志真实。
+
+多到达率调度比较将每点的 `label`、`arrival_rate_rps` 和上述完整汇总组成数组，运行 `python3 scripts/analyze_serving_curve.py curve.json`。输出逐点 goodput/arrival、失败率、吞吐、p99 和最佳观测点；该点不是容量估计，未测到达率不得插值宣称结果。
+
+容量选择另记录目标 goodput，以及每个实测配置的设备数、每设备小时成本、goodput 和输出 tokens/s，运行 `python3 scripts/plan_serving_capacity.py capacity.json`。工具仅从满足目标的实测点选择最低小时成本，并计算 cost/1M output tokens；无满足点时明确返回，不外推设备数。
+
+## Kernel Fusion
+
+逐 workload 记录 baseline/fused 延迟、理论字节流量、launch 数、forward_status 和 backward_status，运行 `python3 scripts/analyze_kernel_fusion.py fusion.json`。输出 speedup、bytes saved、launches removed 和门禁。
+
+forward/backward failed 或候选更慢为 rejected，必需验证 not_run 为 inconclusive；仅推理可将 backward 标为 not_applicable。launch 减少和局部 speedup 都不代替实际执行路径及端到端验证。
+
+## 精度与量化
+
+逐 workload 记录 dtype、baseline/candidate 延迟和质量、质量阈值/方向、backend_verified、实际 Kernel 路径及双方峰值字节，运行 `python3 scripts/analyze_quantization.py quantization.json`。质量值可为负，maximize/minimize 分别解释阈值。
+
+backend 未验证、质量失败或候选不慢于 baseline 为 rejected；质量证据缺失为 inconclusive。训练另验梯度/master/optimizer、loss 和恢复，推理另验输出与完整 goodput，局部加速不能替代这些门禁。
+
+## Speculative Decoding
+
+逐 workload 记录 baseline/speculative 全耗时、drafted/accepted tokens、target forward calls 和可空 `outputs_match`，运行 `python3 scripts/analyze_speculative_decoding.py speculative.json`。speculative 耗时必须包含 draft、target verification、调度、传输和回退。
+
+输出接受率、每 target 调用接受 token、端到端 speedup 和门禁。接受率为零合法；输出 false 或候选不慢于 baseline 为 rejected，未知输出为 inconclusive，不能仅凭高接受率宣称加速。
+
+## Graph capture/replay
+
+逐 shape 记录 `shape_key`、eager/replay/capture 毫秒、fallback 次数、双方峰值字节和可空的 `outputs_match`，运行 `python3 scripts/analyze_graph_execution.py graph.json`。输出 speedup、capture、显存增量和 accepted/rejected/inconclusive。
+
+capture 不摊入稳态 speedup；输出 false 或 replay 不慢于 eager 为 rejected，输出证据 null 为 inconclusive。shape 局部 accepted 不代表完整 update、RL iteration 或 Serving goodput 通过。
+
+## KV cache 命中与 block 利用率
+
+以全局 `block_size` 和逐请求 `request_id`、`prefix_tokens`、`cached_prefix_tokens`、`sequence_tokens`、`allocated_blocks` 记录 KV 观察，运行 `python3 scripts/analyze_kv_cache.py kv.json`。输出 prefix hit ratio、allocated/unused tokens 和 block utilization；零总前缀的 hit ratio 为 null。
+
+cached prefix 不能超过 prefix，allocated blocks 必须容纳 sequence。统计不证明 cache correctness、请求隔离或输出一致，优化仍需独立数值、preemption/长上下文和完整 Serving A/B。
+
+## 模型 MFU/HFU 账本
+
+MFU 使用完整窗口的理论有效模型 FLOPs，不包含额外重计算；HFU 使用实际执行 FLOPs，包含重计算。输入记录 `effective_tokens`、`wall_seconds`、`theoretical_model_flops`、可空的 `actual_executed_flops`、逐设备 `device_peak_flops_per_second` 和 `peak_source`：
+
+```bash
+python3 scripts/compute_mfu.py mfu-ledger.json
+```
+
+输出 MFU、HFU 或 unknown、全局/每设备有效 tokens/s 和每有效 token 理论 FLOPs。dense、MoE 与长序列的 FLOPs 账本由调用者根据真实模型建立，工具不使用 `6N` 猜测，也不验证峰值或日志真实性。
+
+## MoE 负载分布
+
+逐 expert 记录 post-routing、capacity drop 前的 `expert`、`rank`、`node`、`tokens`，每个 expert 只能有一条 owning 记录。以下命令汇总 expert/rank 的 mean、p95、max/mean、CV 和热点：
+
+```bash
+python3 scripts/analyze_moe_load.py moe-load.json
+```
+
+全零负载的比值为 null。没有 source-rank 记录时跨节点流量为 unknown，不能从 owning rank 推测。路由策略、top-k、capacity 或辅助损失变化属于算法候选，必须与纯系统优化分开验证；完整 T02 还需 token/weight/grad 守恒和 backward。
+
+## Context Parallel 负载
+
+记录 `sequence_tokens`、`cp_size` 和逐 rank `query_tokens`、`key_tokens`、`causal_work_units`，运行 `python3 scripts/analyze_context_parallel.py cp.json`。query token 总和必须等于 sequence，rank 必须完整且从 0 连续编号。
+
+输出 causal work max/mean 和 CV，区分 token 均衡与实际计算均衡。统计不证明 mask/position 正确性；CP 候选还需通信、变长、forward/backward、loss/grad 和恢复验证。
+
+## Pipeline 调度下界
+
+记录 `micro_batches`、逐 stage `stage_times_ms` 和 `measured_update_ms`，运行 `python3 scripts/analyze_pipeline_schedule.py pipeline.json`。`max(stage) × micro_batches` 是关键路径下界，不是精确 bubble；输出未分解的 fill/drain、通信、负载不均和其他开销。
+
+实测 update 低于下界表示记录不一致。调度候选必须固定 GBS/GA、验证梯度和恢复，并用逐 rank 区间继续归因。
+
+## RL rollout 资源成本
+
+逐 workload 记录 policy version、actor/rollout 设备数、wall seconds、生成/接受/过期样本和 reward semantics hash，运行 `python3 scripts/analyze_rl_rollout.py rollout.json`。输出生成/接受速率、accepted samples/device-hour 和 stale ratio，设备成本包含 actor 与 rollout。
+
+accepted=0 合法，accepted+stale 不得超过 generated。该指标用于资源候选比较，不代替训推一致性或完整 iteration 验收。
+
+## RL 完整 iteration
+
+每轮记录显式 `start_ms/end_ms`、`policy_version`、生成/接受/过期样本数，以及 rollout、reward、logprob、update、weight_sync 五阶段区间。所有阶段必须处于 iteration 边界内，避免把工作移到计时之外；重叠阶段使用区间并集，不能直接相加。
+
+```bash
+python3 scripts/analyze_rl_iteration.py iterations.json
+```
+
+输出逐轮 wall/union/idle、accepted samples/s 和 stale ratio。accepted=0 合法，generated=0 时 stale ratio 为 null。优化须固定 rollout n、生成预算、奖励与 policy freshness，局部 rollout 加速不能代替完整 iteration A/B。
+
+## 受控实验账本
+
+每个候选以一行 JSON 记录在 `experiments.jsonl`，字段包括实验/父实验 ID、假设、Skills、代码/config/environment/workload 标识、命令与指标/正确性产物、状态、成本、采用决策、原因和 rollback。状态为 planned/running/passed/failed/blocked/inconclusive，采用决策独立记录 accepted/rejected/not_decided；passed 必须有指标和正确性产物，失败记录不得删除。
+
+预算文件包含 `max_experiments`、`max_device_hours`、`max_wall_seconds`。以下命令只校验账本并计算停止条件，不启动或停止作业：
+
+```bash
+python3 scripts/validate_experiments.py experiments.jsonl --budget budget.json
+```
+
+已有 running 或任一预算达到上限时 `can_start=false`，不得开始新实验。账本和预算通过不证明产物真实性，也不替代独立复测与人工晋级。
 
 ## Skill 回归与人工晋级
 
@@ -28,7 +140,7 @@
 | P0 Skill 和适配回归 | YAML 解析、发现名称、资源链接、索引、共享链接及生成一致性测试 | 新客户端版本的实际加载验证 |
 | P0 工具边界 | 检查失败聚合、安装路径和 ZIP 边界、回滚、保留元数据冲突与链接拒绝回归 | 随实际缺陷继续增加有效用例，不宣称穷尽 |
 | P1 真实任务回归集 | 已定义样例输入、资源与评价要求 | 可复现样例文件与真实 AI Infra 设备失败、Agent 对照仍待采集 |
-| P1 性能环境规范 | 已实现 latency 记录校验、原始样本汇总与固定环境字段 hash | 在目标硬件上验证与归档报告 |
+| P1 性能环境规范 | 已实现 v1 latency 与 v2 多指标校验、逐 arm 环境 hash、配置标识、硬约束和噪声判定 | 在目标硬件上验证与归档报告；真实 Agent 对照尚未执行 |
 | P2 人工晋级 | 已定义对照、成本与退化审查原则 | 真实候选的独立评估记录；尚无自动晋级服务 |
 
 元数据解析依赖开发依赖 PyYAML；不对未知客户端字段施加统一白名单，避免误拒绝合法上游元数据。静态资源与客户端适配测试由统一 pytest 入口运行，不能证明 Agent 会正确执行技能。

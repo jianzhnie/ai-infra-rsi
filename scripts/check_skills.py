@@ -8,14 +8,14 @@ from urllib.parse import unquote, urlsplit
 
 import yaml
 
+if __package__:
+    from scripts.sync_skill_catalog import OUTPUT, render_catalog
+    from scripts.sync_skill_contract_blocks import CONTRACT_FIELDS, synchronize
+else:
+    from sync_skill_catalog import OUTPUT, render_catalog
+    from sync_skill_contract_blocks import CONTRACT_FIELDS, synchronize
+
 ROOT = Path(__file__).resolve().parents[1]
-CONTRACT_FIELDS = (
-    "when_to_use",
-    "preconditions",
-    "workflow",
-    "validation",
-    "deliverables",
-)
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -88,6 +88,12 @@ def check(root: Path = ROOT) -> list[str]:
         errors.append("No skills discovered")
     index = (root / ".agents/README.md").read_text()
     indexed = re.findall(r"\]\(skills/([^/]+)/SKILL\.md\)", index)
+    generated_index = root / OUTPUT
+    if generated_index.exists():
+        indexed += re.findall(
+            r"\]\(\.\./\.agents/skills/([^/]+)/SKILL\.md\)",
+            generated_index.read_text(),
+        )
     for entry in entries:
         try:
             text = entry.read_text()
@@ -117,8 +123,51 @@ def check(root: Path = ROOT) -> list[str]:
                     or not contract[field].strip()
                 ):
                     raise ValueError(f"Missing contract section: {field}")
+            if contract.get("maintenance_status", "experimental") not in (
+                "active",
+                "experimental",
+                "deprecated",
+            ):
+                raise ValueError("Invalid maintenance_status")
+            kind = contract.get("kind", "atomic")
+            if kind not in ("atomic", "workflow"):
+                raise ValueError("Contract kind must be atomic or workflow")
+            requires = contract.get("requires_skills", [])
+            if (
+                not isinstance(requires, list)
+                or any(not isinstance(item, str) or not item for item in requires)
+                or len(set(requires)) != len(requires)
+                or name in requires
+            ):
+                raise ValueError("Invalid requires_skills")
+            if kind == "atomic" and requires:
+                raise ValueError("Atomic skills cannot declare workflow dependencies")
         except (ValueError, yaml.YAMLError) as error:
             errors.append(f"{entry}: {error}")
+    for name, contract in catalog.items():
+        if not isinstance(contract, dict):
+            continue
+        for required in contract.get("requires_skills", []):
+            if required not in names:
+                errors.append(f"{name}: unknown required Skill {required}")
+    visiting = set()
+    visited = set()
+
+    def visit(name: str, path: tuple[str, ...]) -> None:
+        if name in visiting:
+            errors.append(f"Workflow dependency cycle: {' -> '.join((*path, name))}")
+            return
+        if name in visited:
+            return
+        visiting.add(name)
+        for required in catalog.get(name, {}).get("requires_skills", []):
+            if required in names:
+                visit(required, (*path, name))
+        visiting.remove(name)
+        visited.add(name)
+
+    for name in sorted(names):
+        visit(name, ())
     for entry in entries:
         provenance = entry.parent / "INSTALL_SOURCE.json"
         upstreams = [
@@ -200,6 +249,17 @@ def check(root: Path = ROOT) -> list[str]:
                 )
             if not resource.is_relative_to(root.resolve()) or not resource.exists():
                 errors.append(f"{doc}: Missing or escaping resource {target}")
+    catalog_document = root / OUTPUT
+    if catalog_document.exists():
+        try:
+            if catalog_document.read_text() != render_catalog(root):
+                errors.append(f"{catalog_document}: stale generated Skill catalog")
+            for entry in synchronize(root, check=True):
+                errors.append(f"{entry}: stale local contract block")
+        except (KeyError, TypeError, ValueError, yaml.YAMLError) as error:
+            errors.append(
+                f"{catalog_document}: cannot validate generated catalog: {error}"
+            )
     return errors
 
 

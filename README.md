@@ -11,10 +11,23 @@
 | 配置 Claude Code | 根 `CLAUDE.md` 导入 `AGENTS.md`，`.claude/skills` 共享技能；Hooks 按需启用 |
 | 配置 Codex | 根 `AGENTS.md`、`.agents/skills/` 与生成的 `.codex/` 角色配置 |
 | 配置 Gemini | 根 `GEMINI.md` 提供导入入口；目标版本的导入与技能发现仍需验证 |
+| 按实际场景生成优化计划 | [场景路由](docs/scenario-routing.md) → `python3 scripts/route_scenario.py scenario.json` |
 | 选择 Skill 完成任务 | [任务路由](docs/component-skills.md) → [使用样例](docs/skill-examples.md) → 对应 `SKILL.md` |
 | 检查并交付结果 | 下方检查命令与[任务契约、验证报告](docs/task-evidence.md)；逐项记录未执行原因 |
 
 具体部署步骤见[部署说明](docs/deployment.md)。[兼容矩阵](docs/agent-compatibility.md)区分静态检查和真实加载；当前未记录已验证的客户端精确版本。
+
+## 性能优化入口
+
+| 任务 | 组合入口 | 主要交付 |
+| --- | --- | --- |
+| 训练吞吐/MFU | [optimize-training-throughput](.agents/skills/optimize-training-throughput/SKILL.md) | 完整 update、有效 tokens/s、MFU、数值与内存证据 |
+| Serving goodput | [optimize-inference-serving](.agents/skills/optimize-inference-serving/SKILL.md) | 原始请求、SLO goodput、完整负载曲线与质量证据 |
+| RL 完整 iteration | [optimize-rl-throughput](.agents/skills/optimize-rl-throughput/SKILL.md) | accepted samples/s、policy freshness、训推一致性 |
+| MoE 系统 | [optimize-moe-system](.agents/skills/optimize-moe-system/SKILL.md) | 负载偏斜、dispatch/GEMM/combine 与守恒证据 |
+| Kernel 与 Ascend 移植 | [optimize-kernel-end-to-end](.agents/skills/optimize-kernel-end-to-end/SKILL.md)、[port-kernel-to-ascend](.agents/skills/port-kernel-to-ascend/SKILL.md) | 真实 shape、forward/backward、micro 到端到端 A/B |
+
+这些 Workflow 只组合方法，不提供训练、服务或集群执行器。全部 Skill 类型、来源和依赖见[生成的清单](docs/skill-catalog.md)；真实设备任务未执行时保持 `not_run`。
 
 ## 典型任务：优化一个 Triton Kernel
 

@@ -4,6 +4,16 @@ description: 从 GitHub 仓库目录或 SKILL.md 链接迁入完整 Agent Skill�
 license: Apache-2.0
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：按 install-skill-from-github 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/install-skill-from-github/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：检查完整资源、许可、路径与来源，运行结构和相关离线安装器回归；不执行下载代码。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 # 从 GitHub 安装 Skill
 
 使用 [scripts/install-skill-from-github.py](scripts/install-skill-from-github.py)。默认目标是脚本所属的共享技能目录，即本仓库 `.agents/skills/`；不写入用户的 `~/.codex/skills`。

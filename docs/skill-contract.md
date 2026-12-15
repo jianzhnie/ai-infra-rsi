@@ -10,13 +10,13 @@
 
 最低内容为适用范围、输入与前置条件、工作流、验证和交付证据。不要求上游使用统一标题；本地 `.agents/skill-contracts.json` 以技能名记录 when_to_use、preconditions、workflow、validation、deliverables，补齐本仓库使用边界。它不覆盖上游许可、署名和原始语义，具体命令仍查目标版本。
 
-新增或调整 Skill 同时维护侧车与索引。侧车不放客户端工具权限；risk_level 即使存在也只是审查提示，不授权执行。
+新增或调整 Skill 同时维护侧车与路由，并依次运行 `python3 scripts/sync_skill_contract_blocks.py` 和 `python3 scripts/sync_skill_catalog.py`。前者在每个 SKILL.md 的 Frontmatter 后生成统一的“本仓使用契约”区块，包含适用范围、前置条件、工作流程、验证和交付证据；标记区块由生成器维护，Frontmatter、上游正文、许可和专项方法不被重写。侧车可选 `kind`（atomic/workflow）、`requires_skills`、`maintenance_status`（active/experimental/deprecated）；Workflow 依赖必须指向已发现 Skill 且无环，atomic 不声明依赖。清单由 Frontmatter 和侧车生成，不手工编辑。侧车不放客户端工具权限；risk_level 即使存在也只是审查提示，不授权执行。
 
 可选 version、author、license、platforms、tags、related_skills、requires/preconditions、validation 等字段沿用上游格式，不施加统一字段白名单或批量迁移。保留来源、LICENSE 与 NOTICE。相关技能与客户端实际加载继续由专项回归和目标客户端检查。
 
 ## 自动检查与限制
 
-`python scripts/check_skills.py` 已接入统一检查入口，检查发现、YAML、侧车章节、Markdown 内联/引用式本地资源和索引完整性。Frontmatter YAML、侧车目录与来源 JSON 快照拒绝重复映射键，避免解析器静默采用后值。侧车目录和 `INSTALL_SOURCE.json` 必须是 JSON 对象；来源快照要求包含有效的 GitHub 仓库地址、仓库相对 path、requested_ref 和可空的 40 位 resolved_commit。未知扩展字段允许保留，代码围栏内的示例不作资源引用。纯文本中的路径、动态生成资源、链接锚点和外部 URL 可达性不在此检查范围。
+`python scripts/check_skills.py` 已接入统一检查入口，检查发现、YAML、侧车章节、Workflow 依赖、生成清单、Markdown 内联/引用式本地资源和索引完整性。Frontmatter YAML、侧车目录与来源 JSON 快照拒绝重复映射键，避免解析器静默采用后值。侧车目录和 `INSTALL_SOURCE.json` 必须是 JSON 对象；来源快照要求包含有效的 GitHub 仓库地址、仓库相对 path、requested_ref 和可空的 40 位 resolved_commit。未知扩展字段允许保留，代码围栏内的示例不作资源引用。纯文本中的路径、动态生成资源、链接锚点和外部 URL 可达性不在此检查范围。
 
 非空侧车字段不能证明文字充分或流程正确；适用性、排除场景、验证方法及证据质量仍需 Review 和真实任务对照。客户端适配生成一致性也不代表真实客户端已加载。
 

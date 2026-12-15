@@ -3,6 +3,16 @@ name: sglang-kernel-organization
 description: Apply the SGLang kernels RFC when adding, moving, splitting, deduplicating, or reviewing kernel APIs, registry metadata, kernel tests, benchmarks, and model-specific implementations, and before optimizing an existing kernel (find the other implementations of its contract first). Use with add-jit-kernel, add-sgl-kernel, and write-sglang-test for placement and migration checks.
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：按 sglang-kernel-organization 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/sglang-kernel-organization/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：核对目标 SGLang namespace、registry、调用/打包引用与受影响数值测试，其他框架不复制其路径。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 ## Applicability
 
 This namespace and registry contract is specific to the pinned SGLang architecture. Read the target checkout's current rules before changing it. Other projects can borrow contract-based deduplication and logical grouping without creating SGLang directories, registries or CI requirements.

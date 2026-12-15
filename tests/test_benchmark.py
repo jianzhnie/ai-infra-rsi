@@ -1,5 +1,7 @@
 """Benchmark records reject ambiguous or invalid measurements."""
 
+import copy
+
 import pytest
 
 from scripts.validate_benchmark import validate
@@ -64,4 +66,151 @@ def test_environment_does_not_accept_arbitrary_environment_variables() -> None:
     record = sample()
     record["environment"]["SECRET_TOKEN"] = "must not archive"
     with pytest.raises(ValueError):
+        validate(record)
+
+
+def sample_v2():
+    # Synthetic unit-test input, never a hardware measurement.
+    environment = {
+        "device": "synthetic",
+        "device_count": 1,
+        "topology": "single",
+        "driver": "n/a",
+        "runtime": "n/a",
+        "compiler": "n/a",
+        "framework": "n/a",
+    }
+    return {
+        "version": 2,
+        "task_id": "synthetic-v2",
+        "objective": {
+            "metric": "effective_tokens_per_second",
+            "direction": "maximize",
+            "constraints": [{"metric": "peak_memory_bytes", "op": "<=", "value": 1000}],
+            "acceptance": {
+                "minimum_relative_improvement": 0.03,
+                "max_relative_spread": 0.1,
+            },
+        },
+        "workload": {
+            "model_revision": "synthetic-model",
+            "dataset_revision": "synthetic-data",
+            "tokenizer_revision": "synthetic-tokenizer",
+            "semantics_hash": "synthetic-semantics",
+            "batch_and_sequence": "synthetic-shape",
+        },
+        "measurement": {
+            "boundary": "complete_optimizer_update",
+            "warmup": 1,
+            "repeats": 3,
+            "profiler_enabled": False,
+        },
+        "arms": [
+            {
+                "id": "baseline",
+                "code_revision": "same-code",
+                "config_hash": "a" * 64,
+                "environment_artifact": "baseline/environment.json",
+                "environment": copy.deepcopy(environment),
+                "raw_metrics": {
+                    "unit": "tokens/s",
+                    "samples": [100, 102, 101],
+                    "constraint_metrics": {"peak_memory_bytes": 900},
+                },
+            },
+            {
+                "id": "candidate",
+                "code_revision": "same-code",
+                "config_hash": "b" * 64,
+                "environment_artifact": "candidate/environment.json",
+                "environment": copy.deepcopy(environment),
+                "raw_metrics": {
+                    "unit": "tokens/s",
+                    "samples": [110, 112, 111],
+                    "constraint_metrics": {"peak_memory_bytes": 950},
+                },
+            },
+        ],
+    }
+
+
+def test_v2_accepts_same_code_with_different_config() -> None:
+    result = validate(sample_v2())
+    assert result["decision"] == "accepted"
+    assert result["relative_improvement"] == pytest.approx(10 / 101)
+
+
+def test_v2_supports_legal_zero_goodput() -> None:
+    record = sample_v2()
+    record["objective"]["metric"] = "goodput"
+    record["objective"]["acceptance"] = {}
+    for arm, samples in zip(record["arms"], ([0, 0, 0], [0, 1, 1]), strict=True):
+        arm["raw_metrics"]["unit"] = "requests/s"
+        arm["raw_metrics"]["samples"] = samples
+    result = validate(record)
+    assert result["baseline"]["median"] == 0
+    assert result["decision"] == "accepted"
+
+
+@pytest.mark.parametrize("bad_value", [float("nan"), float("inf"), -1, True])
+def test_v2_rejects_invalid_samples(bad_value) -> None:
+    record = sample_v2()
+    record["arms"][1]["raw_metrics"]["samples"][1] = bad_value
+    with pytest.raises(ValueError):
+        validate(record)
+
+
+def test_v2_rejects_wrong_unit() -> None:
+    record = sample_v2()
+    record["arms"][0]["raw_metrics"]["unit"] = "ms"
+    with pytest.raises(ValueError, match="tokens/s"):
+        validate(record)
+
+
+def test_v2_rejects_missing_arm() -> None:
+    record = sample_v2()
+    record["arms"].pop()
+    with pytest.raises(ValueError, match="exactly baseline and candidate"):
+        validate(record)
+
+
+def test_v2_rejects_identical_code_and_config() -> None:
+    record = sample_v2()
+    record["arms"][1]["config_hash"] = record["arms"][0]["config_hash"]
+    with pytest.raises(ValueError, match="code_revision or config_hash"):
+        validate(record)
+
+
+def test_v2_rejects_topology_mismatch() -> None:
+    record = sample_v2()
+    record["arms"][1]["environment"]["topology"] = "different"
+    with pytest.raises(ValueError, match="differ in topology"):
+        validate(record)
+
+
+def test_v2_rejects_sample_count_mismatch() -> None:
+    record = sample_v2()
+    record["arms"][1]["raw_metrics"]["samples"].append(113)
+    with pytest.raises(ValueError, match="sample count"):
+        validate(record)
+
+
+def test_v2_rejects_failed_constraint() -> None:
+    record = sample_v2()
+    record["arms"][1]["raw_metrics"]["constraint_metrics"]["peak_memory_bytes"] = 1001
+    assert validate(record)["decision"] == "rejected"
+
+
+def test_v2_marks_noise_or_small_improvement_inconclusive() -> None:
+    record = sample_v2()
+    record["arms"][1]["raw_metrics"]["samples"] = [102, 103, 102]
+    assert validate(record)["decision"] == "inconclusive"
+    record["arms"][1]["raw_metrics"]["samples"] = [100, 112, 121]
+    assert validate(record)["decision"] == "inconclusive"
+
+
+def test_v2_requires_profiler_disabled() -> None:
+    record = sample_v2()
+    record["measurement"]["profiler_enabled"] = True
+    with pytest.raises(ValueError, match="disable the profiler"):
         validate(record)

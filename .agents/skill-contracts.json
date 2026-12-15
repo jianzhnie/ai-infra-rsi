@@ -21,6 +21,7 @@
     "deliverables": "交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。"
   },
   "code-reviewer": {
+    "maintenance_status": "active",
     "when_to_use": "按 code-reviewer 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。",
     "preconditions": "读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。",
     "workflow": "先读取 skills/code-reviewer/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。",
@@ -49,6 +50,7 @@
     "deliverables": "交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。"
   },
   "install-skill-from-github": {
+    "maintenance_status": "active",
     "when_to_use": "按 install-skill-from-github 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。",
     "preconditions": "读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。",
     "workflow": "先读取 skills/install-skill-from-github/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。",
@@ -154,6 +156,7 @@
     "deliverables": "实际命令、双方版本与环境、原始日志/样本、结果与限制、未执行原因；候选改进需人工审查，不自动提交发布。"
   },
   "shell-check": {
+    "maintenance_status": "active",
     "when_to_use": "按 shell-check 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。",
     "preconditions": "读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。",
     "workflow": "先读取 skills/shell-check/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。",
@@ -187,6 +190,228 @@
     "workflow": "读取 skills/verify-training-semantics/SKILL.md 和来源；按目标环境适配方法，保留对照与失败记录，不照搬固定阈值。",
     "validation": "固定数据/工作量/loss/优化器/精度/参数与计时边界，按目标契约验证；无环境时列出 not_run/blocked，不以结构验证替代实际结果。",
     "deliverables": "实际命令、双方版本与环境、原始日志/样本、结果与限制、未执行原因；候选改进需人工审查，不自动提交发布。"
+  },
+  "define-performance-contract": {
+    "when_to_use": "在训练、推理、RL 或 Kernel 性能实验前固定 workload、指标方向、预算和验收；不用于事后修改口径让候选通过。",
+    "preconditions": "目标代码/模型/数据版本、资源与授权、有效工作量、主指标、硬约束、测量边界和噪声门限必须明确。",
+    "workflow": "先定义契约再运行 baseline；逐 arm 区分代码与配置并采集实际环境，契约变化后重建基线。",
+    "validation": "用 Benchmark v2 和固定任务验收检查；格式通过不证明测量真实性，不以后见结果放宽门禁。",
+    "deliverables": "契约、原始配置、预算、验收条目、测量协议及未决项，供独立复测和人工审查。"
+  },
+  "compute-model-mfu": {
+    "when_to_use": "从模型 FLOPs 账本、有效 token、完整 update 和设备峰值计算模型 MFU/HFU；不等同算子 GEMM 利用率。",
+    "preconditions": "模型结构/dtype、并行布局、有效 token、墙钟窗口、设备数和峰值来源完整；缺失时输出 unknown。",
+    "workflow": "dense、MoE、长序列分别记账；MFU 排除重计算额外 FLOPs，HFU 包含实际执行 FLOPs。",
+    "validation": "纯 CPU 合成算术覆盖 dense/MoE/长序列/recompute；真实结果须非 profiler benchmark 和实际峰值来源。",
+    "deliverables": "FLOPs 账本、有效 token 明细、原始窗口、峰值来源、MFU/HFU 或 unknown，以及全部假设。"
+  },
+  "compare-performance-runs": {
+    "when_to_use": "按固定契约比较性能 baseline/candidate，输出 accepted/rejected/inconclusive；不自动晋级或提交候选。",
+    "preconditions": "匹配 workload、至少三次原始样本、每 arm 环境与配置 hash、指标方向、约束和预声明噪声门限。",
+    "workflow": "校验环境和单位，计算 median、相对改善和波动，检查双方硬约束并保留失败及不确定结果。",
+    "validation": "运行 Benchmark v2 正负例及 v1 兼容回归；独立复测和人工审查不能由结构校验替代。",
+    "deliverables": "双方统计、环境 hash、改善、波动、约束结果、decision 和原始证据链接。"
+  },
+  "ascend-profiler-analysis": {
+    "when_to_use": "只读分析已有 Ascend/msagent 产物；不用于在线采集，不将其他 Ascend 型号能力套用到 910C。",
+    "preconditions": "芯片/软件/采集版本、原始 DB 或结构化产物、rank 映射与单位明确；未知 schema 标 blocked。",
+    "workflow": "验证输入，优先复用已安装 msagent 只读输出，适配统一 findings，再按关键路径路由。",
+    "validation": "CI 只覆盖合成 findings 和区间；真实 DB、msprof 与 910C 能力逐项标 not_run 或实测状态。",
+    "deliverables": "产物索引、工具版本、适配命令、findings、缺失字段与未验证边界。"
+  },
+  "diagnose-performance-bottleneck": {
+    "when_to_use": "将有效 baseline 和离线 profile 转为关键路径 findings；不凭 kernel 总耗时猜测根因。",
+    "preconditions": "固定性能契约、非 profiler 基线、原始逐 rank 产物和有效工作量完整。",
+    "workflow": "排除计量问题，按 compute/memory/communication/Host/imbalance 归因，以置信度和可证伪假设路由专项。",
+    "validation": "统一 findings schema 与确定性离线回归；真实结论由完整 update 或 matched serving A/B 验证。",
+    "deliverables": "findings、关键路径、置信度、反证、下一 Skill、正确性门禁和补采需求。"
+  },
+  "profile-collective-communication": {
+    "when_to_use": "分析 NCCL/HCCL 消息、逐 rank 到达偏差、区间与有效带宽；不把所有长 collective 归因于链路。",
+    "preconditions": "同一 collective 实例完整逐 rank 时间、消息尺寸、进程组、拓扑和可比时钟。",
+    "workflow": "计算 arrival skew、区间并集和共同覆盖，区分等待、通信和重叠后再路由优化。",
+    "validation": "合成区间覆盖重叠/空隙/慢 rank/缺失字段；真实 NCCL/HCCL 采集单独报告。",
+    "deliverables": "逐 rank 区间、消息尺寸、skew、union/overlap、带宽口径、慢 rank 与 findings。"
+  },
+  "optimize-training-throughput": {
+    "kind": "workflow",
+    "requires_skills": ["define-performance-contract", "discover-training-system", "compute-model-mfu", "profile-whole-update", "diagnose-performance-bottleneck", "run-bounded-optimization-loop", "verify-training-semantics", "validate-training-lifecycle", "optimize-pipeline-schedule", "optimize-context-parallel", "optimize-graph-execution", "optimize-precision-and-quantization", "compare-performance-runs"],
+    "when_to_use": "固定训练语义与预算下优化完整 update 吞吐/MFU；不用于 Serving-only 或模型质量调优。",
+    "preconditions": "目标 checkout、可运行 baseline、模型/数据/配置版本、设备授权、允许修改和固定验收完整。",
+    "workflow": "contract→discovery/配置 schema 与模型原生路径预检→MFU/whole-update baseline→finding→专项候选→语义/生命周期→matched A/B→独立复测。",
+    "validation": "正确性先于性能，报告有效 token、MFU、step、内存和 loss/grad；真实 T01 未执行时标 not_run。",
+    "deliverables": "契约、环境、Benchmark v2、findings、实验账本、Validation Report 和 rollback；人工审查后采用。"
+  },
+  "run-bounded-optimization-loop": {
+    "kind": "workflow",
+    "requires_skills": [],
+    "when_to_use": "有效 baseline 后管理有预算的候选实验与停止；不提供调度器、作业执行器或自动晋级。",
+    "preconditions": "固定契约、独立工作区、回滚点、trial/device-hour/wall 预算和最终复验资源明确。",
+    "workflow": "记录假设和 lineage，preflight→正确性→benchmark→比较→账本；启动前检查 running 和全部预算。",
+    "validation": "JSONL 字段、父记录、passed 证据、失败保留和停止条件回归；不执行真实作业。",
+    "deliverables": "完整 experiments.jsonl、预算状态、独立复测、失败原因与回滚说明。"
+  },
+  "benchmark-serving": {
+    "when_to_use": "固定在线请求负载并测量 TTFT/TPOT/P99/goodput；不以离线 forward 或平均 P99 替代。",
+    "preconditions": "模型/tokenizer/template、请求分布、采样、到达模型、缓存、资源和 SLO 固定。",
+    "workflow": "分离 warmup/profile/正式窗口，保存逐请求与失败记录，从原始数据汇总并做完整负载曲线 A/B。",
+    "validation": "合成请求覆盖零 goodput、失败、单 token 和非法输入；真实框架/Ascend 路径另行验证。",
+    "deliverables": "原始请求、失败、SLO、分位数、输出吞吐、goodput、完整曲线和质量证据。"
+  },
+  "diagnose-serving-bottleneck": {
+    "when_to_use": "根据固定 serving benchmark 归因排队/prefill/decode/KV/Host/通信；不凭单点结果猜测。",
+    "preconditions": "原始请求、SLO、服务配置、逐 rank trace/指标和实际设备可用。",
+    "workflow": "关联请求与阶段事件，区分排队、计算、缓存和通信，生成统一 findings 和专项路由。",
+    "validation": "离线结论可重复，最终由 matched serving 全曲线、质量和失败率 A/B 验证。",
+    "deliverables": "负载曲线、阶段证据、findings、备选假设、下一步与未采集项。"
+  },
+  "optimize-inference-serving": {
+    "kind": "workflow",
+    "requires_skills": ["define-performance-contract", "benchmark-serving", "diagnose-serving-bottleneck", "optimize-serving-scheduler", "plan-serving-capacity", "optimize-kv-cache", "optimize-graph-execution", "optimize-speculative-decoding", "optimize-precision-and-quantization", "run-bounded-optimization-loop", "compare-performance-runs"],
+    "when_to_use": "固定质量、负载与资源下优化端到端 SLO goodput；不从局部 kernel 收益宣称服务提速。",
+    "preconditions": "有效 serving baseline、SLO/质量门禁、设备授权、预算和回滚路径。",
+    "workflow": "contract→benchmark→diagnosis→专项候选→质量/cache/graph 验证→matched A/B→独立复测。",
+    "validation": "全负载曲线和 goodput 硬约束；I01/vLLM-Ascend 未执行时标 not_run。",
+    "deliverables": "契约、原始请求、失败、完整曲线、goodput、质量、账本和 rollback。"
+  },
+  "profile-rl-iteration": {
+    "when_to_use": "分析 rollout/reward/logprob/update/weight-sync 完整 RL iteration；不以 rollout 局部速度替代整轮吞吐。",
+    "preconditions": "显式 iteration 边界、五阶段区间、policy version 和生成/接受/过期样本完整。",
+    "workflow": "固定生成与奖励语义，计算 wall/union/idle、accepted samples/s 和 stale ratio，再路由子阶段。",
+    "validation": "合成覆盖重叠、越界、缺阶段和样本守恒；真实 R01 与训推一致性另行验证。",
+    "deliverables": "逐轮原始区间、阶段与 idle、有效样本、policy 版本、长尾和内存证据。"
+  },
+  "optimize-rl-throughput": {
+    "kind": "workflow",
+    "requires_skills": ["define-performance-contract", "profile-rl-iteration", "optimize-rl-rollout", "benchmark-serving", "diagnose-serving-bottleneck", "optimize-training-throughput", "validate-train-infer-consistency", "verify-training-semantics", "run-bounded-optimization-loop"],
+    "when_to_use": "固定 rollout/reward/freshness/训练语义下优化完整 RL accepted samples/s；不默认异步等价。",
+    "preconditions": "有效完整 iteration baseline、生成预算、质量门禁、资源授权与回滚明确。",
+    "workflow": "RL profile→训练/Serving 子诊断→候选→训推/语义验证→完整 iteration A/B。",
+    "validation": "样本守恒、reward/KL、policy lag、完整吞吐和内存；R01 未执行标 not_run。",
+    "deliverables": "契约、原始 iteration、样本版本、训推一致性、完整 A/B、账本和 rollback。"
+  },
+  "validate-train-infer-consistency": {
+    "when_to_use": "验证 RL token/logprob/KL/采样/权重版本一致性；不以 prefill/decode 一致替代训推一致。",
+    "preconditions": "固定输入与权重、token/mask、双边 logprob、采样配置和版本同步证据。",
+    "workflow": "teacher-forced 对照，检查对齐、logprob/KL 尾部、同步版本与 stale 样本，再验证恢复。",
+    "validation": "真实小模型与权重同步测试；无模型时标 not_run，不用 mock 数值宣称通过。",
+    "deliverables": "token/logprob/KL 原始样本、阈值依据、权重版本链、采样配置和失败记录。"
+  },
+  "optimize-moe-load-balance": {
+    "when_to_use": "分析 MoE hot expert 和 EP rank 偏斜；不把路由算法变化伪装为无语义影响的系统优化。",
+    "preconditions": "post-routing 逐 expert token、owning rank/node、router 契约和慢 rank；跨节点流量需 source rank。",
+    "workflow": "计算 p95/max/mean/CV，关联通信和 GEMM，优先放置/拓扑/dispatcher，再验证守恒和完整 update。",
+    "validation": "合成热点/零负载/重复 expert；真实 T02 验证 token/weight/grad、backward 和 A/B。",
+    "deliverables": "原始分布、映射、偏斜指标、慢 rank、流量或 unknown、语义与端到端结果。"
+  },
+  "optimize-communication-overlap": {
+    "when_to_use": "将合法独立计算与 NCCL/HCCL 暴露通信重叠；不用于掩盖 rank 到达偏斜或照搬 CUDA 参数。",
+    "preconditions": "逐 rank 区间、依赖、消息、mesh、compute 和峰值内存明确。",
+    "workflow": "计算暴露时间，核对依赖和互斥，使用目标框架机制，验证数值/内存/恢复后完整 A/B。",
+    "validation": "小规模同步与数值压力、多 rank/节点和端到端验证；无设备只报告离线结论。",
+    "deliverables": "原始区间、依赖、暴露时间、配置、数值/内存/恢复和端到端结果。"
+  },
+  "optimize-moe-system": {
+    "kind": "workflow",
+    "requires_skills": ["optimize-moe-load-balance", "moe-ep-communication", "profile-collective-communication", "optimize-communication-overlap", "kernel-microbenchmark"],
+    "when_to_use": "组合优化 router/dispatch/Grouped GEMM/combine；不默认 MegaMoE 或 Ascend fused kernel 可用。",
+    "preconditions": "路由契约、负载分布、EP mesh、通信与 GEMM trace、数值 reference 完整。",
+    "workflow": "负载→dispatcher/mesh→通信 overlap→按需 Kernel→守恒/backward→端到端 A/B。",
+    "validation": "token/weight/grad 守恒、路由数值、尾块/backward、完整 update；T02/M01 未执行标 not_run。",
+    "deliverables": "负载、阶段区间、拓扑、守恒与数值、慢 rank、内存、A/B 和不支持项。"
+  },
+  "ascend-kernel-optimization": {
+    "when_to_use": "在已探测 Ascend 环境优化真实 Kernel；不照搬 CUDA/910B/950 能力或执行未审计插件。",
+    "preconditions": "真实 shape/dtype/layout、独立 reference、精确 910C/CANN/toolkit 和能力矩阵。",
+    "workflow": "能力探针→reference→支持后端→roofline/计时→小步调优→forward/backward→端到端。",
+    "validation": "尾块/stride/极端数值/autograd 和真实计时；K01/M01 未执行标 not_run。",
+    "deliverables": "探针、固定版本、编译日志、数值、原始计时、生成产物、fallback 和端到端 A/B。"
+  },
+  "port-kernel-to-ascend": {
+    "when_to_use": "按固定上游 revision 移植算子到 Ascend；不从 CUDA 或 950 实现声明 910C 支持。",
+    "preconditions": "上游来源/许可、功能契约、独立 reference、目标框架与能力矩阵完整。",
+    "workflow": "功能矩阵→原语审计→保守 fallback→forward/backward→多 rank→框架集成→端到端。",
+    "validation": "尾块/stride/dtype、dgrad/wgrad、HCCL 守恒和恢复；M01 未执行标 not_run。",
+    "deliverables": "功能矩阵、固定来源、fallback/unsupported、数值、逐 rank 与端到端证据。"
+  },
+  "optimize-kernel-end-to-end": {
+    "kind": "workflow",
+    "requires_skills": ["kernel-microbenchmark", "triton-kernel-writing", "ascend-kernel-optimization", "optimize-kernel-fusion", "run-bounded-optimization-loop"],
+    "when_to_use": "从真实模型 shape 到模型/update/service 的 Kernel 优化；不用于无关合成 shape 或局部收益外推。",
+    "preconditions": "真实 workload、独立 reference、缓存/计时契约和端到端验收明确。",
+    "workflow": "shape 提取→micro baseline→roofline→后端专项→correctness→micro/layer/end-to-end A/B。",
+    "validation": "forward/backward、边界、多 rank、代表性 shape 和非 profiler 独立复测。",
+    "deliverables": "workload、reference、数值、micro/layer/end-to-end 原始结果、环境与账本。"
+  },
+  "optimize-serving-scheduler": {
+    "when_to_use": "用多到达率实测曲线优化 batching/chunked prefill/preemption/admission；不选择单点或拟合未测容量。",
+    "preconditions": "固定负载/SLO/资源，至少两个到达率点的原始请求和汇总，确认调度位于关键路径。",
+    "workflow": "逐点测量→曲线比较→单变量调度候选→全曲线质量/失败检查→最佳观测点独立 A/B。",
+    "validation": "合成覆盖全失败和零 goodput；真实结果同负载同资源复测，未测容量标 unknown。",
+    "deliverables": "原始请求、配置、完整曲线、最佳观测点、失败/质量、独立 A/B 和未测范围。"
+  },
+  "optimize-kv-cache": {
+    "when_to_use": "分析并优化 KV block/容量/前缀重用/preemption；不把命中率当作正确性或端到端收益。",
+    "preconditions": "框架版本、block size、逐请求 KV 记录、缓存冷热和 Serving 曲线明确，KV 位于关键路径。",
+    "workflow": "记录校验→命中/利用率→候选→cache 正确性与隔离→长上下文/preemption→完整 goodput A/B。",
+    "validation": "合成覆盖零前缀和容量错误；真实 I02 与后端 graph/cache 路径按版本验证。",
+    "deliverables": "原始 KV 记录、命中/利用率、正确性、输出质量、稳定性和完整 Serving A/B。"
+  },
+  "optimize-graph-execution": {
+    "when_to_use": "评估 CUDA Graph/ACLGraph/编译 replay；不忽略 capture/fallback/显存，不从局部 replay 外推端到端。",
+    "preconditions": "实际后端版本、shape、eager/replay/capture、双方内存、fallback 和输出证据完整。",
+    "workflow": "能力探针→生命周期/动态 shape→局部对比→数值/多 rank/恢复→完整 update/RL/Serving A/B。",
+    "validation": "合成覆盖 mismatch/unknown/fallback/capture；真实 CUDA/ACLGraph 与 I02 按版本验证。",
+    "deliverables": "逐 shape 时间、输出、显存、fallback、动态 shape/恢复和端到端结果。"
+  },
+  "optimize-speculative-decoding": {
+    "when_to_use": "按接受率、target/draft/verification 全成本和输出证据优化 speculative decoding；不凭接受率宣称加速。",
+    "preconditions": "target/draft/tokenizer/采样固定，baseline/spec 全耗时、draft/accepted/target calls 和输出完整。",
+    "workflow": "固定契约→全成本与接受率→输出门禁→draft/验证候选→ITL/长尾→完整 goodput A/B。",
+    "validation": "合成覆盖零接受、退化、mismatch/unknown；真实框架按版本验证输出和性能。",
+    "deliverables": "模型采样版本、接受率、成本、原始延迟、输出证据、Serving 曲线和未验证项。"
+  },
+  "optimize-precision-and-quantization": {
+    "when_to_use": "联合质量、真实 Kernel、速度和显存评估精度/量化；不允许静默降精度或未验证后端收益。",
+    "preconditions": "固定模型/数据/质量阈值、dtype census、实际路径、双方延迟/内存；训练另需优化器语义。",
+    "workflow": "质量方向→dtype/后端核对→联合门禁→forward/backward或输出质量→恢复→端到端 A/B。",
+    "validation": "合成覆盖退化/fallback/unknown；真实低精度按模型设备版本验证，未执行标 not_run。",
+    "deliverables": "dtype census、Kernel 路径、质量与阈值、延迟、显存、语义和端到端结果。"
+  },
+  "optimize-pipeline-schedule": {
+    "when_to_use": "分析 PP micro-batch/fill-drain/stage 偏斜；不把简化公式当精确 bubble 或改变梯度语义。",
+    "preconditions": "固定 GBS/MBS/GA、PP mesh、micro-batch、逐 stage 与完整 update，PP 位于关键路径。",
+    "workflow": "下界与偏斜→逐 rank 归因→调度候选→梯度/通信/恢复→完整 update A/B。",
+    "validation": "合成下界和非法记录；真实结果同 GBS 同语义同资源验证。",
+    "deliverables": "stage/micro-batch 记录、下界、未分解开销、配置、数值/恢复、内存和 A/B。"
+  },
+  "optimize-kernel-fusion": {
+    "when_to_use": "按真实流量、launch 和 forward/backward 优化融合；不只凭 launch 减少宣称收益。",
+    "preconditions": "真实 workload、双方延迟/字节/launch、独立数值 reference 和关键路径证据。",
+    "workflow": "语义与已有实现→流量分析→局部门禁→边界/backward/执行路径→端到端 A/B。",
+    "validation": "合成覆盖失败/not_run/退化；真实 K01 与后端按版本验证。",
+    "deliverables": "workload、字节/launch/延迟、forward/backward、执行路径和端到端结果。"
+  },
+  "optimize-context-parallel": {
+    "when_to_use": "优化长序列 CP attention/通信/内存；不把 token 均衡当 causal 计算均衡或省略 mask 验证。",
+    "preconditions": "CP mesh、逐 rank query/key/causal work、mask/position、通信和内存证据完整。",
+    "workflow": "query 守恒→work 偏斜→通信归因→CP/attention/recompute 候选→数值/恢复→完整 update。",
+    "validation": "合成偏斜与缺失 rank；真实 T03 验证变长、forward/backward、loss/grad 和恢复。",
+    "deliverables": "逐 rank 负载、通信、mask/position、数值、变长/恢复、update 和内存。"
+  },
+  "optimize-rl-rollout": {
+    "when_to_use": "按 accepted/device-hour 和 freshness 优化 rollout/actor 资源；不最大化生成量或丢弃困难样本换取收益。",
+    "preconditions": "固定 prompt/rollout n/奖励、设备、wall、生成/接受/过期样本和 policy version，rollout 位于关键路径。",
+    "workflow": "资源与有效样本分析→动态 batch/队列/offload→训推一致性→完整 iteration A/B。",
+    "validation": "合成零接受和样本守恒；真实 R01 同奖励/版本/资源验证。",
+    "deliverables": "资源配置、原始样本、accepted/device-hour、stale/policy、训推一致性和整轮结果。"
+  },
+  "plan-serving-capacity": {
+    "when_to_use": "按实测 SLO goodput 与成本选择 Serving 配置；不外推未测吞吐或把估计当实测。",
+    "preconditions": "目标 goodput、固定负载/SLO、实测设备/成本/goodput/output 吞吐和计费边界明确。",
+    "workflow": "实测曲线→成本与可行性→最低成本点→余量/故障约束→独立复测。",
+    "validation": "合成最低成本与无满足点；真实容量按生产代表负载和成本验证。",
+    "deliverables": "目标、实测点、成本模型、选择、余量假设、复测和未测范围。"
   },
   "model-action-protocol": {
     "when_to_use": "实验性动作协议设计与审查，不提供执行器或自动优化服务。",

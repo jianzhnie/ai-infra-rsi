@@ -3,6 +3,16 @@ name: llm-torch-profiler-analysis
 description: 离线分析 LLM 的 PyTorch profiler trace，汇总 Kernel 耗时、潜在重叠与融合模式，支持 SGLang、vLLM、TensorRT-LLM 和 TokenSpeed。用于已有 trace 或 profile 目录诊断，不提供在线采集。
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：离线分析已有 LLM trace；不提供 URL 采集、服务探测或容器启动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/llm-torch-profiler-analysis/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：离线 trace 解析及单位核对；融合与重叠仅作线索，不启动在线采集或宣称实测优化收益。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 # LLM Torch Profiler 分析
 
 默认读取本地已有 trace，不连接服务。先确认框架、版本、采集配置、rank、负载及是否启用 graph/compile。工具需要 Python 3.10+；按安装目录定位脚本，不依赖作者的主机或容器路径。

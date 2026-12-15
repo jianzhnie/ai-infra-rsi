@@ -3,6 +3,16 @@ name: sglang-kl-consistency-test
 description: Write, calibrate, and debug the prefill-vs-decode logprob (KL) consistency tests in sglang -- the two independent conditions a zero requires (every operator batch-invariant, and the two paths computing the same function), which helper separates them, how to pick a threshold once they hold, and how to localize a divergence to a single operator. Use when adding a KL test to a model, picking or defending a kl_div threshold, or investigating a KL number that is too high.
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：按 sglang-kl-consistency-test 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/sglang-kl-consistency-test/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：固定后端、样本和 cache 路径，对比 logprob 与尾部误差，区分批量数值差异和状态错误，不随意放宽阈值。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 ## Applicability
 
 The helpers, defaults and observations below belong to a target SGLang version. Distinguish numerical variation, batch-dependent kernels and cache/state logic before setting tolerances. Bit-exact output requires explicit batch-invariance and algorithm/state contracts; it is not a universal gate. Do not copy historical KL thresholds or silently loosen them. Report estimator, token coverage, tail statistics, precision, backend and cache path; accuracy evaluation remains separate. No server or GPU run is authorized merely by loading this skill.

@@ -5,6 +5,8 @@ import json
 import pytest
 
 from scripts.check_skills import CONTRACT_FIELDS, check
+from scripts.sync_skill_catalog import OUTPUT, render_catalog
+from scripts.sync_skill_contract_blocks import synchronize
 
 
 def fixture(root):
@@ -144,3 +146,51 @@ def test_install_source_requires_valid_snapshot_shape(
     errors = check(tmp_path)
 
     assert any(expected in error for error in errors)
+
+
+def test_workflow_rejects_unknown_dependency(tmp_path) -> None:
+    fixture(tmp_path)
+    path = tmp_path / ".agents/skill-contracts.json"
+    contract = dict.fromkeys(CONTRACT_FIELDS, "Local policy")
+    contract.update(kind="workflow", requires_skills=["missing"])
+    path.write_text(json.dumps({"example": contract}))
+
+    errors = check(tmp_path)
+
+    assert any("unknown required Skill missing" in error for error in errors)
+
+
+def test_workflow_rejects_dependency_cycle(tmp_path) -> None:
+    fixture(tmp_path)
+    other = tmp_path / ".agents/skills/other"
+    other.mkdir()
+    (other / "SKILL.md").write_text(
+        "---\nname: other\ndescription: Other workflow.\n---\n"
+    )
+    (tmp_path / ".agents/README.md").write_text(
+        "[example](skills/example/SKILL.md)\n[other](skills/other/SKILL.md)\n"
+    )
+    example = dict.fromkeys(CONTRACT_FIELDS, "Local policy")
+    example.update(kind="workflow", requires_skills=["other"])
+    other_contract = dict.fromkeys(CONTRACT_FIELDS, "Local policy")
+    other_contract.update(kind="workflow", requires_skills=["example"])
+    (tmp_path / ".agents/skill-contracts.json").write_text(
+        json.dumps({"example": example, "other": other_contract})
+    )
+
+    errors = check(tmp_path)
+
+    assert any("Workflow dependency cycle" in error for error in errors)
+
+
+def test_generated_skill_catalog_detects_stale_content(tmp_path) -> None:
+    fixture(tmp_path)
+    (tmp_path / ".agents/README.md").write_text("Roles are indexed separately.\n")
+    document = tmp_path / OUTPUT
+    document.parent.mkdir()
+    document.write_text(render_catalog(tmp_path))
+    synchronize(tmp_path)
+    assert check(tmp_path) == []
+
+    document.write_text(document.read_text() + "stale\n")
+    assert any("stale generated Skill catalog" in error for error in check(tmp_path))

@@ -1,0 +1,100 @@
+"""Experiment ledgers preserve failures, lineage, costs, and stop conditions."""
+
+import pytest
+
+from scripts.validate_experiments import budget_status, validate_records
+
+
+def experiment(experiment_id="baseline"):
+    return {
+        "experiment_id": experiment_id,
+        "parent_id": None,
+        "hypothesis": "synthetic baseline",
+        "skill_ids": ["profile-whole-update"],
+        "code_revision": "synthetic-code",
+        "config_hash": "a" * 64,
+        "environment_hash": "c" * 64,
+        "workload_hash": "d" * 64,
+        "command_artifact": "baseline/command.txt",
+        "status": "passed",
+        "metrics_artifact": "baseline/metrics.json",
+        "correctness_artifact": "baseline/validation.json",
+        "device_hours": 1.5,
+        "wall_seconds": 3600,
+        "decision": "not_decided",
+        "reason": "baseline recorded",
+        "rollback_ref": "baseline/config.json",
+    }
+
+
+def budget():
+    return {
+        "max_experiments": 3,
+        "max_device_hours": 4,
+        "max_wall_seconds": 10000,
+    }
+
+
+def test_valid_ledger_reports_remaining_budget() -> None:
+    result = budget_status([experiment()], budget())
+    assert result["can_start"]
+    assert result["device_hours"] == 1.5
+    assert result["started_experiments"] == 1
+
+
+def test_failed_experiment_remains_in_ledger_and_consumes_budget() -> None:
+    failed = experiment("candidate-001")
+    failed.update(
+        parent_id="baseline",
+        status="failed",
+        metrics_artifact=None,
+        correctness_artifact=None,
+        decision="rejected",
+        reason="loss gate failed",
+        device_hours=2.5,
+    )
+    result = budget_status([experiment(), failed], budget())
+    assert not result["can_start"]
+    assert result["stop_reasons"] == ["device_budget_reached"]
+
+
+def test_running_or_trial_limit_prevents_another_start() -> None:
+    running = experiment("candidate-001")
+    running.update(
+        parent_id="baseline",
+        status="running",
+        metrics_artifact=None,
+        correctness_artifact=None,
+        decision="not_decided",
+        reason="launched by external executor",
+    )
+    assert (
+        "experiment_already_running"
+        in budget_status([experiment(), running], budget())["stop_reasons"]
+    )
+    limited = budget()
+    limited["max_experiments"] = 1
+    assert budget_status([experiment()], limited)["stop_reasons"] == [
+        "experiment_limit_reached"
+    ]
+
+
+def test_passed_experiment_requires_correctness_and_metrics() -> None:
+    record = experiment()
+    record["correctness_artifact"] = None
+    with pytest.raises(ValueError, match="correctness_artifact"):
+        validate_records([record])
+
+
+def test_parent_must_reference_an_earlier_experiment() -> None:
+    record = experiment("candidate-001")
+    record["parent_id"] = "missing"
+    with pytest.raises(ValueError, match="earlier"):
+        validate_records([record])
+
+
+def test_unfinished_experiment_cannot_be_accepted() -> None:
+    record = experiment()
+    record.update(status="planned", decision="accepted")
+    with pytest.raises(ValueError, match="not_decided"):
+        validate_records([record])

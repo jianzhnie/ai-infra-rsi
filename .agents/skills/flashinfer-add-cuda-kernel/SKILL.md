@@ -4,6 +4,16 @@ description: 在目标 FlashInfer 仓库新增或集成 CUDA Kernel，覆盖 FFI
 license: Apache-2.0
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：按 flashinfer-add-cuda-kernel 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
+- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
+- **工作流程**：先读取 skills/flashinfer-add-cuda-kernel/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
+- **验证**：按声明 dtype/shape 验证 reference、FFI/JIT/trace 和集成；缺硬件时标记未验证。
+- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+<!-- END LOCAL CONTRACT -->
+
 # FlashInfer CUDA Kernel 集成
 
 使用目标 FlashInfer checkout 的指令与现有算子作为依据。本仓库仅保存流程，不包含 FlashInfer 构建系统；加载 Skill 不自动安装包、编译或启动 GPU 任务。

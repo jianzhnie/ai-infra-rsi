@@ -10,6 +10,16 @@ metadata:
   tags: [rsi, reflection, memory, skills, package, learning]
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：从可复现任务证据提炼 Skill 候选，经回归与人工评审采用。
+- **输入与前置条件**：任务契约、代码/Skill/客户端版本、环境与原始证据；读取该 Skill 的 UPSTREAM.md。
+- **工作流程**：按 SKILL.md 明确实际接口、条件、失败处理及候选变更；不将上游 harness 接口视为本仓已有能力。
+- **验证**：静态检查与相关行为回归；协议在目标执行器验证，Skill 改进重放代表性任务；报告未实现与未验证项。
+- **交付证据**：设计或候选改动、适用条件、反例、命令、结果、成本与人工评审状态；不自动修改全局规则。
+<!-- END LOCAL CONTRACT -->
+
 # 从任务证据改进 Skill
 
 ## 适用范围

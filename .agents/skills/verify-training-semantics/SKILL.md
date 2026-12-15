@@ -10,6 +10,16 @@ metadata:
   tags: [verification, invariants, numerics, reward, cheating, receipts, dense, moe]
 ---
 
+<!-- BEGIN LOCAL CONTRACT -->
+## 本仓使用契约
+
+- **适用范围**：审查训练优化是否保持约定语义；不用于无关文档/配置任务，不自动启动训练或接入上游 harness。
+- **输入与前置条件**：目标 checkout/revision、输入、资源预算、硬件/框架和预先约定的验收；先读该 Skill 的 UPSTREAM.md，核对上游专用接口和未验证项。
+- **工作流程**：读取 skills/verify-training-semantics/SKILL.md 和来源；按目标环境适配方法，保留对照与失败记录，不照搬固定阈值。
+- **验证**：固定数据/工作量/loss/优化器/精度/参数与计时边界，按目标契约验证；无环境时列出 not_run/blocked，不以结构验证替代实际结果。
+- **交付证据**：实际命令、双方版本与环境、原始日志/样本、结果与限制、未执行原因；候选改进需人工审查，不自动提交发布。
+<!-- END LOCAL CONTRACT -->
+
 ## 本仓库适配（使用前读取）
 
 本 Skill 为 InfraRSI 上游流程的本地迁入版本。先读[来源与本地适配边界](UPSTREAM.md)：下文 harness 接口、固定阈值、允许动作与历史案例只适用于其原环境，不自动成为本仓库要求或执行授权。没有目标设备或工具时报告未验证，不伪造 receipt。

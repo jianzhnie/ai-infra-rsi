@@ -6,11 +6,14 @@
 - [Skill 使用样例](skill-examples.md)：任务输入、反例、Kernel 优化交付与验证边界。
 - [Agent 能力矩阵](agent-compatibility.md)：静态检查、真实客户端状态与加载 Smoke Test。
 - [Skill 最小契约](skill-contract.md)：发现信息、侧车元数据与静态检查边界。
+- [生成的 Skill 清单](skill-catalog.md)：原子/Workflow 类型、维护状态、来源与依赖；由生成器维护。
+- [Ascend 910C](backends/ascend910c.md) 与 [CUDA](backends/cuda.md)：能力探测和验证状态。
 - [任务契约与验证报告](task-evidence.md)：结果格式、性能环境与人工晋级。
 - [工程实践标准](engineering-standards.md)：协作、实现与验证原则。
 - [RSI 设计](RSI_DESIGN.md)：架构、共享资源、客户端适配与实践标准。
 - [贡献与验证](../CONTRIBUTING.md)：调研实践的落地、检查入口与证据要求。
 - [Agent 协作契约](agent-collaboration.md)：任务交接、角色边界与证据返回。
+- [场景驱动的 Skill 路由](scenario-routing.md)：从结构化场景生成 Workflow、专项和证据计划。
 - [任务与 Skill 路由](component-skills.md)：组件变更与诊断任务的阅读入口。
 - [部署说明](deployment.md)：共享入口、各工具适配与验证边界。
 - [CUDA 崩溃诊断](cuda-crash-debugging.md)：API 日志、异步错误与最小复现。

@@ -1,0 +1,59 @@
+"""Graph replay comparisons require output evidence and preserve capture costs."""
+
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+from scripts.analyze_graph_execution import summarize_graph
+
+
+def record():
+    return {
+        "shape_key": "batch=4,seq=128",
+        "eager_ms": 10,
+        "replay_ms": 5,
+        "capture_ms": 100,
+        "fallback_count": 1,
+        "peak_eager_bytes": 1000,
+        "peak_graph_bytes": 1400,
+        "outputs_match": True,
+    }
+
+
+def test_matching_faster_replay_is_shape_local_accepted() -> None:
+    result = summarize_graph([record()])["records"][0]
+    assert result["replay_speedup"] == 2
+    assert result["capture_ms"] == 100
+    assert result["peak_memory_delta_bytes"] == 400
+    assert result["fallback_count"] == 1
+    assert result["decision"] == "accepted"
+
+
+def test_output_mismatch_or_slower_replay_is_rejected() -> None:
+    mismatch = record()
+    mismatch["outputs_match"] = False
+    assert summarize_graph([mismatch])["records"][0]["decision"] == "rejected"
+    slower = record()
+    slower["replay_ms"] = 12
+    assert summarize_graph([slower])["records"][0]["decision"] == "rejected"
+
+
+def test_missing_output_evidence_is_inconclusive() -> None:
+    unknown = record()
+    unknown["outputs_match"] = None
+    assert summarize_graph([unknown])["records"][0]["decision"] == "inconclusive"
+
+
+def test_graph_cli_executes_from_repository_root(tmp_path: Path) -> None:
+    root = Path(__file__).resolve().parents[1]
+    path = tmp_path / "graph.json"
+    path.write_text(json.dumps([record()]))
+    result = subprocess.run(
+        [sys.executable, str(root / "scripts/analyze_graph_execution.py"), str(path)],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert json.loads(result.stdout)["records"][0]["replay_speedup"] == 2
