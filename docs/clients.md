@@ -1,0 +1,64 @@
+# 客户端部署与兼容性
+
+本仓库提供共享指令、Skills、角色适配和可选 Hooks，不提供 Agent Runtime。目录存在、静态检查和真实客户端加载是不同验证层级。
+
+## 共享资源
+
+- `AGENTS.md` 是通用开发指令唯一来源，`.agents/skills/` 是 Skills 唯一来源。
+- 迁移时保留隐藏目录和符号链接；不支持链接的环境需使用客户端支持的导入或副本同步方案。
+- 目标项目的模型、GPU、框架依赖和权限由目标环境管理，本仓库不自动安装或启动它们。
+
+## Claude Code
+
+- `CLAUDE.md` 通过 `@AGENTS.md` 导入共享指令。
+- `.claude/skills` 链接共享 Skills，`.claude/agents/` 由共享角色生成。
+- Hooks 与状态栏按需从 `.claude/settings.example.json` 合并到目标设置，不自动启用通知、权限豁免或外部服务。
+- Hook 脚本按 `.claude/hooks/` 和 `.claude/scripts/` 部署；`notifications/common.sh` 是库，不单独注册。
+
+## Codex
+
+- 根 `AGENTS.md` 提供指令，`.codex/config.toml` 注册角色，`.codex/agents/*.toml` 保存生成适配。
+- 角色配置不预设模型、网络或权限豁免；性能分析角色声明只读 sandbox，其他角色继承运行环境。
+- 修改 `.agents/roles/` 后运行 `python3 scripts/sync_agents.py`，用 `--check` 检查漂移。
+
+## Gemini
+
+`GEMINI.md` 使用 `@AGENTS.md` 作为入口。导入语法、Skills 发现和角色机制需在目标版本实测；本仓库未提供专用角色或 Hook 适配。
+
+## 能力与验证矩阵
+
+状态只描述本仓库配置的验证程度：`declared` 表示提供资源，`static-checked` 表示路径/格式/生成一致，`client-tested` 表示精确版本的真实加载证据，`not-tested` 表示未验证，`unsupported` 必须具有明确版本依据。
+
+| 客户端 | 共享指令与 Skills | 角色与 Hooks | 真实客户端状态 |
+| --- | --- | --- | --- |
+| Claude Code | static-checked：入口、链接、索引与资源 | static-checked：生成适配、模板和隔离 Hook 回归 | not-tested |
+| Codex | static-checked：根指令和共享资源 | static-checked：TOML 与生成一致；无 Codex Hook 适配 | not-tested |
+| Gemini | 入口存在；导入与发现机制待核实 | 无专用角色或 Hook 适配 | not-tested |
+
+静态检查可重放：
+
+```bash
+python3 scripts/sync_agents.py --check
+python3 -m pytest tests/test_layout.py tests/test_runtime.py tests/test_skills.py -q
+```
+
+## 最小加载 Smoke Test
+
+在独立临时工作区记录客户端精确版本、OS、项目 revision/diff、配置和信任状态，不修改个人全局配置：
+
+1. 用无副作用标记确认共享指令在新会话实际加载。
+2. 通过客户端真实发现机制调用临时 Skill；仅查看文件或内置技能列表不算通过。
+3. 区分角色“可见”和实际委派执行，分别记录。
+4. 只测试选定 Hook 事件，以临时文件和通知替身核对参数及退出行为。
+5. 保存命令、日志、限制和未测项，清理本次临时资源。
+
+适配或客户端版本变化后重跑受影响检查；旧记录不能自动升级为当前版本的 `client-tested`。证据格式见[验证与性能证据](validation.md)。
+
+## 本地与 CI 验证
+
+```bash
+python3 scripts/check.py --check
+pre-commit run --all-files
+```
+
+开发依赖安装见根 [README](../README.md#本地检查)。这些命令验证仓库自身，不替代真实客户端、模型或设备验证。

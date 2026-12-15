@@ -2,7 +2,7 @@
 
 本仓库为 AI Infra 开发提供可复用的 Coding Agent 工程规范、Skills、角色与验证工具。目标是让任务有明确依据、执行有适用流程、结果可验证，并把有效反馈沉淀为可审查的改进。
 
-这是设计说明。实际开发要求以 [AGENTS.md](../AGENTS.md) 为准，资源以 [索引](../.agents/README.md) 为准，部署步骤见 [部署说明](deployment.md)。
+这是设计说明。实际开发要求以 [AGENTS.md](../AGENTS.md) 为准，资源以 [索引](../.agents/README.md) 为准，部署步骤见 [部署说明](clients.md)。
 
 ## 1. 设计目标与范围
 
@@ -50,7 +50,7 @@ flowchart TD
 | --- | --- | --- |
 | 通用指令 | [AGENTS.md](../AGENTS.md) | 本仓库的开发、环境、验证与提交约定 |
 | 客户端入口 | [CLAUDE.md](../CLAUDE.md)、[GEMINI.md](../GEMINI.md) | 导入共享指令，说明客户端适配边界 |
-| 任务选择 | [组件与 Skill 路由](component-skills.md) | 按任务和目标框架选择资源 |
+| 任务选择 | [组件与 Skill 路由](skills.md) | 按任务和目标框架选择资源 |
 | 执行方法 | `.agents/skills/<name>/SKILL.md` | 任务输入、关键操作、验证和交付要求 |
 | 角色分工 | `.agents/roles/` | 通用调试与性能分析角色 |
 | 自动化 | `scripts/`、`.claude/hooks/` | 可重复检查、事件处理与可选通知 |
@@ -86,7 +86,7 @@ agent-rsi-infra/
 - **Codex**：使用根指令与共享 Skills；通过 `.codex/config.toml` 与生成的角色 TOML 接入；共享目录本身不代表角色已加载。
 - **Gemini**：提供共享指令入口，实际导入与技能发现需在所用版本确认。
 
-各客户端的逐能力状态维护在 [Agent 能力矩阵](agent-compatibility.md)，按声明、静态检查和真实版本测试区分，不以配置存在宣称已支持。
+各客户端的逐能力状态维护在 [Agent 能力矩阵](clients.md#能力与验证矩阵)，按声明、静态检查和真实版本测试区分，不以配置存在宣称已支持。
 
 当前没有专用 Cursor、Copilot 或 MCP 配置。以后增加适配时，先证明真实加载需求，再提供薄入口，不新增一套平行规范。符号链接不受支持的环境按部署说明处理同步。
 
@@ -100,7 +100,7 @@ agent-rsi-infra/
 
 `SKILL.md` 保留适用条件和关键决策；长资料放 `references/`，可复用程序放 `scripts/`，只在确有用途时增加目录。安装外部技能时保留完整资源和许可，来源与本地适配写入 `UPSTREAM.md`。索引不代表每项能力都已完成设备验证。
 
-自动发现与执行授权分开：读取技能不代表允许安装依赖、启动服务、占用 GPU、运行远程任务或发布 PR。保留已有显式调用策略。角色文件只定义分工，是否委派仍由当前任务与运行环境决定。交接输入、输出证据和升级条件见 [Agent 协作契约](agent-collaboration.md)。
+自动发现与执行授权分开：读取技能不代表允许安装依赖、启动服务、占用 GPU、运行远程任务或发布 PR。保留已有显式调用策略。角色文件只定义分工，是否委派仍由当前任务与运行环境决定。交接输入、输出证据和升级条件见 [Agent 协作契约](../CONTRIBUTING.md#agent-协作契约)。
 
 ## 5. 一次任务如何完成
 
@@ -143,9 +143,9 @@ flowchart TD
 | 回归与回放 | 相关测试、代表性任务、baseline/candidate 证据 |
 | 人工决定 | 接受、拒绝、继续试验或恢复已知 revision |
 
-任务契约与报告格式见[任务与证据规范](task-evidence.md)，候选比较工具只验证结构和状态，不能证明证据真实性。涉及模型和硬件的结论保留原始证据，变更历史通过 Git 追溯。具体贡献流程见 [贡献要求](../CONTRIBUTING.md)。
+任务契约与报告格式见[任务与证据规范](validation.md)，候选比较工具只验证结构和状态，不能证明证据真实性。涉及模型和硬件的结论保留原始证据，变更历史通过 Git 追溯。具体贡献流程见 [贡献要求](../CONTRIBUTING.md)。
 
-任务报告与候选比较分别由 `scripts/task_results.py validate` 和 `scripts/task_results.py compare` 处理；`scripts/validate_benchmark.py` 兼容 v1 latency，并以 v2 校验吞吐、MFU、goodput、延迟、内存和噪声门禁。实验账本由独立校验器处理，其他离线性能记录统一通过 `scripts/analyze_performance.py <子命令>` 汇总。这些工具不调度 Agent、不验证日志真实性、不自动批准候选。[任务与证据规范](task-evidence.md)记录协议及建设状态。
+任务报告与候选比较分别由 `scripts/task_results.py validate` 和 `scripts/task_results.py compare` 处理；`scripts/validate_benchmark.py` 兼容 v1 latency，并以 v2 校验吞吐、MFU、goodput、延迟、内存和噪声门禁。实验账本由独立校验器处理，其他离线性能记录统一通过 `scripts/analyze_performance.py <子命令>` 汇总。这些工具不调度 Agent、不验证日志真实性、不自动批准候选。[任务与证据规范](validation.md)记录协议及建设状态。
 
 ## 7. 验证与后续演进
 
@@ -164,7 +164,7 @@ flowchart TD
 | 审查与责任 | 只读 code-reviewer、提交前自查及人工 Review | Agent 输出辅助判断，人类作者理解、验证并承担提交责任 |
 | 受控 RSI | 失败证据、最小修正、代表性对照与审查 | 不自动改写规则，不以一次成功晋级，不按技能数量衡量改进 |
 
-环境优先使用项目已选定的 Python；建议在 `.venv` 中安装开发依赖，可使用 uv 管理。缺少解释器或工具时明确报告，不全局安装。分布式和模型验证记录设备、节点、并行策略、启动命令及配置；快速检查与昂贵验证分开报告。标准原文见 [工程实践标准](engineering-standards.md)。
+环境优先使用项目已选定的 Python；建议在 `.venv` 中安装开发依赖，可使用 uv 管理。缺少解释器或工具时明确报告，不全局安装。分布式和模型验证记录设备、节点、并行策略、启动命令及配置；快速检查与昂贵验证分开报告。标准原文见 [工程实践标准](../CONTRIBUTING.md#工程实践标准)。
 
 ## 9. 落地路线图与验收标准
 
@@ -177,10 +177,10 @@ flowchart TD
 | 工作项 | 交付物与当前落点 | 验收标准与剩余缺口 |
 | --- | --- | --- |
 | Skill Contract | `scripts/check_skills.py`、`tests/test_skills.py` | 检测重名、损坏 Frontmatter、死链接和索引漂移；自由文本中的脚本路径与解释器/权限仍需补充验证，不能宣称已全部覆盖 |
-| Validation Report | [状态与模板](task-evidence.md#validation-report-状态与模板)及 JSON 校验器 | 明确区分通过、失败、跳过、阻塞、未运行、不适用；Markdown 的详细状态与现有 JSON 状态需按规则映射 |
+| Validation Report | [状态与模板](validation.md#validation-report-状态与模板)及 JSON 校验器 | 明确区分通过、失败、跳过、阻塞、未运行、不适用；Markdown 的详细状态与现有 JSON 状态需按规则映射 |
 | Check Runner 回归 | `scripts/check.py`、`tests/test_checks.py` | 失败后继续、完整失败汇总、退出码、fix 后完整复查、超时、缺依赖和非根目录调用均有行为测试；继续补充子进程启动异常等缺口 |
 | Installer 安全回归 | `tests/test_skill_installer.py`、`tests/test_github_utils.py` | 路径越界、符号链接、目标冲突、部分失败回滚有回归；网络与凭证边界按实际覆盖报告，不以现有用例声称安全穷尽 |
-| 客户端兼容矩阵 | [能力与验证矩阵](agent-compatibility.md) | 声明、静态检查、真实客户端验证分开；真实测试绑定精确版本、revision 和日志，目前真实加载仍为 not-tested |
+| 客户端兼容矩阵 | [能力与验证矩阵](clients.md#能力与验证矩阵) | 声明、静态检查、真实客户端验证分开；真实测试绑定精确版本、revision 和日志，目前真实加载仍为 not-tested |
 
 **完成标志**：普通 PR 的 CI 能自动检查仓库内部规范和资源结构，以上行为验收均有证据；所有客户端/Skill 能力声明都有对应验证状态与边界。真实客户端未测可以如实保留 not-tested，不能把文件存在写成已支持。当前不宣布 Phase 0 全部完成。
 
@@ -191,8 +191,8 @@ flowchart TD
 | 工作项 | 交付物 | 验收标准 |
 | --- | --- | --- |
 | 黄金任务集 | 3—5 个代表性任务及脱敏输入、契约、执行记录 | 每项固定输入、目标 revision、测试命令、资源要求和结果证据；模板、合成数据不计为真实任务 |
-| Benchmark 元数据 | [性能与环境规范](task-evidence.md#性能与环境)及记录校验 | v1/v2 代码、配置、硬件、软件、负载、测量方法和原始结果可关联；多指标校验器仍需真实硬件记录验证 |
-| 领域验证映射 | [领域工程实践](ai-infra-agent.md)与[任务路由](component-skills.md) | 训练/RL/推理/Kernel 变更均能选择最低有效检查及按影响增加的验证；逐类用真实任务复核 |
+| Benchmark 元数据 | [性能与环境规范](validation.md#性能与环境)及记录校验 | v1/v2 代码、配置、硬件、软件、负载、测量方法和原始结果可关联；多指标校验器仍需真实硬件记录验证 |
+| 领域验证映射 | [领域工程实践](validation.md#validation)与[任务路由](skills.md) | 训练/RL/推理/Kernel 变更均能选择最低有效检查及按影响增加的验证；逐类用真实任务复核 |
 | Skill 效果评估 | 人工评估记录、固定契约和候选比较结果 | 同一任务集可比较成功率、证据完整率、成本、退化；分母、预算、重复次数和未执行项明确，不仅比较报告结构 |
 
 **完成标志**：能回答“哪个 Skill revision，在什么客户端精确版本和环境下，对哪些任务有效，有什么收益或退化”。记录任务、输入、Skill、客户端适配和目标代码各自的版本；不得将目标代码优化效果直接归因为 Skill 改进。
@@ -213,4 +213,4 @@ flowchart TD
 
 scripts/check.py 顺序执行 lint、format、skills、adapters、tests 和 shell，汇总每项状态，独立检查失败后继续后续项。需要定位问题时可用 --only adapters 或 --only skills,adapters；--fix 只修复 Python 风格，角色适配仍须显式运行 scripts/sync_agents.py 生成。
 
-资源契约检查验证发现名称、来源引用和索引；adapters 检查共享角色能否重现已提交的客户端配置；行为测试验证工具输入输出和失败场景。这些结果都不证明真实客户端加载、GPU 数值或性能收益，相关状态见 [兼容矩阵](agent-compatibility.md) 与任务验证报告。
+资源契约检查验证发现名称、来源引用和索引；adapters 检查共享角色能否重现已提交的客户端配置；行为测试验证工具输入输出和失败场景。这些结果都不证明真实客户端加载、GPU 数值或性能收益，相关状态见 [兼容矩阵](clients.md#能力与验证矩阵) 与任务验证报告。

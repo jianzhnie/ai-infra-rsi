@@ -1,0 +1,108 @@
+# Skills：选择、使用与维护
+
+先读目标仓库指令和实际调用路径，再加载最少量的适用 Skill。读取 Skill 不授权启动训练、服务、GPU、安装依赖或对外操作。完整名称、来源和 Workflow 依赖见[生成的清单](skill-catalog.md)。
+
+## 任务路由
+
+| 任务 | 首选入口 | 关键边界 |
+| --- | --- | --- |
+| 训练、RL、推理或多模态行为变更 | [training-inference-change](../.agents/skills/training-inference-change/SKILL.md) | 只读取受影响契约和参考 |
+| 完整训练 update / MFU | [optimize-training-throughput](../.agents/skills/optimize-training-throughput/SKILL.md) | 组合入口，按诊断加载专项 |
+| 完整 RL iteration | [profile-rl-iteration](../.agents/skills/profile-rl-iteration/SKILL.md)、[optimize-rl-throughput](../.agents/skills/optimize-rl-throughput/SKILL.md) | accepted samples、freshness、训推一致性 |
+| MoE 系统 | [optimize-moe-system](../.agents/skills/optimize-moe-system/SKILL.md) | dispatch/GEMM/combine、负载与守恒 |
+| Serving benchmark 与优化 | [benchmark-serving](../.agents/skills/benchmark-serving/SKILL.md)、[optimize-inference-serving](../.agents/skills/optimize-inference-serving/SKILL.md) | 固定负载、质量和 SLO goodput |
+| Serving 调度与容量 | [optimize-serving-scheduler](../.agents/skills/optimize-serving-scheduler/SKILL.md)、[plan-serving-capacity](../.agents/skills/plan-serving-capacity/SKILL.md) | 多条实测曲线，不外推未测容量 |
+| KV、Graph、Speculative、量化 | [optimize-kv-cache](../.agents/skills/optimize-kv-cache/SKILL.md)、[optimize-graph-execution](../.agents/skills/optimize-graph-execution/SKILL.md)、[optimize-speculative-decoding](../.agents/skills/optimize-speculative-decoding/SKILL.md)、[optimize-precision-and-quantization](../.agents/skills/optimize-precision-and-quantization/SKILL.md) | 局部指标不能替代输出与端到端门禁 |
+| Kernel 端到端优化 | [optimize-kernel-end-to-end](../.agents/skills/optimize-kernel-end-to-end/SKILL.md)、[kernel-microbenchmark](../.agents/skills/kernel-microbenchmark/SKILL.md) | 真实 shape、独立 reference、micro 到模型验证 |
+| Triton / FlashInfer / SGLang Kernel | [triton-kernel-writing](../.agents/skills/triton-kernel-writing/SKILL.md)、[flashinfer-add-cuda-kernel](../.agents/skills/flashinfer-add-cuda-kernel/SKILL.md)、[sglang-kernel-organization](../.agents/skills/sglang-kernel-organization/SKILL.md) | 框架接口按目标 checkout 核实 |
+| Ascend 优化与移植 | [ascend-kernel-optimization](../.agents/skills/ascend-kernel-optimization/SKILL.md)、[port-kernel-to-ascend](../.agents/skills/port-kernel-to-ascend/SKILL.md) | 先探测能力，不继承其他芯片结论 |
+| 已有 PyTorch trace | [llm-torch-profiler-analysis](../.agents/skills/llm-torch-profiler-analysis/SKILL.md) | 默认离线，trace 不代替 benchmark |
+| Ascend 离线产物 | [ascend-profiler-analysis](../.agents/skills/ascend-profiler-analysis/SKILL.md) | 先核对 schema，本仓无通用 DB parser |
+| 通信或统一瓶颈归因 | [profile-collective-communication](../.agents/skills/profile-collective-communication/SKILL.md)、[diagnose-performance-bottleneck](../.agents/skills/diagnose-performance-bottleneck/SKILL.md) | 区分到达等待、通信与重叠区间 |
+| 有预算的实验与比较 | [run-bounded-optimization-loop](../.agents/skills/run-bounded-optimization-loop/SKILL.md)、[compare-performance-runs](../.agents/skills/compare-performance-runs/SKILL.md) | 固定契约、原始样本、噪声和回滚 |
+| SGLang 专项排障与一致性 | [sglang-distributed-hang-debugging](../.agents/skills/sglang-distributed-hang-debugging/SKILL.md)、[sglang-kl-consistency-test](../.agents/skills/sglang-kl-consistency-test/SKILL.md) | 目标版本和阈值分别核实 |
+| 只读审查、安装与 Shell 检查 | [code-reviewer](../.agents/skills/code-reviewer/SKILL.md)、[install-skill-from-github](../.agents/skills/install-skill-from-github/SKILL.md)、[shell-check](../.agents/skills/shell-check/SKILL.md) | 不自动修复、执行下载代码或证明业务正确 |
+
+`pytorch-compiler-debugging`、`transformers-type-checking`、`vllm-model-recipes`、`vllm-model-microbenchmark` 等按明确目标框架调用，不作为通用必读项。
+
+## 训练优化专项路由
+
+以下 InfraRSI 资源均为 experimental，先读对应 `UPSTREAM.md`，只选择与当前证据相关的一项。
+
+| 问题 | Skill | 验证重点 |
+| --- | --- | --- |
+| 硬件、拓扑、NUMA、开关不生效 | [discover-training-system](../.agents/skills/discover-training-system/SKILL.md) | 实际进程、环境与执行路径 |
+| 并行布局、micro-batch、GA | [choose-parallel-layout](../.agents/skills/choose-parallel-layout/SKILL.md) | 合法进程组、逐 rank 内存、完整 update |
+| PP 调度与 stage 偏斜 | [optimize-pipeline-schedule](../.agents/skills/optimize-pipeline-schedule/SKILL.md) | 下界非精确 bubble，梯度与恢复 |
+| 长上下文 CP | [optimize-context-parallel](../.agents/skills/optimize-context-parallel/SKILL.md) | causal work、mask/position、通信 |
+| 慢 rank 与完整 update | [profile-whole-update](../.agents/skills/profile-whole-update/SKILL.md) | 同 rank/step，重叠阶段不相加 |
+| OOM 与状态驻留 | [manage-memory-lifetimes](../.agents/skills/manage-memory-lifetimes/SKILL.md) | allocator 外内存、延迟初始化、恢复 |
+| 重计算 | [recompute-policy](../.agents/skills/recompute-policy/SKILL.md) | 生命周期、互斥配置、时间/显存 |
+| MoE dispatch/combine | [moe-ep-communication](../.agents/skills/moe-ep-communication/SKILL.md) | 路由语义、通信与合并数值 |
+| MoE 热点与偏斜 | [optimize-moe-load-balance](../.agents/skills/optimize-moe-load-balance/SKILL.md) | p95、max/mean、CV、拓扑 |
+| 通信 overlap | [optimize-communication-overlap](../.agents/skills/optimize-communication-overlap/SKILL.md) | 依赖、暴露通信、内存和数值 |
+| 数据路径与 offload | [optimize-data-path](../.agents/skills/optimize-data-path/SKILL.md) | 数据契约、传输依赖、完整窗口 |
+| 训练 Kernel | [optimize-training-kernels](../.agents/skills/optimize-training-kernels/SKILL.md) | 真实路径、forward/backward、模型验证 |
+| 语义审查 | [verify-training-semantics](../.agents/skills/verify-training-semantics/SKILL.md) | 不变量、容差和禁止捷径 |
+| Checkpoint 与恢复 | [validate-training-lifecycle](../.agents/skills/validate-training-lifecycle/SKILL.md) | 新进程恢复、轨迹、导出（适用时） |
+| 从任务提炼改进 | [improve-optimization-skills](../.agents/skills/improve-optimization-skills/SKILL.md) | 可复现证据、反例和人工评审 |
+| 结构化模型动作 | [model-action-protocol](../.agents/skills/model-action-protocol/SKILL.md) | 协议参考，不提供执行器 |
+
+## 场景路由
+
+复制[场景模板](templates/performance-scenario.json)，填写 `domain`、`objective`、`hardware`、`has_baseline`、`symptoms` 和 `budget`，运行：
+
+```bash
+python3 scripts/route_scenario.py scenario.json
+```
+
+| domain | 可用 symptoms |
+| --- | --- |
+| training | config_invalid、low_mfu、oom、pp_bubble、long_context、communication_exposed、host_bound、kernel_bound、precision_candidate |
+| serving | high_ttft、high_tpot、p99、low_goodput、kv_pressure、host_bound、capacity_planning、speculative_candidate、precision_candidate |
+| rl | slow_iteration、rollout_bound、actor_bound、weight_sync、policy_staleness、communication_exposed |
+| moe | expert_imbalance、dispatch_bound、expert_compute_bound、communication_exposed、precision_candidate |
+| kernel | kernel_slow、fusion_candidate、ascend_port、memory_bound、precision_candidate |
+
+路由只生成 Workflow、专项和证据计划，不执行任务。没有 baseline 时先测 baseline；多个症状去重后仍应优先验证关键路径上的一到两个假设。
+
+## Skill 最小契约
+
+每个技能目录包含 `SKILL.md`，Frontmatter 的 `name` 与目录一致且唯一，`description` 非空并说明适用边界。本地 `.agents/skill-contracts.json` 补齐 `when_to_use`、`preconditions`、`workflow`、`validation`、`deliverables`；可选 `kind`、`requires_skills`、`maintenance_status`。
+
+新增或调整 Skill 时维护侧车和本页路由，并运行：
+
+```bash
+python3 scripts/sync_skills.py
+python3 scripts/check_skills.py
+```
+
+生成器更新各 Skill 的“本仓使用契约”区块和清单，不重写上游正文。保留来源、LICENSE、NOTICE 和相对资源路径；静态检查通过不代表真实客户端或设备能力。
+
+## 使用样例
+
+任务输入至少包含目标 checkout/revision、问题范围、已有日志或测试、允许操作、资源预算和验收条件。执行后按[验证与性能证据](validation.md)交付实际命令、结果、产物和未执行原因。
+
+### Kernel 优化交付示例
+
+> 在指定 checkout 和 revision 上优化已有 Triton 算子。保持公开 API，覆盖约定 shape/dtype 与尾块，使用独立 reference 和项目容限；在同一 GPU、相同计时边界下比较 baseline/candidate。设备不可用时保留未执行项，不用模拟数字替代。
+
+```markdown
+# Validation Report
+- 任务与范围：<task_id、目标、验收契约、允许改动>
+- 代码：<baseline/candidate revision 或基准 commit + diff/hash>
+- 输入与环境：<shape/dtype、reference、容限、GPU、驱动、框架版本>
+
+| 验收项 | 状态 | 实际命令与结果 | 产物或未执行原因 |
+| --- | --- | --- | --- |
+| 数值与边界 | <passed/failed/not_run> | <误差、失败输入> | <日志或原因> |
+| 性能比较 | <passed/failed/not_run> | <预热、重复、双方统计> | <原始样本或原因> |
+| 集成回归 | <passed/failed/not_run> | <调用方测试> | <日志或原因> |
+
+- 限制：<未覆盖版本、输入和失败项>
+- 人工审查：<审查人、日期、结论与依据>
+```
+
+离线 trace 整理和逐算子数值比较分别见 [CUDA Graph 参考](../.agents/skills/llm-torch-profiler-analysis/references/cuda-graph-trace.md)与[离线数值参考](../.agents/skills/training-inference-change/references/offline-numerics.md)。它们只有合成输入回归，不能替代真实设备验证。
+
+路由方法参考 [SGLang 固定版本](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.claude/rules/modify-component-must-read.md)，已按本仓能力重写，不复制上游组件路径。

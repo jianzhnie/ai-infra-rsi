@@ -18,7 +18,7 @@ license: Apache-2.0
 
 ## 输入与前置条件
 
-固定上游 URL/commit/license、功能契约、目标框架和精确 Ascend 环境。审查上游脚本，不执行未审计安装或远程命令。先读 [910C 能力矩阵](../../../docs/backends/ascend910c.md)。
+固定上游 URL/commit/license、功能契约、目标框架和精确 Ascend 环境。审查上游脚本，不执行未审计安装或远程命令。先读 [910C 能力矩阵](../../../docs/backends.md#ascend-910c)。
 
 ## 工作流程
 

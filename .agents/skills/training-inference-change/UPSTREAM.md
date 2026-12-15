@@ -1,11 +1,11 @@
 # 来源与适配
 
-本 Skill 是依据本仓库两份调研归纳的原创工作流，不是任何上游 Skill 的原文快照：
+本 Skill 是依据本仓库两类调研归纳的原创工作流，不是任何上游 Skill 的原文快照：
 
-- [训练框架调研](../../../docs/research/training-frameworks-agent-engineering.md)：9 个项目的 Agent 工作顺序、贡献治理、训练/RL/Kernel 验证。
-- [推理框架调研](../../../docs/research/inference-frameworks-agent-engineering.md)：8 个项目的配置契约、硬件分层、模型接入和多阶段运行时。
+- [训练框架调研](../../../docs/research.md#训练与-rl)：9 个项目的 Agent 工作顺序、贡献治理、训练/RL/Kernel 验证。
+- [推理框架调研](../../../docs/research.md#推理与服务)：8 个项目的配置契约、硬件分层、模型接入和多阶段运行时。
 
-项目名称、采用内容、实际文件与未迁入约束见下文。上游链接由报告保留；可变分支不伪装成固定 commit，报告未确认的配置不补写成上游事实。初始流程未复制上游代码，原创部分许可沿用本仓库 [Apache-2.0](../../../LICENSE)。已有迁入 Skill 保留各自来源与许可。
+项目名称、采用内容、实际文件与未迁入约束见下文。上游链接在调研摘要和本文中保留；可变分支不伪装成固定 commit，未确认的配置不补写成上游事实。初始流程未复制上游代码，原创部分许可沿用本仓库 [Apache-2.0](../../../LICENSE)。已有迁入 Skill 保留各自来源与许可。
 
 适配采用本仓库的共享源、按需参考和客户端分层；不复制其他项目的权限、提交、签名、fork、CI bot 或设备运行命令。本地验证不证明目标框架或硬件行为，真实任务应记录目标代码 revision 与实际结果。
 
@@ -15,7 +15,7 @@
 
 ## 调研方法的项目映射
 
-以下仅记录已有调研中的采用方向，不是上游规范快照。未记录精确 revision 的项目继续以原调研的链接和核查范围为准，不补写版本或运行结论。
+以下仅记录已有调研中的采用方向，不是上游规范快照。未记录精确 revision 的项目以目标源码为准，不补写版本或运行结论。
 
 ### 训练项目
 
@@ -46,8 +46,8 @@
 
 ## 跨资源适配记录
 
-- TorchTitan 固定版本和数值工具分别记录在 [训练诊断](references/torchtitan/UPSTREAM.md)、[Kernel 数值参考](../triton-kernel-writing/references/torchtitan/UPSTREAM.md)和 [CUDA Graph trace](../llm-torch-profiler-analysis/references/torchtitan/UPSTREAM.md) 的来源文件。编译区域选择、重编译预算和 launch/graph replay 对照整理到 [性能诊断](../../../docs/performance-profiling.md#编译优化先测量再选择区域)；未迁入 fake 后端、torch_bisect、模型迁移清单或内部工具设置。
+- TorchTitan 固定版本和数值工具分别记录在 [训练诊断](references/torchtitan/UPSTREAM.md)、[Kernel 数值参考](../triton-kernel-writing/references/torchtitan/UPSTREAM.md)和 [CUDA Graph trace](../llm-torch-profiler-analysis/references/torchtitan/UPSTREAM.md) 的来源文件。编译区域选择、重编译预算和 launch/graph replay 对照整理到 [性能诊断](../../../docs/validation.md#编译优化先测量再选择区域)；未迁入 fake 后端、torch_bisect、模型迁移清单或内部工具设置。
 - SGLang-Omni 的审查和评测结果管理只作方法提炼；固定 revision、许可和未采用政策见 [来源记录](../code-reviewer/references/sglang-omni/UPSTREAM.md)，不迁入评测 runner、私有配置或自动提交动作。
-- 协作方法归纳为 [Agent 协作契约](../../../docs/agent-collaboration.md)，角色正文维护于共享源，客户端适配由生成器产生；不复制其他项目的工具权限或默认委派策略。
+- 协作方法归纳为 [Agent 协作契约](../../../CONTRIBUTING.md#agent-协作契约)，角色正文维护于共享源，客户端适配由生成器产生；不复制其他项目的工具权限或默认委派策略。
 
 以上映射不证明目标框架、真实客户端、GPU/NPU、多节点或模型行为已验证。

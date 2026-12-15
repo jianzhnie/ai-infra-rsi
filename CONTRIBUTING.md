@@ -125,10 +125,10 @@ PR 说明先给出具体输入或用户工作流、已有行为与预期行为�
 
 | 参考 | 采用的实践 | 本仓库实现 |
 | --- | --- | --- |
-| [工程实践标准](docs/engineering-standards.md) | 指令、Skill、Hooks 和 CI 分工 | 根指令、共享 Skills、可选 Claude Hooks、[CI](.github/workflows/check.yml) |
-| [Megatron-LM 与训练框架](docs/research/training-frameworks-agent-engineering.md) | 先读取任务依据，按影响选择验证 | [AI Infra 验证要求](docs/ai-infra-agent.md#validation) |
-| [SGLang 与推理框架](docs/research/inference-frameworks-agent-engineering.md) | Kernel 去重、契约、并发和多阶段验证 | [AI Infra 验证要求](docs/ai-infra-agent.md#validation) |
-| [Liger Kernel 与训练验证](docs/research/training-frameworks-agent-engineering.md) | 正确性、模型行为与 benchmark 分开 | 验证要求中的训练、Kernel 与性能条目 |
+| [工程实践标准](#工程实践标准) | 指令、Skill、Hooks 和 CI 分工 | 根指令、共享 Skills、可选 Claude Hooks、[CI](.github/workflows/check.yml) |
+| [Megatron-LM 与训练框架](docs/research.md#训练与-rl) | 先读取任务依据，按影响选择验证 | [AI Infra 验证要求](docs/validation.md#validation) |
+| [SGLang 与推理框架](docs/research.md#推理与服务) | Kernel 去重、契约、并发和多阶段验证 | [AI Infra 验证要求](docs/validation.md#validation) |
+| [Liger Kernel 与训练验证](docs/research.md#训练与-rl) | 正确性、模型行为与 benchmark 分开 | 验证要求中的训练、Kernel 与性能条目 |
 | [PyTorch CLAUDE.md](https://github.com/pytorch/pytorch/blob/1d28e3a704d1d634d240e8fe0566c0c6df975458/CLAUDE.md) | 环境定位、显式状态、生成文件、回归与诊断、完整 CI 结果 | 根指令中的工作、环境与提交约定；PT2 Skill 的日志和配置指导 |
 | [TRL .ai/AGENTS.md](https://github.com/huggingface/trl/blob/main/.ai/AGENTS.md) | 简洁实现、重复逻辑同步、真实对象与公开接口测试 | 根指令中的工作要求与环境验证约定 |
 | [vLLM 指令维护](https://github.com/vllm-project/vllm/blob/3f86db3b2df84dc2e4d10b81da43afad132d66c6/docs/contributing/editing-agent-instructions.md) | 验证规则必要性、消除冲突、分层维护与清理陈旧内容 | 本文的 Agent 指令维护流程 |
@@ -138,7 +138,7 @@ PR 说明先给出具体输入或用户工作流、已有行为与预期行为�
 | [FlashInfer 根指令](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/AGENTS.md) | 验证加载来源、缓存隔离、graph replay 与长期资源总量 | FlashInfer Kernel Skill、CUDA 诊断及严格审查清单 |
 | 上述报告中的确定性检查实践 | 同一入口可本地运行或用于 CI | [scripts/check.py](scripts/check.py)、可执行 Shell 检查和隔离测试 |
 
-调研文件保留原有核查范围。这里采用工程方法，不将上游某个版本的命令、产品能力或性能数字视为本仓库已经实测的结果。
+[调研摘要](docs/research.md)保留来源与核查边界。这里采用工程方法，不将上游某个版本的命令、产品能力或性能数字视为本仓库已经实测的结果。
 
 PyTorch 指令采用固定版本的方法性约定，保留来源；许可见随 PT2 Skill 保留的 [上游 LICENSE](.agents/skills/pytorch-compiler-debugging/LICENSE)。其构建、测试框架与 GitHub 政策不替代本仓库的实际命令和用户授权。
 
@@ -152,10 +152,36 @@ PR 自查流程补充参考 FlashInfer [self-review](https://github.com/flashinf
 
 训练与推理报告的项目实践按 [来源与项目映射](.agents/skills/training-inference-change/UPSTREAM.md#调研方法的项目映射) 落地到共享工作流及按需参考；架构遵循 [RSI 设计](docs/rsi-design.md)，不自动创建目标框架配置或代替设备验证。
 
-跨 Agent 或 Skill 比较结果时采用[任务契约与验证报告](docs/task-evidence.md)，保留未执行项及原始证据。报告结构检查不代表实际行为已验证。
+跨 Agent 或 Skill 比较结果时采用[任务契约与验证报告](docs/validation.md)，保留未执行项及原始证据。报告结构检查不代表实际行为已验证。
 
 检查入口保持顺序编排：`--only lint,tests` 运行选定项，`--timeout 300` 设置每项超时，`--json <path>` 保存命令、执行环境和状态。`--fix` 要求完整验证，不能与 `--only` 合用。缺依赖标记 blocked，执行非零或超时标记 failed；未选中项不宣称通过。JSON 仅含已选项，CI 继续运行完整入口。工具版本探测有独立短超时，不作为检查通过证据。
 
 TorchTitan 的测试成本、golden 数值与 PR 必要性审查方法分别提炼自固定版本的 [tests.md](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/rules/tests.md)、[pr-review](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/pr-review/SKILL.md) 和 [pr-description](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/pr-description/SKILL.md)，revision `72e5566782bbdafaa9bafd422733a307319213c5`，许可见[保留的 BSD-3-Clause](.agents/skills/training-inference-change/references/torchtitan/LICENSE)。不迁入自动发布、强制人工摘要占位、固定审查裁决或无向后兼容政策。
 
 角色适配可单独运行 `python3 scripts/check.py --only adapters`；发现漂移后修改共享源并运行 `python3 scripts/sync_agents.py`，再检查生成差异。统一检查不会自动重写客户端配置。
+
+## 工程实践标准
+
+- 人类提交者理解、审查并负责 AI 辅助改动，报告实际验证和 AI 参与范围。
+- 通用规则保持单一来源，客户端适配不复制业务规范；单次事故优先修代码、测试或 CI，不直接累积永久禁令。
+- 沿用目标项目接口、工具链和依赖管理；生成文件从源重新生成，文档命令按对应版本核实。
+- 测试覆盖可观察契约和真实失败，不以实现镜像、压力循环或行覆盖代替有效回归。
+- 正确性、模型行为和性能分别验证；多硬件数值路径说明 reference、dtype、容差和设备缺口。
+- 训练与 RL 变更按影响覆盖数值、并行、恢复和异步边界；Kernel 性能改动提供真实 shape、环境和原始测量。
+- Agent 配置、角色、Skills、Hooks 和权限适配本身也需要 Review，配置存在不等于已生效。
+
+## Agent 协作契约
+
+主流程明确目标、范围和验收，只有当前任务与运行环境允许时才委派；普通修改无需为分工而拆分。
+
+| 交接项 | 必须明确的信息 |
+| --- | --- |
+| 目标 | 问题、预期行为、范围外事项、完成条件 |
+| 上下文 | 代码 revision、相关实现、失败/基线、目标项目指令 |
+| 执行范围 | 分析或修改、可写文件、允许的命令/设备、资源预算 |
+| 任务契约 | 输入输出、数值与兼容要求、受影响阶段 |
+| 返回证据 | 文件位置、实际命令、结果、产物、未执行项与限制 |
+
+角色入口：[debugger](.agents/roles/debugger.md) 负责复现与根因，[performance-analyzer](.agents/roles/performance-analyzer.md) 负责实测性能归因；[code-reviewer](.agents/skills/code-reviewer/SKILL.md) 只读审查。角色由共享定义生成客户端适配，配置正确不代表已加载。
+
+实施者与审查者分别报告实际覆盖，不能把另一角色的结论当作测试记录。需求语义不明、修改越界、证据矛盾或环境不足时返回主流程，说明已完成工作、阻塞点和最小下一步，不擅自扩大范围。

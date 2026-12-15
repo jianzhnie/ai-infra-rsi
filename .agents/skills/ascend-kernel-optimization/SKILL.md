@@ -18,7 +18,7 @@ license: Apache-2.0
 
 ## 输入与前置条件
 
-需要真实 shape/dtype/layout、独立 reference、目标 910C/CANN/toolkit 版本和 [能力矩阵](../../../docs/backends/ascend910c.md)。逐项探测 Ascend C、Triton-Ascend、TileLang-Ascend、PyPTO；未安装或未知能力标 blocked，不自动下载插件。
+需要真实 shape/dtype/layout、独立 reference、目标 910C/CANN/toolkit 版本和 [能力矩阵](../../../docs/backends.md#ascend-910c)。逐项探测 Ascend C、Triton-Ascend、TileLang-Ascend、PyPTO；未安装或未知能力标 blocked，不自动下载插件。
 
 ## 工作流程
 

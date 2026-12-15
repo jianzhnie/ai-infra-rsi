@@ -24,7 +24,7 @@ license: Apache-2.0
 
 - 芯片完整标识、逻辑 device/die、CANN、驱动/固件、torch/torch_npu 和采集命令。
 - 原始只读产物、schema/工具版本、rank 映射、workload 与计时单位。
-- 先阅读 [Ascend 910C 能力矩阵](../../../docs/backends/ascend910c.md)；未探测功能保持 unknown。
+- 先阅读 [Ascend 910C 能力矩阵](../../../docs/backends.md#ascend-910c)；未探测功能保持 unknown。
 
 ## 工作流程
 

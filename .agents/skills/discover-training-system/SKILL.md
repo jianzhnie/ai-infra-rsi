@@ -24,7 +24,7 @@ metadata:
 
 本 Skill 为 InfraRSI 上游流程的本地迁入版本。先读[来源与本地适配边界](UPSTREAM.md)：下文 harness 接口、固定阈值、允许动作与历史案例只适用于其原环境，不自动成为本仓库要求或执行授权。没有目标设备或工具时报告未验证，不伪造 receipt。
 
-跨后端任务将下文 GPU/NCCL 特有问题模型映射到实际后端，但不继承参数和能力。Ascend 任务读取 [910C 能力矩阵](../../../docs/backends/ascend910c.md)，CUDA 任务读取 [CUDA 能力记录](../../../docs/backends/cuda.md)；逐项记录 supported_and_tested、declared_not_tested、unsupported 或 unknown。特性必须通过实际进程、调用计数或 trace 探针确认，未知能力不得转换为已验证。
+跨后端任务将下文 GPU/NCCL 特有问题模型映射到实际后端，但不继承参数和能力。Ascend 任务读取 [910C 能力矩阵](../../../docs/backends.md#ascend-910c)，CUDA 任务读取 [CUDA 能力记录](../../../docs/backends.md#cuda)；逐项记录 supported_and_tested、declared_not_tested、unsupported 或 unknown。特性必须通过实际进程、调用计数或 trace 探针确认，未知能力不得转换为已验证。
 
 
 # Discover the training system

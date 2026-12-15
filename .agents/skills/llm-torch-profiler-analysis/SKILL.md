@@ -42,4 +42,4 @@ Graph replay 泳道过多或需要合并 PP rank trace 时，读取 [trace 可�
 
 完整输入和结果解读见 [离线工作流](references/offline-analysis-workflow.md)。在线采集由目标框架工具负责，本 Skill 无 URL、服务探测或容器启动入口。
 
-采集开销与正式计时的区分见 [性能诊断参考](../../../docs/performance-profiling.md)。来源、许可与本地改动见 [UPSTREAM.md](UPSTREAM.md)。
+采集开销与正式计时的区分见 [性能诊断参考](../../../docs/validation.md#性能诊断)。来源、许可与本地改动见 [UPSTREAM.md](UPSTREAM.md)。

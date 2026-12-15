@@ -1,6 +1,6 @@
 # 离线分析工作流
 
-本地保留 SGLang、vLLM、TensorRT-LLM 和 TokenSpeed 的已有 trace 分析，不提供服务探测、在线采集、容器启动或 override 生成。需要采集时使用目标框架官方工具，方法与开销见 [性能诊断](../../../../docs/performance-profiling.md)。
+本地保留 SGLang、vLLM、TensorRT-LLM 和 TokenSpeed 的已有 trace 分析，不提供服务探测、在线采集、容器启动或 override 生成。需要采集时使用目标框架官方工具，方法与开销见 [性能诊断](../../../../docs/validation.md#性能诊断)。
 
 ```bash
 python <skill-directory>/scripts/analyze_llm_torch_profile.py triage --framework auto --input <trace-file-or-directory>

@@ -37,17 +37,17 @@ Claude 角色适配生成到 `.claude/agents/`，Codex 角色配置生成到 `.c
 
 `active` 表示当前维护并接受缺陷反馈；`experimental` 表示适用边界仍在试用；`deprecated` 必须注明替代入口与退出计划。状态不代表任务成功率或真实客户端兼容性。目前未标记弃用资源，领域 Skills 按 experimental 管理，待真实任务报告支持后逐项调整。
 
-目标客户端为 Claude Code、Codex，以及待核实发现机制的 Gemini；精确版本与逐能力状态统一维护在[兼容矩阵](../docs/agent-compatibility.md)，此处不重复版本事实。各资源的真实客户端版本和最近真实任务验证日期均未记录；静态检查日期见兼容矩阵，不能代替任务执行日期。
+目标客户端为 Claude Code、Codex，以及待核实发现机制的 Gemini；精确版本与逐能力状态统一维护在[兼容矩阵](../docs/clients.md#能力与验证矩阵)，此处不重复版本事实。各资源的真实客户端版本和最近真实任务验证日期均未记录；静态检查日期见兼容矩阵，不能代替任务执行日期。
 
 上游 URL、revision 和本地适配以各资源的来源说明为准，不在表内复制 commit。存在来源说明不表示已验证上游当前版本；更新时同时复核许可和适配边界。
 
 共享角色、Claude Hooks 与设置模板为 active；生成适配随源文件维护。角色执行、Hook 事件和通知的真实验证仍按兼容矩阵分别记录。通知可选依赖桌面命令或外部服务，不能由隔离测试推定已接通。
 
-[使用样例](../docs/skill-examples.md)提供任务输入、反例与交付要求。维护进展以可复现失败、回归结果、真实任务证据和兼容性记录衡量，不以 Skill/角色数量、Prompt 长度或配置文件数衡量。
+[使用样例](../docs/skills.md#使用样例)提供任务输入、反例与交付要求。维护进展以可复现失败、回归结果、真实任务证据和兼容性记录衡量，不以 Skill/角色数量、Prompt 长度或配置文件数衡量。
 
 ## 部署
 
-参见 [部署说明](../docs/deployment.md)。`settings.example.json` 仅保留 Hooks 和状态栏，不预设模型、权限豁免、插件或外部工具授权；选择需要的事件再合并到目标设置。
+参见 [部署说明](../docs/clients.md)。`settings.example.json` 仅保留 Hooks 和状态栏，不预设模型、权限豁免、插件或外部工具授权；选择需要的事件再合并到目标设置。
 
 - `hooks/notifications/common.sh` 随脚本部署，不单独注册为 Hook。
 - 基础依赖为 Bash、Git、jq；格式检查使用 pre-commit 和 shellcheck。
@@ -69,7 +69,7 @@ Claude 角色适配生成到 `.claude/agents/`，Codex 角色配置生成到 `.c
 | llm-torch-profiler-analysis | [CUDA Graph trace 整理](skills/llm-torch-profiler-analysis/references/cuda-graph-trace.md) | [固定来源与许可](skills/llm-torch-profiler-analysis/references/torchtitan/UPSTREAM.md)；合成 trace 回归，真实 trace/客户端未测 |
 | training-inference-change | [离线数值比较](skills/training-inference-change/references/offline-numerics.md) | [固定来源与许可](skills/training-inference-change/references/torchtitan/UPSTREAM.md)；合成日志回归，真实模型/GPU 未测 |
 
-编译优化方法见[性能诊断](../docs/performance-profiling.md#编译优化先测量再选择区域)，分布式与配置边界补充到训练参考，测试及 PR 方法补充到贡献指南。相关 Skill 保持 experimental，真实客户端版本与任务验证日期仍未记录。
+编译优化方法见[性能诊断](../docs/validation.md#编译优化先测量再选择区域)，分布式与配置边界补充到训练参考，测试及 PR 方法补充到贡献指南。相关 Skill 保持 experimental，真实客户端版本与任务验证日期仍未记录。
 
 ## InfraRSI 训练优化资源
 
