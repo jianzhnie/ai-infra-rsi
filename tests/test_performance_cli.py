@@ -11,10 +11,10 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize(
-    ("script", "payload", "arguments"),
+    ("subcommand", "payload", "arguments"),
     [
         (
-            "compute_mfu.py",
+            "mfu",
             {
                 "effective_tokens": 100,
                 "wall_seconds": 2,
@@ -26,7 +26,7 @@ ROOT = Path(__file__).resolve().parents[1]
             [],
         ),
         (
-            "analyze_moe_load.py",
+            "moe-load",
             [
                 {"expert": 0, "rank": 0, "node": "n0", "tokens": 10},
                 {"expert": 1, "rank": 1, "node": "n0", "tokens": 20},
@@ -34,7 +34,7 @@ ROOT = Path(__file__).resolve().parents[1]
             [],
         ),
         (
-            "analyze_serving.py",
+            "serving",
             [
                 {
                     "request_id": "a",
@@ -47,7 +47,7 @@ ROOT = Path(__file__).resolve().parents[1]
             ["--window-seconds", "2"],
         ),
         (
-            "analyze_rl_iteration.py",
+            "rl-iteration",
             [
                 {
                     "iteration_id": "i0",
@@ -71,12 +71,18 @@ ROOT = Path(__file__).resolve().parents[1]
     ],
 )
 def test_offline_cli_executes_from_repository_root(
-    tmp_path: Path, script: str, payload, arguments: list[str]
+    tmp_path: Path, subcommand: str, payload, arguments: list[str]
 ) -> None:
     record = tmp_path / "records.json"
     record.write_text(json.dumps(payload))
-    command = [sys.executable, str(ROOT / "scripts" / script), str(record), *arguments]
-    if script == "analyze_serving.py":
+    command = [
+        sys.executable,
+        str(ROOT / "scripts/analyze_performance.py"),
+        subcommand,
+        str(record),
+        *arguments,
+    ]
+    if subcommand == "serving":
         slo = tmp_path / "slo.json"
         slo.write_text(
             json.dumps({"max_ttft_ms": 50, "max_tpot_ms": 20, "max_latency_ms": 100})

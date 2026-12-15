@@ -27,7 +27,7 @@ license: Apache-2.0
 3. 每请求记录 `request_id`、`status`、`ttft_ms`、`latency_ms`、`output_tokens`；failed/timeout 的测量字段为 null，成功请求至少一个 output token。
 4. 预先固定 TTFT/TPOT/E2E SLO。TPOT 为 `(latency-TTFT)/(output_tokens-1)`，单 token 请求不计算 TPOT；若 SLO 含 TPOT，此类请求不满足该 SLO。
 5. 从全部原始成功请求计算 p50/p95/p99，失败与超时单独计数。goodput 为同时满足既定 SLO 的成功请求数/窗口时间，合法零值不能拒绝。
-6. 用 `scripts/analyze_serving.py requests.json --window-seconds N --slo slo.json` 离线汇总；将重复运行的 goodput 写入 Benchmark v2，用 `compare-performance-runs` 比较。
+6. 用 `scripts/analyze_performance.py serving requests.json --window-seconds N --slo slo.json` 离线汇总；将重复运行的 goodput 写入 Benchmark v2，用 `compare-performance-runs` 比较。
 
 ## 验证
 

@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.analyze_graph_execution import summarize_graph
+from autoresearch.performance.kernels import summarize_graph
 
 
 def record():
@@ -50,7 +50,12 @@ def test_graph_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "graph.json"
     path.write_text(json.dumps([record()]))
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_graph_execution.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "graph-execution",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

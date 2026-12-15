@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.analyze_kv_cache import summarize_kv_cache
+from autoresearch.performance.serving import summarize_kv_cache
 
 
 def records():
@@ -63,7 +63,12 @@ def test_kv_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "kv.json"
     path.write_text(json.dumps(records()))
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_kv_cache.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "kv-cache",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

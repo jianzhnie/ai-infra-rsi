@@ -8,9 +8,9 @@ wall = compute + comm_exposed + memcpy_exposed + sum(host idle classes) + unattr
 import numpy as np
 
 from autoresearch.profile_analyzer import comm as communication
-from autoresearch.profile_analyzer import intervals, memmgmt, memory, taxonomy
+from autoresearch.profile_analyzer import intervals, memory, taxonomy
 
-ANALYSIS_VERSION = 10
+ANALYSIS_VERSION = 11
 MIN_GAP_US = 1000.0  # idle intervals shorter than this are "fine-grained idle"
 SMALL_KERNEL_US = 10.0
 SLOW_ALLOC_US = 5000.0
@@ -568,7 +568,7 @@ class Rank:
             else {"kernels": 0, "kernel_us": 0.0}
         )
         res["memory"] = memory.summary(self, t0, t1, psets, phase_order)
-        res["memory_mgmt"] = memmgmt.window(self, t0, t1, idle_set)
+        res["memory_mgmt"] = memory.cleanup_window(self, t0, t1, idle_set)
         # the same time two ways: share of summed GPU activity time vs exposed share of the step
         ksum = float(sums.sum())
         share = {"compute": (float(sums[COMPUTE_IDS].sum()), compute_us)}

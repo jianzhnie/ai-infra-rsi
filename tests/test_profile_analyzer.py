@@ -5,6 +5,8 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import pytest
 
@@ -12,6 +14,7 @@ np = pytest.importorskip("numpy")
 
 from autoresearch.profile_analyzer import (  # noqa: E402 -- numpy is optional outside profiler environments
     cli,
+    comm,
     intervals,
     parse,
 )
@@ -132,3 +135,62 @@ def test_non_object_analysis_cache_is_ignored(trace_path, tmp_path) -> None:
     result = cli.analyze_path((str(trace_path), options))
     assert result["primary"]["conservation"]["ok"]
     assert not result["cache"]["analysis_from_cache"]
+
+
+def test_missing_rank_is_not_replaced_with_other_ranks(trace_path) -> None:
+    with pytest.raises(SystemExit, match="rank 99 not found"):
+        cli.load_run(str(trace_path), {"no_cache": True, "jobs": 1}, only_rank=99)
+
+
+def test_missing_step_is_reported_instead_of_using_last_window(trace_path) -> None:
+    result = cli.analyze_path((str(trace_path), {"no_cache": True, "step": "99"}))
+    assert "ProfilerStep 99 not found" in result["error"]
+
+
+def test_mixed_unknown_comm_placement_remains_unknown() -> None:
+    records = {
+        "dim": np.array(["TP", "TP"], dtype=object),
+        "ctype": np.array(["allreduce", "allreduce"], dtype=object),
+        "bytes": np.array([1000.0, 1000.0]),
+        "gsize": np.array([2, 2]),
+        "desc": np.array(["", ""], dtype=object),
+        "intra": np.array([1, -1], dtype=np.int8),
+        "inferred": np.array(["", ""], dtype=object),
+    }
+    result = comm.bandwidth_table(
+        records, np.array([0, 1]), np.array([10.0, 10.0]), "GPU"
+    )["TP"]["allreduce"]
+    assert result["placement"] == "unknown"
+    assert result["nominal_gbps"] is None
+    assert result["nominal_link"] is None
+
+
+def test_merged_memory_module_analyzes_host_cleanup(trace_path) -> None:
+    trace = json.loads(trace_path.read_text())
+    trace["traceEvents"].append(
+        {
+            "ph": "X",
+            "cat": "python_function",
+            "name": "gc.collect",
+            "ts": 100,
+            "dur": 20,
+            "pid": 0,
+            "tid": 1,
+        }
+    )
+    trace_path.write_text(json.dumps(trace))
+    result = cli.analyze_path((str(trace_path), {"no_cache": True}))
+    management = result["primary"]["memory_mgmt"]
+    assert management["cleanup_frames"] == 1
+    assert management["by_kind"]["gc_collect"]["calls"] == 1
+    assert management["host_s"] == 20 / 1e6
+
+
+def test_macos_peak_rss_uses_bytes(trace_path) -> None:
+    usage = SimpleNamespace(ru_maxrss=2**30)
+    with (
+        patch.object(cli.sys, "platform", "darwin"),
+        patch.object(cli.resource, "getrusage", return_value=usage),
+    ):
+        run = cli.load_run(str(trace_path), {"no_cache": True, "jobs": 1})
+    assert run["timing"]["peak_worker_rss_gib"] == 1.0

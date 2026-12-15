@@ -39,7 +39,7 @@ license: Apache-2.0
 
 ## 验证
 
-使用 `scripts/validate_benchmark.py` 检查结构和算术，使用 `validate_task_result.py` 绑定固定验收项。格式通过不证明环境真实、实验执行或性能提升。
+使用 `scripts/validate_benchmark.py` 检查结构和算术，使用 `task_results.py validate` 绑定固定验收项。格式通过不证明环境真实、实验执行或性能提升。
 
 ## 交付证据
 

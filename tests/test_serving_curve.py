@@ -7,8 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.analyze_serving import summarize_requests
-from scripts.analyze_serving_curve import summarize_curve
+from autoresearch.performance.serving import summarize_curve, summarize_requests
 
 SLO = {"max_ttft_ms": 50, "max_tpot_ms": 100, "max_latency_ms": 200}
 
@@ -86,7 +85,12 @@ def test_curve_cli_executes_from_repository_root(tmp_path: Path) -> None:
         )
     )
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_serving_curve.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "serving-curve",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.compute_mfu import compute_utilization
+from autoresearch.performance.training import compute_utilization
 
 
 def ledger():

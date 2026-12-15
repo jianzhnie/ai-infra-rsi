@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.plan_serving_capacity import select_capacity
+from autoresearch.performance.serving import select_capacity
 
 
 def record():
@@ -60,7 +60,12 @@ def test_capacity_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "capacity.json"
     path.write_text(json.dumps(record()))
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/plan_serving_capacity.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "serving-capacity",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

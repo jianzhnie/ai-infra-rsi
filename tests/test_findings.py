@@ -2,7 +2,7 @@
 
 import pytest
 
-from autoresearch.profile_analyzer.findings import (
+from autoresearch.performance.findings import (
     analyze_collective_intervals,
     validate_findings,
 )

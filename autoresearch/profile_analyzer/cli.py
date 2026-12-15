@@ -17,7 +17,6 @@ import numpy as np
 
 from autoresearch.profile_analyzer import (
     decompose,
-    memmgmt,
     memory,
     parse,
     pipeline,
@@ -154,6 +153,9 @@ def build_rank_result(r, opts):
         for w in wins:
             if w["step"].endswith(f"#{want}"):
                 prim = w
+    if want is not None and prim is None:
+        available = ", ".join(w["step"] for w in wins)
+        raise ValueError(f"ProfilerStep {want} not found; available: {available}")
     if prim is None:
         prim = wins[-1]
     res["primary"] = r.analyze_window(prim)
@@ -394,7 +396,11 @@ def load_run(d, opts, only_rank=None):
         )
     )
     if only_rank is not None:
-        uniq = [r for r in uniq if r.get("rank") == only_rank] or uniq
+        selected = [r for r in uniq if r.get("rank") == only_rank]
+        if not selected:
+            profiled = [r.get("rank") for r in uniq]
+            raise SystemExit(f"rank {only_rank} not found; profiled ranks: {profiled}")
+        uniq = selected
     run = {
         "dir": os.path.abspath(d),
         "ranks": uniq,
@@ -420,12 +426,16 @@ def load_run(d, opts, only_rank=None):
         "analyzed": len(need) - len(parsed),
         "workers": max(nw, 1),
         "reader": ", ".join(readers) if readers else None,
-        "peak_worker_rss_gib": (rss * 1024.0 / 2**30) if rss else None,
+        "peak_worker_rss_gib": (
+            (rss / 2**30 if sys.platform == "darwin" else rss * 1024.0 / 2**30)
+            if rss
+            else None
+        ),
         "no_cache": bool(opts.get("no_cache")),
     }
     run["pipeline"] = pipeline.pipeline_view(uniq)
     run["contrasts"] = pipeline.contrasts(uniq)
-    run["memory_mgmt"] = memmgmt.stage_view(uniq)
+    run["memory_mgmt"] = memory.stage_view(uniq)
     run["coverage"] = report.coverage(run)
     return run
 

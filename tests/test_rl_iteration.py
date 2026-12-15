@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.analyze_rl_iteration import summarize_iterations
+from autoresearch.performance.rl import summarize_iterations
 
 
 def iteration():

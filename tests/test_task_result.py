@@ -1,11 +1,14 @@
 """Reports must not silently omit evidence or unexecuted acceptance criteria."""
 
+import json
+import subprocess
+import sys
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
-from scripts.compare_task_results import compare
-from scripts.validate_task_result import validate, validate_contract
+from scripts.task_results import compare, validate, validate_contract
 
 
 def report():
@@ -90,3 +93,52 @@ def test_comparison_exposes_regression_without_promoting() -> None:
     assert result["decision"] == "human_review_required"
     with pytest.raises(ValueError, match="revisions"):
         compare(contract, baseline, baseline)
+
+
+def test_task_result_cli_validates_and_compares(tmp_path: Path) -> None:
+    baseline = report()
+    candidate = deepcopy(baseline)
+    candidate["revision"] = "candidate-hash"
+    contract = {
+        "task_id": baseline["task_id"],
+        "objective": baseline["objective"],
+        "criteria": [{"id": "negative-input", "expected": "Error before writing"}],
+    }
+    paths = {}
+    for name, value in (
+        ("contract", contract),
+        ("baseline", baseline),
+        ("candidate", candidate),
+    ):
+        path = tmp_path / f"{name}.json"
+        path.write_text(json.dumps(value))
+        paths[name] = path
+    script = Path(__file__).resolve().parents[1] / "scripts/task_results.py"
+    validated = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "validate",
+            str(paths["baseline"]),
+            "--contract",
+            str(paths["contract"]),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert "authenticity was not verified" in validated.stdout
+    compared = subprocess.run(
+        [
+            sys.executable,
+            str(script),
+            "compare",
+            str(paths["contract"]),
+            str(paths["baseline"]),
+            str(paths["candidate"]),
+        ],
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    assert json.loads(compared.stdout)["decision"] == "human_review_required"

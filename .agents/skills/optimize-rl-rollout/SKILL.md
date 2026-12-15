@@ -23,7 +23,7 @@ license: Apache-2.0
 ## 工作流程
 
 1. 固定采样、reward、policy freshness 和资源总量，记录拒绝/丢弃原因。
-2. 用 `scripts/analyze_rl_rollout.py rollout.json` 比较生成速率、accepted samples/s、accepted/device-hour 和 stale ratio；accepted=0 合法。
+2. 用 `scripts/analyze_performance.py rl-rollout rollout.json` 比较生成速率、accepted samples/s、accepted/device-hour 和 stale ratio；accepted=0 合法。
 3. 按证据调整 rollout/actor 资源、动态 batching、队列和 offload，不能只最大化 generated samples。
 4. 用 `validate-train-infer-consistency` 核对 token/logprob/KL 和权重版本，异步候选另查 policy lag、背压与队列增长。
 5. 回到完整 RL iteration 比较 accepted samples/s 和总成本，局部 rollout accepted 不代表整轮通过。

@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.analyze_moe_load import summarize_load
+from autoresearch.performance.training import summarize_load
 
 
 def records():

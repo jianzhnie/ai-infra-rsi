@@ -199,7 +199,7 @@ def bandwidth_table(recs, gidx, dur_in_window, gpu_name, opts=None):
     res = {}
     for (dim, ct), o in out.items():
         intra = o["intra"]
-        is_intra = None if (-1 in intra and len(intra) == 1) else (intra == {1})
+        is_intra = None if -1 in intra else (intra == {1})
         bus = (
             o["bus_bytes"] / (o["bw_time_us"] * 1e-6) / 1e9
             if o["bw_time_us"] > 0

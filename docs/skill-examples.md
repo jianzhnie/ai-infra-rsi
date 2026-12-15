@@ -52,7 +52,7 @@
 - 人工审查：<审查人、日期、结论与依据；未审查则注明待审查>
 ```
 
-需要机器校验时，另按[任务报告 schema](task-evidence.md)保存 JSON，用 `scripts/validate_task_result.py` 检查；性能 JSON 用 `scripts/validate_benchmark.py` 检查。上述 Markdown 不是 JSON schema，结构校验不会执行 GPU 测试或核实日志真实性。
+需要机器校验时，另按[任务报告 schema](task-evidence.md)保存 JSON，用 `scripts/task_results.py validate` 检查；性能 JSON 用 `scripts/validate_benchmark.py` 检查。上述 Markdown 不是 JSON schema，结构校验不会执行 GPU 测试或核实日志真实性。
 
 ## 已有离线产物的诊断
 

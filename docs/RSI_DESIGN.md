@@ -54,7 +54,7 @@ flowchart TD
 | 执行方法 | `.agents/skills/<name>/SKILL.md` | 任务输入、关键操作、验证和交付要求 |
 | 角色分工 | `.agents/roles/` | 通用调试与性能分析角色 |
 | 自动化 | `scripts/`、`.claude/hooks/` | 可重复检查、事件处理与可选通知 |
-| 离线诊断 | `autoresearch/profile_analyzer/`、`autoresearch/performance/` 与 Skill 附属脚本 | 前者分析 PyTorch trace，后者提供共享数值/区间/findings；均不提供训练或服务执行器 |
+| 离线诊断 | `autoresearch/profile_analyzer/`、`autoresearch/performance/` 与 Skill 附属脚本 | 前者分析 PyTorch trace，后者按领域汇总离线记录并提供共享数值/findings；均不提供训练或服务执行器 |
 | 验证 | `tests/`、`.github/workflows/` | 资源布局、脚本行为和持续检查 |
 | 领域知识 | `docs/` | 工程实践、诊断参考与调研依据 |
 
@@ -145,7 +145,7 @@ flowchart TD
 
 任务契约与报告格式见[任务与证据规范](task-evidence.md)，候选比较工具只验证结构和状态，不能证明证据真实性。涉及模型和硬件的结论保留原始证据，变更历史通过 Git 追溯。具体贡献流程见 [贡献要求](../CONTRIBUTING.md)。
 
-任务报告由 `scripts/validate_task_result.py` 检查格式和可选契约匹配；候选由 `scripts/compare_task_results.py` 汇总状态变化；`scripts/validate_benchmark.py` 兼容 v1 latency，并以 v2 校验吞吐、MFU、goodput、延迟、内存和噪声门禁。实验账本、Serving 请求、RL iteration 与 MoE 负载分别由对应离线工具校验或汇总。这些工具不调度 Agent、不验证日志真实性、不自动批准候选。[任务与证据规范](task-evidence.md)记录协议及建设状态。
+任务报告与候选比较分别由 `scripts/task_results.py validate` 和 `scripts/task_results.py compare` 处理；`scripts/validate_benchmark.py` 兼容 v1 latency，并以 v2 校验吞吐、MFU、goodput、延迟、内存和噪声门禁。实验账本由独立校验器处理，其他离线性能记录统一通过 `scripts/analyze_performance.py <子命令>` 汇总。这些工具不调度 Agent、不验证日志真实性、不自动批准候选。[任务与证据规范](task-evidence.md)记录协议及建设状态。
 
 ## 7. 验证与后续演进
 

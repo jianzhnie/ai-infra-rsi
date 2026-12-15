@@ -5,7 +5,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from scripts.analyze_kernel_fusion import summarize_fusion
+from autoresearch.performance.kernels import summarize_fusion
 
 
 def record():
@@ -51,7 +51,12 @@ def test_fusion_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "fusion.json"
     path.write_text(json.dumps([record()]))
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_kernel_fusion.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "kernel-fusion",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

@@ -24,7 +24,7 @@ license: Apache-2.0
 
 1. 固定数学语义、累加顺序、边界和容差，核对已有融合实现与目标后端能力。
 2. 估计双方真实字节流量，区分读写消除、寄存器/片上压力与 launch 开销。
-3. 用 `scripts/analyze_kernel_fusion.py fusion.json` 比较 speedup、bytes saved、launches removed 和数值状态。
+3. 用 `scripts/analyze_performance.py kernel-fusion fusion.json` 比较 speedup、bytes saved、launches removed 和数值状态。
 4. forward/backward failed 或候选更慢为 rejected，必需验证 not_run 为 inconclusive；仅推理路径 backward 可显式 not_applicable。
 5. 验证尾块、stride、极端输入、dgrad/wgrad、梯度累积和实际执行路径，避免静默 eager fallback。
 6. 通过 `optimize-kernel-end-to-end` 验证 layer/model/update/service；launch 减少但端到端不变时只记录局部现象。

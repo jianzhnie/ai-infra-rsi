@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.analyze_serving import summarize_requests
+from autoresearch.performance.serving import summarize_requests
 
 
 def slo():

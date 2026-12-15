@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.analyze_context_parallel import summarize_context_parallel
+from autoresearch.performance.training import summarize_context_parallel
 
 
 def record():
@@ -50,7 +50,12 @@ def test_cp_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "cp.json"
     path.write_text(json.dumps(record()))
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_context_parallel.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "context-parallel",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

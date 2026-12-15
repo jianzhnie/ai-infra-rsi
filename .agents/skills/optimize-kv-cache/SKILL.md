@@ -23,7 +23,7 @@ license: Apache-2.0
 ## 工作流程
 
 1. 固定 cache 隔离、prefix hash/tokenizer、输出质量和请求分布，区分 warm/cold cache。
-2. 用 `scripts/analyze_kv_cache.py kv.json` 计算 prefix hit ratio、allocated tokens、未使用 token 和 block utilization；零总前缀时 hit ratio 为 null。
+2. 用 `scripts/analyze_performance.py kv-cache kv.json` 计算 prefix hit ratio、allocated tokens、未使用 token 和 block utilization；零总前缀时 hit ratio 为 null。
 3. 核对 allocated blocks 足以容纳 sequence，cached prefix 不超过 prefix；非法记录拒绝比较。
 4. 按证据调整 block/容量、prefix reuse、preemption 或长上下文策略，参数以目标框架版本为准。
 5. 独立验证 cache correctness、请求隔离、输出/logprob、preemption 恢复和长上下文稳定性；统计不证明正确性。

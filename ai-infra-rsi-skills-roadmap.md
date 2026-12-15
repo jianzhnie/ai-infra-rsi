@@ -1,8 +1,8 @@
 # AI Infra RSI：训练与推理优化 Skills 调研及项目规划
 
-> 调研日期：2026-12-14  
-> 目标仓库：[jianzhnie/ai-infra-rsi](https://github.com/jianzhnie/ai-infra-rsi)  
-> 审阅基准：`b47f5d62288b5561173db2512424bac5d608e00f`（main）  
+> 调研日期：2026-12-14
+> 目标仓库：[jianzhnie/ai-infra-rsi](https://github.com/jianzhnie/ai-infra-rsi)
+> 审阅基准：`b47f5d62288b5561173db2512424bac5d608e00f`（main）
 > 定位：项目设计与可执行开发计划，不是已实现功能或实测性能报告。
 
 ## 1. 摘要与设计决策
@@ -62,7 +62,7 @@ flowchart TD
 | `.agents/skill-contracts.json` | 适用性、前置、流程、验证、交付侧车 | 可选扩展 artifacts/requires；不要新建重复事实源 |
 | `scripts/check_skills.py` | Skill 名称、资源链接、索引和元数据 | 增加 workflow 引用、依赖环、可达产物检查 |
 | `scripts/validate_benchmark.py` | v1 延迟、原始样本、环境指纹、median/min/max | **只支持 latency**；升级为兼容 v1 的 v2 多指标协议 |
-| `scripts/validate_task_result.py` / `compare_task_results.py` | 固定任务契约及报告比较 | 补按指标方向、预算和门禁比较；保持原有状态兼容 |
+| `scripts/task_results.py validate` / `scripts/task_results.py compare` | 固定任务契约及报告比较 | 补按指标方向、预算和门禁比较；保持原有状态兼容 |
 | `autoresearch/profile_analyzer/` | 离线 trace 分析工具 | 增加可选输入适配器；不再造第二套 analyzer |
 | `.agents/roles/` | debugger、performance-analyzer | 优先复用；必要时再加独立验证角色 |
 | `tests/` / CI | 结构、工具行为、客户端生成回归 | 尚需真实设备任务、Agent 行为 A/B、真实加载证据 |

@@ -1,4 +1,4 @@
-"""Validate a task contract and its evidence report without executing commands."""
+"""Validate and compare contract-matched task evidence without executing it."""
 
 import argparse
 import json
@@ -38,6 +38,23 @@ class TaskReport(TypedDict):
     objective: str
     revision: str
     criteria: list[CriterionResult]
+
+
+class CriterionComparison(TypedDict):
+    id: str
+    baseline: Literal["passed", "failed", "not_run", "not_applicable"]
+    candidate: Literal["passed", "failed", "not_run", "not_applicable"]
+
+
+class TaskComparison(TypedDict):
+    task_id: str
+    baseline_revision: str
+    candidate_revision: str
+    criteria: list[CriterionComparison]
+    regressions: list[str]
+    unverified: list[str]
+    failures: list[str]
+    decision: Literal["human_review_required"]
 
 
 def validate(report: TaskReport) -> TaskReport:
@@ -107,20 +124,74 @@ def validate_contract(report: TaskReport, contract: TaskContract) -> TaskReport:
     return report
 
 
-def main() -> None:
+def compare(
+    contract: TaskContract, baseline: TaskReport, candidate: TaskReport
+) -> TaskComparison:
+    """Expose status changes for human review; never promote changes."""
+    validate_contract(baseline, contract)
+    validate_contract(candidate, contract)
+    if baseline["revision"] == candidate["revision"]:
+        raise ValueError("Baseline and candidate revisions must differ")
+    old = {item["id"]: item["status"] for item in baseline["criteria"]}
+    changes: list[CriterionComparison] = []
+    for item in candidate["criteria"]:
+        before, after = old[item["id"]], item["status"]
+        changes.append({"id": item["id"], "baseline": before, "candidate": after})
+    return {
+        "task_id": candidate["task_id"],
+        "baseline_revision": baseline["revision"],
+        "candidate_revision": candidate["revision"],
+        "criteria": changes,
+        "regressions": [
+            item["id"]
+            for item in changes
+            if item["baseline"] == "passed" and item["candidate"] != "passed"
+        ],
+        "unverified": [
+            item["id"]
+            for item in changes
+            if item["candidate"] in ("not_run", "not_applicable")
+        ],
+        "failures": [item["id"] for item in changes if item["candidate"] == "failed"],
+        "decision": "human_review_required",
+    }
+
+
+def _read_json(path: Path):
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("report", type=Path)
-    parser.add_argument(
+    subparsers = parser.add_subparsers(dest="command", required=True)
+    validate_parser = subparsers.add_parser("validate", help="Validate a task report")
+    validate_parser.add_argument("report", type=Path)
+    validate_parser.add_argument(
         "--contract", type=Path, help="Compare with fixed task criteria"
     )
-    args = parser.parse_args()
+    compare_parser = subparsers.add_parser("compare", help="Compare two task reports")
+    for name in ("contract", "baseline", "candidate"):
+        compare_parser.add_argument(name, type=Path)
+    args = parser.parse_args(argv)
     try:
-        report = validate(json.loads(args.report.read_text()))
-        if args.contract:
-            validate_contract(report, json.loads(args.contract.read_text()))
+        if args.command == "validate":
+            report = validate(_read_json(args.report))
+            if args.contract:
+                validate_contract(report, _read_json(args.contract))
+        else:
+            result = compare(
+                *(
+                    _read_json(path)
+                    for path in (args.contract, args.baseline, args.candidate)
+                )
+            )
     except (OSError, ValueError) as error:
-        parser.exit(1, f"Invalid report: {error}\n")
-    print("Report structure valid; evidence authenticity was not verified.")
+        label = "report" if args.command == "validate" else "comparison"
+        parser.exit(1, f"Invalid {label}: {error}\n")
+    if args.command == "validate":
+        print("Report structure valid; evidence authenticity was not verified.")
+    else:
+        print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.analyze_speculative_decoding import summarize_speculative
+from autoresearch.performance.serving import summarize_speculative
 
 
 def record():
@@ -62,7 +62,8 @@ def test_speculative_cli_executes_from_repository_root(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            str(root / "scripts/analyze_speculative_decoding.py"),
+            str(root / "scripts/analyze_performance.py"),
+            "speculative-decoding",
             str(path),
         ],
         cwd=root,

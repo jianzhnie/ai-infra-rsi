@@ -5,7 +5,7 @@
 Measurements only. The "largest bucket" line names the biggest conserved bucket; it is not a diagnosis.
 """
 
-from autoresearch.profile_analyzer import memmgmt, memory, taxonomy
+from autoresearch.profile_analyzer import memory, taxonomy
 
 SHORT = {
     "gc": "gc",
@@ -233,7 +233,7 @@ def memmgmt_lines(run):
     if not sts:
         return []
     L = [
-        f"{memmgmt.LABEL}: {memmgmt.WHAT}; host wall time per step, GPU idle during it, calls:"
+        f"{memory.LABEL}: {memory.WHAT}; host wall time per step, GPU idle during it, calls:"
     ]
     parts = []
     for st in sts:

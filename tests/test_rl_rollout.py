@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.analyze_rl_rollout import summarize_rollout
+from autoresearch.performance.rl import summarize_rollout
 
 
 def record():
@@ -53,7 +53,12 @@ def test_rollout_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "rollout.json"
     path.write_text(json.dumps([record()]))
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_rl_rollout.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "rl-rollout",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

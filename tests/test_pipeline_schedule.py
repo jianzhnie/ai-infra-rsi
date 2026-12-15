@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.analyze_pipeline_schedule import summarize_pipeline
+from autoresearch.performance.training import summarize_pipeline
 
 
 def test_summary_computes_lower_bound_and_stage_imbalance() -> None:
@@ -37,7 +37,12 @@ def test_pipeline_cli_executes_from_repository_root(tmp_path: Path) -> None:
         )
     )
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_pipeline_schedule.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "pipeline-schedule",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

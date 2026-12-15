@@ -24,7 +24,7 @@ license: Apache-2.0
 
 1. 固定 target/draft 权重、tokenizer/chat template、温度/top-k/top-p、输入输出分布和设备预算。
 2. speculative 计时必须包含 draft、target verification、调度、传输和回退开销；与 baseline 使用同一边界。
-3. 用 `scripts/analyze_speculative_decoding.py speculative.json` 计算 draft acceptance、每 target 调用接受 token 和端到端 speedup；接受率为零合法，accepted 不得超过 drafted。
+3. 用 `scripts/analyze_performance.py speculative-decoding speculative.json` 计算 draft acceptance、每 target 调用接受 token 和端到端 speedup；接受率为零合法，accepted 不得超过 drafted。
 4. 输出 false 或 speculative 不慢于 baseline 为 rejected，输出未知为 inconclusive；高接受率不能抵消总成本或输出差异。
 5. 按证据调整 draft 长度、draft 模型、验证 batch 或调度，检查 ITL 多 token 提交边界和长尾。
 6. 验证输出分布/质量、cache 隔离和完整 Serving SLO goodput，不只比较单请求 decode。

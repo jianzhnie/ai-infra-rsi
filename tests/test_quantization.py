@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.analyze_quantization import summarize_quantization
+from autoresearch.performance.kernels import summarize_quantization
 
 
 def record():
@@ -59,7 +59,12 @@ def test_quantization_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "quantization.json"
     path.write_text(json.dumps([record()]))
     result = subprocess.run(
-        [sys.executable, str(root / "scripts/analyze_quantization.py"), str(path)],
+        [
+            sys.executable,
+            str(root / "scripts/analyze_performance.py"),
+            "quantization",
+            str(path),
+        ],
         cwd=root,
         check=True,
         capture_output=True,

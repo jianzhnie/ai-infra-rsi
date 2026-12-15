@@ -34,7 +34,7 @@ license: Apache-2.0
 将完整窗口的 `effective_tokens`、`wall_seconds`、`theoretical_model_flops`、可选 `actual_executed_flops`、逐设备 `device_peak_flops_per_second` 和 `peak_source` 写入 JSON，运行：
 
 ```bash
-python3 scripts/compute_mfu.py mfu-ledger.json
+python3 scripts/analyze_performance.py mfu mfu-ledger.json
 ```
 
 理论 FLOPs 是整个测量窗口的有效模型计算，不是峰值，也不含额外重计算；实际 FLOPs 包含重计算且不能低于理论账本。无法可靠计数时设为 null，HFU 输出 unknown。
