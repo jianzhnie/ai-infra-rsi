@@ -5,8 +5,7 @@ import json
 import pytest
 
 from scripts.check_skills import CONTRACT_FIELDS, check
-from scripts.sync_skill_catalog import OUTPUT, render_catalog
-from scripts.sync_skill_contract_blocks import synchronize
+from scripts.sync_skills import OUTPUT, render_catalog, synchronize_blocks
 
 
 def fixture(root):
@@ -189,7 +188,7 @@ def test_generated_skill_catalog_detects_stale_content(tmp_path) -> None:
     document = tmp_path / OUTPUT
     document.parent.mkdir()
     document.write_text(render_catalog(tmp_path))
-    synchronize(tmp_path)
+    synchronize_blocks(tmp_path)
     assert check(tmp_path) == []
 
     document.write_text(document.read_text() + "stale\n")

@@ -9,11 +9,14 @@ from urllib.parse import unquote, urlsplit
 import yaml
 
 if __package__:
-    from scripts.sync_skill_catalog import OUTPUT, render_catalog
-    from scripts.sync_skill_contract_blocks import CONTRACT_FIELDS, synchronize
+    from scripts.sync_skills import (
+        CONTRACT_FIELDS,
+        OUTPUT,
+        render_catalog,
+        synchronize_blocks,
+    )
 else:
-    from sync_skill_catalog import OUTPUT, render_catalog
-    from sync_skill_contract_blocks import CONTRACT_FIELDS, synchronize
+    from sync_skills import CONTRACT_FIELDS, OUTPUT, render_catalog, synchronize_blocks
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -254,7 +257,7 @@ def check(root: Path = ROOT) -> list[str]:
         try:
             if catalog_document.read_text() != render_catalog(root):
                 errors.append(f"{catalog_document}: stale generated Skill catalog")
-            for entry in synchronize(root, check=True):
+            for entry in synchronize_blocks(root, check=True):
                 errors.append(f"{entry}: stale local contract block")
         except (KeyError, TypeError, ValueError, yaml.YAMLError) as error:
             errors.append(

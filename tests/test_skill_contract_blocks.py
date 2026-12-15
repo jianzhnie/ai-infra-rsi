@@ -3,7 +3,7 @@
 import json
 from pathlib import Path
 
-from scripts.sync_skill_contract_blocks import CONTRACT_FIELDS, synchronize
+from scripts.sync_skills import CONTRACT_FIELDS, synchronize_blocks
 
 
 def test_contract_blocks_preserve_frontmatter_and_body(tmp_path: Path) -> None:
@@ -16,12 +16,12 @@ def test_contract_blocks_preserve_frontmatter_and_body(tmp_path: Path) -> None:
         json.dumps({"example": contract})
     )
 
-    assert synchronize(tmp_path) == [skill]
+    assert synchronize_blocks(tmp_path) == [skill]
     first = skill.read_text()
     assert "custom: preserved" in first
     assert "Upstream body." in first
     assert first.count("## 本仓使用契约") == 1
-    assert synchronize(tmp_path) == []
+    assert synchronize_blocks(tmp_path) == []
     assert skill.read_text() == first
 
 
@@ -32,11 +32,11 @@ def test_contract_block_update_does_not_duplicate_content(tmp_path: Path) -> Non
     contract = {field: f"Before {field}" for field in CONTRACT_FIELDS}
     catalog = tmp_path / ".agents/skill-contracts.json"
     catalog.write_text(json.dumps({"example": contract}))
-    synchronize(tmp_path)
+    synchronize_blocks(tmp_path)
     contract["workflow"] = "After"
     catalog.write_text(json.dumps({"example": contract}))
 
-    synchronize(tmp_path)
+    synchronize_blocks(tmp_path)
 
     text = skill.read_text()
     assert "Before workflow" not in text

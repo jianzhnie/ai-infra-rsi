@@ -14,7 +14,7 @@
 
 路径相对本文件。角色与 Skill 的作者、版本、许可保留在各自 Frontmatter 中；未独立署名的脚本不推断具体作者，按仓库 Apache-2.0 许可维护。
 
-Skill 类型、维护状态、来源和 Workflow 依赖统一见[生成的 Skill 清单](../docs/skill-catalog.md)。新增或修改 Skill 后依次运行 `python3 scripts/sync_skill_contract_blocks.py` 和 `python3 scripts/sync_skill_catalog.py`，不要手工编辑生成区块或清单。
+Skill 类型、维护状态、来源和 Workflow 依赖统一见[生成的 Skill 清单](../docs/skill-catalog.md)。新增或修改 Skill 后运行 `python3 scripts/sync_skills.py`，一次更新生成区块与清单，不要手工编辑生成结果。
 
 | 名称 | 文件 | 用途 |
 | --- | --- | --- |

@@ -57,7 +57,7 @@ flowchart TD
 
 | 文件 / 路径 | 已有能力 | 缺口与建议 |
 |---|---|---|
-| `AGENTS.md`、`docs/RSI_DESIGN.md` | 规则、架构边界、人工晋级 | 保持约束；补组合工作流说明 |
+| `AGENTS.md`、`docs/rsi-design.md` | 规则、架构边界、人工晋级 | 保持约束；补组合工作流说明 |
 | `docs/component-skills.md` | 按任务选择 Skill | 从静态单技能选择扩展为条件式组合 |
 | `.agents/skill-contracts.json` | 适用性、前置、流程、验证、交付侧车 | 可选扩展 artifacts/requires；不要新建重复事实源 |
 | `scripts/check_skills.py` | Skill 名称、资源链接、索引和元数据 | 增加 workflow 引用、依赖环、可达产物检查 |

@@ -4,5 +4,6 @@
 
 Modules: parse (trace -> arrays + cache), intervals (interval algebra), taxonomy (name classification),
 decompose (per-rank buckets, phases, idle attribution), comm (parallel dims, bus bandwidth),
-memory (device timelines and host cleanup), pipeline (cross-rank views), report (text), cli.
+memory (device timelines and host cleanup), pipeline (cross-rank views), overview (key facts),
+report (detailed text), cli.
 """

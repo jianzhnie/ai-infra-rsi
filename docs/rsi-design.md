@@ -92,7 +92,7 @@ agent-rsi-infra/
 
 ## 4. Skill 的组织与边界
 
-保持平铺的技能目录，以名称和描述支持发现，用路由及索引表达分类，不为分类改变技能发现路径。`skill-contracts.json` 用 kind/requires_skills 区分原子 Skill 与组合 Workflow，`scripts/sync_skill_contract_blocks.py` 统一生成各 Skill 的本仓契约区块，`scripts/sync_skill_catalog.py` 统一生成清单并检查依赖环；这些元数据用于静态维护，不要求客户端提供 Workflow 执行器。
+保持平铺的技能目录，以名称和描述支持发现，用路由及索引表达分类，不为分类改变技能发现路径。`skill-contracts.json` 用 kind/requires_skills 区分原子 Skill 与组合 Workflow，`scripts/sync_skills.py` 统一生成各 Skill 的本仓契约区块与清单，静态检查负责验证依赖环；这些元数据用于静态维护，不要求客户端提供 Workflow 执行器。
 
 - 通用流程：代码审查、Shell 检查、技能迁入、机械重构验证。
 - 跨框架方法：Kernel 微基准、Triton 开发、离线 profiler 分析。
@@ -192,7 +192,7 @@ flowchart TD
 | --- | --- | --- |
 | 黄金任务集 | 3—5 个代表性任务及脱敏输入、契约、执行记录 | 每项固定输入、目标 revision、测试命令、资源要求和结果证据；模板、合成数据不计为真实任务 |
 | Benchmark 元数据 | [性能与环境规范](task-evidence.md#性能与环境)及记录校验 | v1/v2 代码、配置、硬件、软件、负载、测量方法和原始结果可关联；多指标校验器仍需真实硬件记录验证 |
-| 领域验证映射 | [领域工程实践](ai_infra_agent.md)与[任务路由](component-skills.md) | 训练/RL/推理/Kernel 变更均能选择最低有效检查及按影响增加的验证；逐类用真实任务复核 |
+| 领域验证映射 | [领域工程实践](ai-infra-agent.md)与[任务路由](component-skills.md) | 训练/RL/推理/Kernel 变更均能选择最低有效检查及按影响增加的验证；逐类用真实任务复核 |
 | Skill 效果评估 | 人工评估记录、固定契约和候选比较结果 | 同一任务集可比较成功率、证据完整率、成本、退化；分母、预算、重复次数和未执行项明确，不仅比较报告结构 |
 
 **完成标志**：能回答“哪个 Skill revision，在什么客户端精确版本和环境下，对哪些任务有效，有什么收益或退化”。记录任务、输入、Skill、客户端适配和目标代码各自的版本；不得将目标代码优化效果直接归因为 Skill 改进。

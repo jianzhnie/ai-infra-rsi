@@ -4,7 +4,7 @@
 > 调研基准日期：2026-11-25
 > 目标：设计一个面向大模型训练、推理和 GPU Kernel 的自主性能优化平台（Autonomous AI Infrastructure Optimization Platform）。
 
-本文讨论未来独立优化 Runtime 的候选架构，尚未实现，不替代本仓库的 [RSI 设计](../RSI_DESIGN.md)。`jianzhnie/agent-rsi-infra` 已更名为 `jianzhnie/ai-infra-rsi`，两者是同一仓库；当前仍维护共享资源、客户端适配和验证工具。Runtime 是否立项，以真实任务、评估成本及维护需求为依据。
+本文讨论未来独立优化 Runtime 的候选架构，尚未实现，不替代本仓库的 [RSI 设计](../rsi-design.md)。`jianzhnie/agent-rsi-infra` 已更名为 `jianzhnie/ai-infra-rsi`，两者是同一仓库；当前仍维护共享资源、客户端适配和验证工具。Runtime 是否立项，以真实任务、评估成本及维护需求为依据。
 
 ## 0. 设计概览
 
@@ -1013,7 +1013,7 @@ ai-infra-rsi/
 
 当前仓库为 [jianzhnie/ai-infra-rsi](https://github.com/jianzhnie/ai-infra-rsi)，旧名为 `agent-rsi-infra`。本节不再将新旧名称视为两个项目。
 
-- 当前资源仓库维护指令、Skills、角色、工程规范、客户端适配、报告校验和来源记录，职责以 `RSI_DESIGN.md` 为准。
+- 当前资源仓库维护指令、Skills、角色、工程规范、客户端适配、报告校验和来源记录，职责以 `rsi-design.md` 为准。
 - 本文的目录树、Executor、Campaign、Evaluator 和 Memory Runtime 是未来实现草案。若独立立项，另行确定仓库名称、接口和维护责任；不因仓库改名就启动迁移或改变现有目录。
 - 外部 Runtime 按固定 commit 或资源清单摘要加载本仓库内容，并绑定任务与验证协议版本。现有脚本只做结构和状态校验，不承担 GPU 调度或最终验收。
 

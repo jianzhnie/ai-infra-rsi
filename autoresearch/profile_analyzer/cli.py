@@ -18,10 +18,10 @@ import numpy as np
 from autoresearch.profile_analyzer import (
     decompose,
     memory,
+    overview,
     parse,
     pipeline,
     report,
-    summary,
 )
 
 SUBCOMMANDS = (
@@ -442,9 +442,9 @@ def load_run(d, opts, only_rank=None):
 
 def run_json(run, full=False, quick=False):
     """`summary` first (the key facts), then v1 ledger keys, then detail. Compact per-rank detail unless full."""
-    rs = report.ok_ranks(run)
+    rs = overview.ok_ranks(run)
     prim = rs[0] if rs else None
-    _, summ = summary.build(run)
+    _, summ = overview.build(run)
     out = {
         "summary": summ,
         "schema": SCHEMA,

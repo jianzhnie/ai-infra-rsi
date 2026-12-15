@@ -32,6 +32,10 @@ def ok_ranks(run):
     return [r for r in run["ranks"] if not r.get("error")]
 
 
+def yn(value):
+    return "yes" if value else "NO"
+
+
 def pp_of(r):
     c = r["coords"]
     return (
@@ -205,9 +209,6 @@ def coverage_brief(run):
     cov = run["coverage"]
     rs = ok_ranks(run)
     ev = cov.get("events", {})
-
-    def yn(b):
-        return "yes" if b else "NO"
 
     s = f"coverage: {int(len(rs)):d} of {cov.get('world_size') or '?'!s} ranks {_trunc(cov.get('ranks_profiled'), 60)!s}"
     if cov.get("pp_size", 1) > 1:

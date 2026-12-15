@@ -2,7 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Text rendering: overview and drill-down subcommands. Measurements only; no verdicts."""
 
-from autoresearch.profile_analyzer import memory, pipeline, summary, taxonomy
+from autoresearch.profile_analyzer import memory, pipeline, taxonomy
+from autoresearch.profile_analyzer import overview as run_overview
 
 SHORT = {
     "gc": "gc",
@@ -23,21 +24,13 @@ def s_(us):
     return f"{us / 1000000.0:.2f}"
 
 
-def pct(x, w):
-    return 100.0 * x / w if w else 0.0
-
-
 def trunc(s, n):
     s = str(s)
     return s if len(s) <= n else s[: n - 3] + "..."
 
 
-def ok_ranks(run):
-    return [r for r in run["ranks"] if not r.get("error")]
-
-
 def coverage(run):
-    rs = ok_ranks(run)
+    rs = run_overview.ok_ranks(run)
     cov = {
         "ranks_profiled": [r["coords"].get("rank") for r in rs],
         "errors": [
@@ -153,8 +146,8 @@ def coverage(run):
 
 def overview(run, top_contrasts=5, quick=False):
     """Summary (key facts, first ~40 lines) then detail sections."""
-    L, _ = summary.build(run)
-    rs = ok_ranks(run)
+    L, _ = run_overview.build(run)
+    rs = run_overview.ok_ranks(run)
     if quick or not rs:
         if quick:
             L.append(
@@ -187,11 +180,8 @@ def overview(run, top_contrasts=5, quick=False):
     )
     ev = cov["events"]
 
-    def yn(b):
-        return "yes" if b else "NO"
-
     L.append(
-        f"""events: python stacks {yn(ev["python_stacks"])} | shapes {yn(ev["shapes"])} | [memory] {yn(ev["memory_events"])} | FLOPs {yn(ev["flops_ops"])} | CUDA runtime {yn(ev["cuda_runtime"])} | cudaMalloc/Free {yn(ev["malloc_free_api"])} | NCCL PG metadata {(f"{ev['nccl_pg_metadata_pct']:.1f}%" if ev["nccl_pg_metadata_pct"] is not None else "n/a")}"""
+        f"""events: python stacks {run_overview.yn(ev["python_stacks"])} | shapes {run_overview.yn(ev["shapes"])} | [memory] {run_overview.yn(ev["memory_events"])} | FLOPs {run_overview.yn(ev["flops_ops"])} | CUDA runtime {run_overview.yn(ev["cuda_runtime"])} | cudaMalloc/Free {run_overview.yn(ev["malloc_free_api"])} | NCCL PG metadata {(f"{ev['nccl_pg_metadata_pct']:.1f}%" if ev["nccl_pg_metadata_pct"] is not None else "n/a")}"""
     )
     L.append("cannot answer from this trace (-> what would):")
     for b in cov["blind_spots"]:
@@ -209,7 +199,7 @@ def overview(run, top_contrasts=5, quick=False):
     ks = [r["primary"]["kernels"] for r in rs if r["primary"]["kernels"].get("count")]
     if ks:
         lb = [
-            pct(
+            run_overview.pct(
                 r["primary"]["idle"]["launch_api_overlap_idle_us"],
                 r["primary"]["window"]["wall_us"],
             )
@@ -272,7 +262,7 @@ def overview(run, top_contrasts=5, quick=False):
     mc = [
         r
         for r in rs
-        if pct(
+        if run_overview.pct(
             r["primary"]["buckets_us"]["memcpy_exposed"],
             r["primary"]["window"]["wall_us"],
         )
@@ -297,7 +287,7 @@ def overview(run, top_contrasts=5, quick=False):
     heavy = [
         r
         for r in rs
-        if pct(
+        if run_overview.pct(
             r["primary"]["buckets_us"]["host_total"], r["primary"]["window"]["wall_us"]
         )
         >= 5.0
@@ -307,20 +297,20 @@ def overview(run, top_contrasts=5, quick=False):
     if not heavy:
         mx = max(
             rs,
-            key=lambda r: pct(
+            key=lambda r: run_overview.pct(
                 r["primary"]["buckets_us"]["host_total"],
                 r["primary"]["window"]["wall_us"],
             ),
         )
         L.append(
-            f"  none; largest is rank {mx['coords'].get('rank')} at {pct(mx['primary']['buckets_us']['host_total'], mx['primary']['window']['wall_us']):.1f}% of wall"
+            f"  none; largest is rank {mx['coords'].get('rank')} at {run_overview.pct(mx['primary']['buckets_us']['host_total'], mx['primary']['window']['wall_us']):.1f}% of wall"
         )
     for r in heavy[:8]:
         p = r["primary"]
         w = p["window"]["wall_us"]
         cl = sorted(p["host_classes"].items(), key=lambda kv: -kv[1]["us"])
         L.append(
-            f"  rank {r['coords'].get('rank')}: host {p['buckets_us']['host_total'] / 1000000.0:.1f} s = {pct(p['buckets_us']['host_total'], w):.1f}% of wall"
+            f"  rank {r['coords'].get('rank')}: host {p['buckets_us']['host_total'] / 1000000.0:.1f} s = {run_overview.pct(p['buckets_us']['host_total'], w):.1f}% of wall"
         )
         for c, v in cl[:4]:
             if v["us"] < 0.005 * w:
@@ -407,7 +397,7 @@ def _cnt(x):
 
 
 def comm_by_dim(run):
-    rs = ok_ranks(run)
+    rs = run_overview.ok_ranks(run)
     n = float(len(rs)) or 1.0
     rows = []
     for dim in taxonomy.COMM_DIMS:
@@ -484,7 +474,7 @@ def ranks_table(run):
         )
         p = r["primary"]
         L.append(
-            f"{c.get('rank')!s:<6} {_pp(r)!s:<5} {cs!s:<24} {p['window']['wall_us'] / 1000000.0:8.2f} {pct(p['gpu_busy_us'], p['window']['wall_us']):6.1f} {r['path']!s}"
+            f"{c.get('rank')!s:<6} {_pp(r)!s:<5} {cs!s:<24} {p['window']['wall_us'] / 1000000.0:8.2f} {run_overview.pct(p['gpu_busy_us'], p['window']['wall_us']):6.1f} {r['path']!s}"
         )
     return "\n".join(L)
 
@@ -505,53 +495,53 @@ def rank_detail(r, top_n=10):
     L.append("Decomposition of step wall (sums to 100%):")
     L.append(f"  {'bucket'!s:<44} {'s'!s:>9} {'%'!s:>6}")
     L.append(
-        f"  {'compute (any compute kernel running)'!s:<44} {s_(b['compute'])!s:>9} {pct(b['compute'], w):6.1f}"
+        f"  {'compute (any compute kernel running)'!s:<44} {s_(b['compute'])!s:>9} {run_overview.pct(b['compute'], w):6.1f}"
     )
     for c, v in p["compute"].items():
         if v["exclusive_us"] > 0:
             L.append(
-                f"    {c!s:<42} {s_(v['exclusive_us'])!s:>9} {pct(v['exclusive_us'], w):6.1f}   work(sum) {s_(v['sum_us'])!s} s, overlap {s_(max(v['sum_us'] - v['union_us'], 0))!s} s, n={int(v['count']):d}"
+                f"    {c!s:<42} {s_(v['exclusive_us'])!s:>9} {run_overview.pct(v['exclusive_us'], w):6.1f}   work(sum) {s_(v['sum_us'])!s} s, overlap {s_(max(v['sum_us'] - v['union_us'], 0))!s} s, n={int(v['count']):d}"
             )
     L.append(
-        f"  {'communication exposed (no compute running)'!s:<44} {s_(b['comm_exposed'])!s:>9} {pct(b['comm_exposed'], w):6.1f}"
+        f"  {'communication exposed (no compute running)'!s:<44} {s_(b['comm_exposed'])!s:>9} {run_overview.pct(b['comm_exposed'], w):6.1f}"
     )
     for c, v in p["comm"].items():
         if v["count"]:
             L.append(
-                f"    {c!s:<42} {s_(v['exclusive_us'])!s:>9} {pct(v['exclusive_us'], w):6.1f}   own union {s_(v['union_us'])!s} s: exposed {s_(v['exposed_us'])!s}, overlapped {s_(v['overlapped_us'])!s}; n={int(v['count']):d}"
+                f"    {c!s:<42} {s_(v['exclusive_us'])!s:>9} {run_overview.pct(v['exclusive_us'], w):6.1f}   own union {s_(v['union_us'])!s} s: exposed {s_(v['exposed_us'])!s}, overlapped {s_(v['overlapped_us'])!s}; n={int(v['count']):d}"
             )
     L.append(
-        f"  {'memcpy/memset exposed (no compute/comm)'!s:<44} {s_(b['memcpy_exposed'])!s:>9} {pct(b['memcpy_exposed'], w):6.1f}"
+        f"  {'memcpy/memset exposed (no compute/comm)'!s:<44} {s_(b['memcpy_exposed'])!s:>9} {run_overview.pct(b['memcpy_exposed'], w):6.1f}"
     )
     for c, v in p["memcpy"].items():
         if v["count"]:
             L.append(
-                f"    {c!s:<42} {s_(v['exclusive_us'])!s:>9} {pct(v['exclusive_us'], w):6.1f}   union {s_(v['union_us'])!s} s, overlaps compute {s_(v['overlap_compute_us'])!s} s, {v['bytes'] / 1000000000.0:.2f} GB, n={int(v['count']):d}"
+                f"    {c!s:<42} {s_(v['exclusive_us'])!s:>9} {run_overview.pct(v['exclusive_us'], w):6.1f}   union {s_(v['union_us'])!s} s, overlaps compute {s_(v['overlap_compute_us'])!s} s, {v['bytes'] / 1000000000.0:.2f} GB, n={int(v['count']):d}"
             )
     L.append(
-        f"  {'host-side idle (>= 1 ms, host frame active)'!s:<44} {s_(b['host_total'])!s:>9} {pct(b['host_total'], w):6.1f}"
+        f"  {'host-side idle (>= 1 ms, host frame active)'!s:<44} {s_(b['host_total'])!s:>9} {run_overview.pct(b['host_total'], w):6.1f}"
     )
     for c in taxonomy.HOST_CLASSES:
         v = p["host_classes"].get(c)
         if not v:
             continue
         L.append(
-            f"""    {taxonomy.HOST_CLASS_LABEL[c]!s:<42} {s_(v["us"])!s:>9} {pct(v["us"], w):6.1f}   {int(v["n_calls"]):d} calls; top: {"; ".join(f"{trunc(f['frame'], 60)!s} {f['us'] / 1000.0:.0f} ms x{int(f['n']):d}" for f in v["top_frames"][:2])!s}"""
+            f"""    {taxonomy.HOST_CLASS_LABEL[c]!s:<42} {s_(v["us"])!s:>9} {run_overview.pct(v["us"], w):6.1f}   {int(v["n_calls"]):d} calls; top: {"; ".join(f"{trunc(f['frame'], 60)!s} {f['us'] / 1000.0:.0f} ms x{int(f['n']):d}" for f in v["top_frames"][:2])!s}"""
         )
     L.append(
-        f"  {'unattributed idle (>= 1 ms, no host frame)'!s:<44} {s_(b['unattributed_idle'])!s:>9} {pct(b['unattributed_idle'], w):6.1f}"
+        f"  {'unattributed idle (>= 1 ms, no host frame)'!s:<44} {s_(b['unattributed_idle'])!s:>9} {run_overview.pct(b['unattributed_idle'], w):6.1f}"
     )
     L.append(
-        f"  {'fine-grained idle (intervals < 1 ms)'!s:<44} {s_(b['fine_idle'])!s:>9} {pct(b['fine_idle'], w):6.1f}   {int(p['idle']['fine_n']):d} intervals; host in launch APIs during them {s_(p['idle']['launch_api_overlap_fine_us'])!s} s"
+        f"  {'fine-grained idle (intervals < 1 ms)'!s:<44} {s_(b['fine_idle'])!s:>9} {run_overview.pct(b['fine_idle'], w):6.1f}   {int(p['idle']['fine_n']):d} intervals; host in launch APIs during them {s_(p['idle']['launch_api_overlap_fine_us'])!s} s"
     )
     c = p["conservation"]
     L.append(
         f"  conservation: sum {s_(c['sum_us'])} s vs wall {s_(c['wall_us'])} s, residual {c['residual_us'] / 1000.0:.3f} ms ({c['residual_pct']:.4f}%) {('OK' if c['ok'] else 'VIOLATED')}"
     )
     L.append(
-        f"  GPU busy {pct(p['gpu_busy_us'], w):.1f}% | launch-bound signal: GPU idle while host in launch APIs {s_(p['idle']['launch_api_overlap_idle_us'])} s"
+        f"  GPU busy {run_overview.pct(p['gpu_busy_us'], w):.1f}% | launch-bound signal: GPU idle while host in launch APIs {s_(p['idle']['launch_api_overlap_idle_us'])} s"
     )
-    lg = summary.largest(r)
+    lg = run_overview.largest(r)
     L.append(
         f"""  largest bucket: {lg["name"]} {lg["pct"]:.1f}% of step{(f" [{lg['note']}]" if lg["note"] else "")} (next: {lg["next_name"]} {lg["next_pct"]:.1f}%)"""
     )
@@ -581,7 +571,7 @@ def rank_detail(r, top_n=10):
     if o:
         L.append("")
         L += (
-            summary.optimizer_lines([r])
+            run_overview.optimizer_lines([r])
             if o.get("cpu_update_frames_present")
             else [
                 f"optimizer: no CPU-offload frames; phase {o.get('phase_wall_us', 0) / 1000000.0:.2f} s, GPU optimizer kernels {o.get('gpu_optimizer_kernel_us', 0) / 1000000.0:.2f} s, GPU-idle host optimizer frames {o.get('host_optimizer_us', 0) / 1000000.0:.2f} s"
@@ -707,7 +697,7 @@ def comm_text(run, dim=None):
     L = [
         f"{'rank'!s:<6} {'pp'!s:<5} {'dim'!s:<6} {'collective'!s:<15} {'count'!s:>7} {'GB'!s:>9} {'kern s'!s:>9} {'busbw GB/s'!s:>10} {'placement'!s:<11} {'vs nom'!s:>6}  {'groups'!s}"
     ]
-    for r in ok_ranks(run):
+    for r in run_overview.ok_ranks(run):
         p = r["primary"]
         for d in taxonomy.COMM_DIMS:
             if dim and d.upper() != dim.upper():
@@ -724,7 +714,7 @@ def comm_text(run, dim=None):
                 )
     L.append("")
     L.append("exposure per rank and dim (s): union / exposed / overlapped")
-    for r in ok_ranks(run):
+    for r in run_overview.ok_ranks(run):
         p = r["primary"]
         parts = []
         for d in taxonomy.COMM_DIMS:
@@ -741,7 +731,7 @@ def comm_text(run, dim=None):
 
 def kernels_text(run, cls=None, rank=None, top_n=20):
     L = []
-    for r in ok_ranks(run):
+    for r in run_overview.ok_ranks(run):
         if rank is not None and r["coords"].get("rank") != rank:
             continue
         k = r["primary"]["kernels"]
@@ -790,14 +780,14 @@ def _bucket_rows(p):
 
 
 def diff_text(runA, runB):
-    A = {pipeline.role_key(r["coords"]): r for r in ok_ranks(runA)}
-    B = {pipeline.role_key(r["coords"]): r for r in ok_ranks(runB)}
+    A = {pipeline.role_key(r["coords"]): r for r in run_overview.ok_ranks(runA)}
+    B = {pipeline.role_key(r["coords"]): r for r in run_overview.ok_ranks(runB)}
     L = [f"DIFF  A={runA['dir']}\n      B={runB['dir']}"]
     keys = [k for k in A if k in B]
     how = "role (pp, tp, cp, ep, dp)"
     if not keys:
-        A = {r["coords"].get("rank"): r for r in ok_ranks(runA)}
-        B = {r["coords"].get("rank"): r for r in ok_ranks(runB)}
+        A = {r["coords"].get("rank"): r for r in run_overview.ok_ranks(runA)}
+        B = {r["coords"].get("rank"): r for r in run_overview.ok_ranks(runB)}
         keys = [k for k in A if k in B]
         how = "global rank (roles differ between runs)"
     L.append(
@@ -816,14 +806,14 @@ def diff_text(runA, runB):
         wa, wb = pa["window"]["wall_us"], pb["window"]["wall_us"]
         L.append("")
         L.append(
-            f"{(_pp(a) if _pp(a) != '-' else 'role')}: A rank {a['coords'].get('rank')} -> B rank {b['coords'].get('rank')} | wall {wa / 1000000.0:.2f} -> {wb / 1000000.0:.2f} s ({(wb - wa) / 1000000.0:+.2f} s) | busy {pct(pa['gpu_busy_us'], wa):.1f}% -> {pct(pb['gpu_busy_us'], wb):.1f}%"
+            f"{(_pp(a) if _pp(a) != '-' else 'role')}: A rank {a['coords'].get('rank')} -> B rank {b['coords'].get('rank')} | wall {wa / 1000000.0:.2f} -> {wb / 1000000.0:.2f} s ({(wb - wa) / 1000000.0:+.2f} s) | busy {run_overview.pct(pa['gpu_busy_us'], wa):.1f}% -> {run_overview.pct(pb['gpu_busy_us'], wb):.1f}%"
         )
         ra, rb = _bucket_rows(pa), _bucket_rows(pb)
         for (name, va), (_, vb) in zip(ra, rb, strict=False):
             if max(va, vb) < 0.01 * max(wa, wb):
                 continue
             L.append(
-                f"   {name!s:<24} {va / 1000000.0:8.2f} -> {vb / 1000000.0:8.2f} s  ({(vb - va) / 1000000.0:+8.2f})   {pct(va, wa):5.1f}% -> {pct(vb, wb):5.1f}% of wall"
+                f"   {name!s:<24} {va / 1000000.0:8.2f} -> {vb / 1000000.0:8.2f} s  ({(vb - va) / 1000000.0:+8.2f})   {run_overview.pct(va, wa):5.1f}% -> {run_overview.pct(vb, wb):5.1f}% of wall"
             )
     pa_, pb_ = runA.get("pipeline", {}), runB.get("pipeline", {})
     if pa_.get("stages") and pb_.get("stages"):

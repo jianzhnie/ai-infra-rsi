@@ -1,6 +1,6 @@
 # Skill 清单
 
-<!-- 由 scripts/sync_skill_catalog.py 生成，请勿手工编辑。 -->
+<!-- 由 scripts/sync_skills.py 生成，请勿手工编辑。 -->
 
 执行方法以各 SKILL.md 为准，本地边界以 `.agents/skill-contracts.json` 为准；任务选择见[路由](component-skills.md)。状态不表示真实客户端或设备验证通过。
 

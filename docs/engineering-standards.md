@@ -54,7 +54,7 @@
 - **项目贡献流程**：PR 是否使用草稿、fork、签名或特定来源声明，按目标项目当前要求执行，不转为本仓库统一政策。引用或迁移代码须保留来源与许可。
 - **框架专用契约**：Megatron Core 的进程组显式传递等要求，只在目标版本和组件适用时检查；不能机械推广到其他训练或推理框架。
 
-详细验证矩阵见 [AI Infra 工程实践](ai_infra_agent.md#validation)，复审与 CI 覆盖方法见 [贡献说明](../CONTRIBUTING.md#pr-复审与验证证据)。
+详细验证矩阵见 [AI Infra 工程实践](ai-infra-agent.md#validation)，复审与 CI 覆盖方法见 [贡献说明](../CONTRIBUTING.md#pr-复审与验证证据)。
 
 ## 工具与检查
 
@@ -81,4 +81,4 @@
 | TVM | 按硬件 Target 验证数值契约 |
 | Ray | Agent 配置自身纳入审查 |
 
-架构、实现落点与验证边界见 [RSI 设计](RSI_DESIGN.md)。
+架构、实现落点与验证边界见 [RSI 设计](rsi-design.md)。
