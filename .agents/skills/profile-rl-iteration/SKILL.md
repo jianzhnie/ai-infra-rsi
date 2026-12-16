@@ -28,7 +28,7 @@ license: Apache-2.0
 4. 计算 `accepted_samples/s` 和 stale ratio；另报生成 tokens/s、拒绝/丢弃原因，accepted=0 是合法结果。
 5. 关联慢 rank、长尾请求、offload、reshard、权重同步及峰值显存，路由训练或 Serving 子工作流。
 
-运行 `python3 scripts/analyze_performance.py rl-iteration iterations.json` 做离线汇总。该工具不采集真实 verl/MindSpeed 数据。
+运行 `python3 -m autoresearch.performance rl-iteration iterations.json` 做离线汇总。该工具不采集真实 verl/MindSpeed 数据。
 
 ## 验证
 

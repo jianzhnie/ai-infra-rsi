@@ -147,7 +147,7 @@ flowchart TD
 
 任务契约与报告格式见[任务与证据规范](validation.md)，候选比较工具只验证结构和状态，不能证明证据真实性。涉及模型和硬件的结论保留原始证据，变更历史通过 Git 追溯。具体贡献流程见 [贡献要求](../CONTRIBUTING.md)。
 
-任务报告与候选比较分别由 `scripts/task_results.py validate` 和 `scripts/task_results.py compare` 处理；`scripts/validate_benchmark.py` 兼容 v1 latency，并以 v2 校验吞吐、MFU、goodput、延迟、内存和噪声门禁。实验账本由独立校验器处理，其他离线性能记录统一通过 `scripts/analyze_performance.py <子命令>` 汇总。这些工具不调度 Agent、不验证日志真实性、不自动批准候选。[任务与证据规范](validation.md)记录协议及建设状态。
+任务报告与候选比较分别由 `python3 -m autoresearch.workflow.task_results validate` 和 `python3 -m autoresearch.workflow.task_results compare` 处理；`python3 -m autoresearch.workflow.benchmark` 兼容 v1 latency，并以 v2 校验吞吐、MFU、goodput、延迟、内存和噪声门禁。实验账本由独立校验器处理，其他离线性能记录统一通过 `python3 -m autoresearch.performance <子命令>` 汇总。这些工具不调度 Agent、不验证日志真实性、不自动批准候选。[任务与证据规范](validation.md)记录协议及建设状态。
 
 ## 7. 验证与后续演进
 

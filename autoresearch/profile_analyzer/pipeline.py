@@ -4,6 +4,8 @@
 
 import numpy as np
 
+from autoresearch.stats import linear_percentile
+
 COORD_GROUPS = (
     ("pp", ("PIPELINE_MODEL_PARALLEL_GROUP",)),
     ("tp", ("TENSOR_MODEL_PARALLEL_GROUP",)),
@@ -150,7 +152,7 @@ def pipeline_view(ranks):
         for r in ranks
         if not r.get("error") and r["primary"].get("microbatches")
     ]
-    m = int(np.median(micro)) if micro else None
+    m = int(linear_percentile(micro, 0.5)) if micro else None
     facts = []
     others = [x for x in rows if x is not crit]
 
@@ -249,6 +251,23 @@ def label(r):
     return s
 
 
+def _peer_ranges(values):
+    """Return min, median and max excluding each rank, in original rank order."""
+    order = sorted(range(len(values)), key=values.__getitem__)
+    ordered = [values[index] for index in order]
+    # Removing one item shifts only the positions at or after that item.
+    left = (len(values) - 2) // 2
+    right = (len(values) - 1) // 2
+    ranges = [None] * len(values)
+    for position, rank_index in enumerate(order):
+        low = ordered[1] if position == 0 else ordered[0]
+        high = ordered[-2] if position == len(values) - 1 else ordered[-1]
+        first = ordered[left + 1 if position <= left else left]
+        last = ordered[right + 1 if position <= right else right]
+        ranges[rank_index] = (low, (float(first) + float(last)) / 2, high)
+    return ranges
+
+
 def contrasts(ranks, top=5):
     """Largest deviations of one rank from its peers, phrased as checkable facts."""
     ok = [r for r in ranks if not r.get("error")]
@@ -260,9 +279,8 @@ def contrasts(ranks, top=5):
         vals = [m[key] for m in mets]
         if any(v is None for v in vals):
             continue
-        for i, r in enumerate(ok):
-            peers = [v for j, v in enumerate(vals) if j != i]
-            med = float(np.median(peers))
+        for i, (low, med, high) in enumerate(_peer_ranges(vals)):
+            r = ok[i]
             dev = vals[i] - med
             if unit == "%":
                 score = abs(dev) / 100.0
@@ -282,15 +300,11 @@ def contrasts(ranks, top=5):
                     else (lambda v: f"{v:.1f} GiB")
                 )
             )
-            txt = f"{label(r)} {name} {fmt(vals[i])} vs peers {fmt(min(peers))}-{fmt(max(peers))}"
+            txt = f"{label(r)} {name} {fmt(vals[i])} vs peers {fmt(low)}-{fmt(high)}"
             cands.append((score, key, i, txt))
     cands.sort(key=lambda x: -x[0])
-    out, seen = [], set()
+    out = []
     for score, key, i, txt in cands:
-        # one line per (metric, direction) so the list is not five views of the same outlier metric
-        if (key, i) in seen:
-            continue
-        seen.add((key, i))
         out.append(
             {
                 "score": score,

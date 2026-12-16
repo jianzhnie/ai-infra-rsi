@@ -4,6 +4,10 @@ import argparse
 import json
 from pathlib import Path
 
+from autoresearch.validation import exact_fields, required_text
+
+from .budget import validate_budget
+
 WORKFLOWS = {
     "training": "optimize-training-throughput",
     "serving": "optimize-inference-serving",
@@ -120,12 +124,10 @@ def route_scenario(scenario: dict) -> dict:
         "symptoms",
         "budget",
     }
-    if not isinstance(scenario, dict) or set(scenario) != required:
-        raise ValueError("Scenario has missing or unknown fields")
+    exact_fields(scenario, required, "Scenario")
     for field in ("scenario_id", "objective", "hardware"):
-        if not isinstance(scenario[field], str) or not scenario[field].strip():
-            raise ValueError(f"{field} is required")
-    domain = scenario["domain"]
+        required_text(scenario[field], field)
+    domain = required_text(scenario["domain"], "domain")
     if domain not in WORKFLOWS:
         raise ValueError(f"Unsupported scenario domain: {domain!r}")
     if type(scenario["has_baseline"]) is not bool:
@@ -133,22 +135,14 @@ def route_scenario(scenario: dict) -> dict:
     symptoms = scenario["symptoms"]
     if not isinstance(symptoms, list) or not symptoms:
         raise ValueError("symptoms must be a nonempty list")
-    if len(set(symptoms)) != len(symptoms) or any(
-        symptom not in DOMAIN_SYMPTOMS[domain] for symptom in symptoms
-    ):
-        raise ValueError(f"Invalid or duplicate symptoms for {domain}")
+    for symptom in symptoms:
+        required_text(symptom, "symptoms")
+        if symptom not in DOMAIN_SYMPTOMS[domain]:
+            raise ValueError(f"Invalid symptoms for {domain}")
+    if len(set(symptoms)) != len(symptoms):
+        raise ValueError(f"Duplicate symptoms for {domain}")
     budget = scenario["budget"]
-    if not isinstance(budget, dict) or set(budget) != {
-        "max_experiments",
-        "max_device_hours",
-        "max_wall_seconds",
-    }:
-        raise ValueError("budget requires the three documented limits")
-    if type(budget["max_experiments"]) is not int or budget["max_experiments"] < 1:
-        raise ValueError("max_experiments must be positive")
-    for field in ("max_device_hours", "max_wall_seconds"):
-        if type(budget[field]) not in (int, float) or budget[field] <= 0:
-            raise ValueError(f"{field} must be positive")
+    validate_budget(budget, allow_zero=False)
     specialists = []
     for symptom in symptoms:
         for skill in SPECIALISTS[symptom]:
@@ -175,12 +169,14 @@ def route_scenario(scenario: dict) -> dict:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="python3 -m autoresearch.workflow.scenario", description=__doc__
+    )
     parser.add_argument("scenario", type=Path)
     args = parser.parse_args()
     try:
         result = route_scenario(json.loads(args.scenario.read_text()))
-    except (OSError, ValueError, json.JSONDecodeError) as error:
+    except (OSError, ValueError) as error:
         parser.exit(1, f"Invalid scenario: {error}\n")
     print(json.dumps(result, indent=2, ensure_ascii=False))
 

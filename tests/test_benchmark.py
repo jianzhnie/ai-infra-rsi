@@ -4,7 +4,7 @@ import copy
 
 import pytest
 
-from scripts.validate_benchmark import validate
+from autoresearch.workflow.benchmark import validate
 
 
 def sample():
@@ -213,4 +213,18 @@ def test_v2_requires_profiler_disabled() -> None:
     record = sample_v2()
     record["measurement"]["profiler_enabled"] = True
     with pytest.raises(ValueError, match="disable the profiler"):
+        validate(record)
+
+
+def test_oversized_sample_is_a_validation_error() -> None:
+    record = sample()
+    record["baseline"]["samples"][0] = 10**400
+    with pytest.raises(ValueError, match="baseline"):
+        validate(record)
+
+
+def test_objective_metric_must_be_text() -> None:
+    record = sample_v2()
+    record["objective"]["metric"] = []
+    with pytest.raises(ValueError, match="metric"):
         validate(record)

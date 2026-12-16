@@ -6,8 +6,9 @@ Measurements only. The "largest bucket" line names the biggest conserved bucket;
 """
 
 from autoresearch.profile_analyzer import memory, taxonomy
+from autoresearch.stats import pct
 
-from .formatting import HOST_LABELS, pct, trunc
+from .formatting import HOST_LABELS, trunc
 
 HOST_LIST_PCT = 5.0
 GIB = 1024.0**3

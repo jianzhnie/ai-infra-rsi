@@ -24,7 +24,7 @@ license: Apache-2.0
 
 1. 固定输入、权重、采样和输出契约，区分 eager warmup、capture 与稳态 replay。
 2. 核对指针/缓冲区生命周期、stream 顺序、动态 shape、RNG 和 fallback；CUDA Graph 与 ACLGraph 不互相继承。
-3. 用 `scripts/analyze_performance.py graph-execution graph.json` 比较 replay speedup、capture、显存增量和 fallback；输出 false 或 replay 不慢于 eager 为 rejected，null 为 inconclusive。
+3. 用 `python3 -m autoresearch.performance graph-execution graph.json` 比较 replay speedup、capture、显存增量和 fallback；输出 false 或 replay 不慢于 eager 为 rejected，null 为 inconclusive。
 4. capture 成本不摊入稳态 speedup，另按生产 capture 频率评估 amortization；shape 局部 accepted 不等于端到端接受。
 5. 验证动态 shape、cache 隔离、多 rank collective 顺序、checkpoint/resume 和长时间稳定性。
 6. 回到完整 update、RL iteration 或 matched Serving goodput A/B，记录内存和回退退化。

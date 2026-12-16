@@ -6,7 +6,8 @@ import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 
-from ..formatting import pct
+from autoresearch.stats import pct
+
 from .common import normalize_text
 from .fusion_patterns import FUSION_PATTERN_REGISTRY, FusionPatternSpec
 from .kernels import KernelRow, normalize_match_text, site_display_location

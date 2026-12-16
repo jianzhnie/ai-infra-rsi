@@ -78,6 +78,7 @@ COMMANDS = {
 
 def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
+        prog="python3 -m autoresearch.performance",
         description=__doc__,
         usage="%(prog)s <command> input.json [options]",
     )
@@ -105,3 +106,7 @@ def main(argv: list[str] | None = None) -> None:
     except (OSError, ValueError) as error:
         parser.exit(1, f"Invalid {args.label}: {error}\n")
     print(json.dumps(result, indent=2, ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

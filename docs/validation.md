@@ -10,8 +10,8 @@ JSON version 1 的根字段为 `task_id`、`objective`、`revision`、`criteria`
 - `not_run` / `not_applicable`：必须附 `reason`，不得省略失败或未执行项。
 
 ```bash
-python3 scripts/task_results.py validate result.json --contract contract.json
-python3 scripts/task_results.py compare contract.json baseline.json candidate.json
+python3 -m autoresearch.workflow.task_results validate result.json --contract contract.json
+python3 -m autoresearch.workflow.task_results compare contract.json baseline.json candidate.json
 ```
 
 执行前独立保存 contract，报告不得省略或改写约定条目。比较器要求双方匹配同一契约且 revision 不同，输出退化、失败和未验证项；它不执行证明脚本、核实证据或自动晋级。
@@ -21,7 +21,7 @@ python3 scripts/task_results.py compare contract.json baseline.json candidate.js
 记录 baseline/candidate、模型与输入 revision、设备数量和拓扑、驱动/runtime/compiler/framework、dtype、shape、并发与并行配置、计时边界、缓存/graph、warmup、重复次数、原始样本和波动。环境指纹只采集明确列出的非敏感字段。
 
 ```bash
-python3 scripts/validate_benchmark.py report.json
+python3 -m autoresearch.workflow.benchmark report.json
 ```
 
 Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`mfu`、`goodput`、`latency`、`peak_memory_bytes`，由 `objective.direction` 明确方向。v2 根字段为 `version`、`task_id`、`objective`、`workload`、`measurement`、`arms`：
@@ -39,7 +39,7 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 
 | 领域 | 命令 | 关键契约 |
 | --- | --- | --- |
-| Serving | `python3 scripts/analyze_performance.py serving requests.json --window-seconds 60 --slo slo.json` | 原始请求计算 TTFT/TPOT/latency 和 SLO goodput；失败请求测量为 null |
+| Serving | `python3 -m autoresearch.performance serving requests.json --window-seconds 60 --slo slo.json` | 原始请求计算 TTFT/TPOT/latency 和 SLO goodput；失败请求测量为 null |
 | Serving 曲线 | `... serving-curve curve.json` | 比较多个实测到达率，不拟合未测容量 |
 | Serving 容量 | `... serving-capacity capacity.json` | 仅从满足目标的实测点选择最低成本 |
 | KV cache | `... kv-cache kv.json` | prefix hit 与 block utilization；不证明输出正确或请求隔离 |
@@ -54,14 +54,14 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 | RL rollout | `... rl-rollout rollout.json` | accepted samples/device-hour 包含 actor 与 rollout 成本 |
 | RL iteration | `... rl-iteration iterations.json` | 五阶段区间并集、accepted/s、stale ratio；局部 rollout 不外推 |
 
-表中 `...` 均指 `python3 scripts/analyze_performance.py`。accepted=0 在 Serving/RL 协议中可以合法；缺失正确性证据不能转为通过。各 JSON 字段示例见对应 `tests/test_*.py`，合成样例不是硬件测量。
+表中 `...` 均指 `python3 -m autoresearch.performance`。accepted=0 在 Serving/RL 协议中可以合法；缺失正确性证据不能转为通过。各 JSON 字段示例见对应 `tests/test_*.py`，合成样例不是硬件测量。
 
 ## 受控实验账本
 
 每个候选以一行 JSON 写入 `experiments.jsonl`，记录实验/父实验 ID、假设、Skills、代码/config/environment/workload 标识、命令、指标、正确性产物、状态、成本、采用决策、原因和 rollback。状态为 planned/running/passed/failed/blocked/inconclusive，采用决策独立记录；失败记录不得删除。
 
 ```bash
-python3 scripts/validate_experiments.py experiments.jsonl --budget budget.json
+python3 -m autoresearch.workflow.experiments experiments.jsonl --budget budget.json
 ```
 
 预算包含 `max_experiments`、`max_device_hours`、`max_wall_seconds`。已有 running 或任一预算达到上限时 `can_start=false`；校验器不启动或停止作业。

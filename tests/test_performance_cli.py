@@ -77,7 +77,8 @@ def test_offline_cli_executes_from_repository_root(
     record.write_text(json.dumps(payload))
     command = [
         sys.executable,
-        str(ROOT / "scripts/analyze_performance.py"),
+        "-m",
+        "autoresearch.performance",
         subcommand,
         str(record),
         *arguments,

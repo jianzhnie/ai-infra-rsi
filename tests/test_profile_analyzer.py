@@ -17,6 +17,7 @@ from autoresearch.profile_analyzer import (  # noqa: E402 -- numpy is optional o
     comm,
     intervals,
     parse,
+    pipeline,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -210,3 +211,22 @@ def test_failed_analysis_write_cleans_temporary_file(trace_path, tmp_path):
     with patch.object(os, "replace", side_effect=OSError("write failed")):
         cli.save_analysis(str(trace_path), {}, {"cache_dir": str(cache)})
     assert not list(cache.iterdir())
+
+
+@pytest.mark.parametrize("values", [[5, 2], [2, 5, 2], [9, 3, 0, 7], [1, 1, 9, 1, 1]])
+def test_peer_ranges_exclude_only_the_current_rank(values):
+    for index, bounds in enumerate(pipeline._peer_ranges(values)):
+        peers = values[:index] + values[index + 1 :]
+        assert bounds == (min(peers), np.median(peers), max(peers))
+
+
+def test_offline_and_profiler_interval_unions_agree():
+    from autoresearch.performance.metrics import occupied_duration
+
+    windows = [[10, 20], [0, 5], [5, 12], [2, 3], [30, 31], [30, 31]]
+    starts, ends = zip(*windows, strict=True)
+    assert (
+        occupied_duration(windows)
+        == intervals.total(intervals.union(starts, ends))
+        == 21
+    )

@@ -4,7 +4,7 @@
 
 | 目录 | 用途 | 入口与说明 |
 | --- | --- | --- |
-| `performance/` | 训练、推理、Kernel 和 RL 指标 | `python3 scripts/analyze_performance.py --help` |
+| `performance/` | 训练、推理、Kernel 和 RL 指标 | `python3 -m autoresearch.performance --help` |
 | `profile_analyzer/` | 按 rank 分析计算、通信、内存和流水线 | `python3 -m autoresearch.profile_analyzer --help` |
 | `profile_analyzer/triage/` | Kernel 归因、重叠与融合 | `python3 -m autoresearch.profile_analyzer triage --help` · [分析流程](../.agents/skills/llm-torch-profiler-analysis/SKILL.md) |
 | `profile_analyzer/triage/` | 汇总 Markdown 报告 | `python3 -m autoresearch.profile_analyzer bundle --help` · [汇总流程](../.agents/skills/llm-torch-profiler-analysis/references/offline-analysis-workflow.md) |
@@ -15,15 +15,40 @@
 | `tools/` | Shell 检查 | `bash autoresearch/tools/check-shell-scripts.sh` · [检查范围](../.agents/skills/shell-check/SKILL.md) |
 | `tools/` | 读取 vLLM 配方 | `bash autoresearch/tools/read-vllm-recipe.sh recipe.json` · [查询流程](../.agents/skills/vllm-model-recipes/SKILL.md) |
 
-## 离线性能分析
+## 场景与实验流程
 
-`performance/` 提供无 numpy 依赖的记录汇总：`training.py`、`serving.py`、`kernels.py` 和 `rl.py` 按领域组织计算，`metrics.py` 统一数值、分位数和区间运算，`findings.py` 校验诊断结构。统一命令入口为：
+`workflow/` 负责场景路由、实验账本和证据校验。仓库根目录的 `scripts/` 只负责检查和同步。旧脚本入口已移除，以下命令从仓库根目录运行。
 
 ```bash
-python3 scripts/analyze_performance.py --help
-python3 scripts/analyze_performance.py mfu mfu-ledger.json
-python3 scripts/analyze_performance.py serving requests.json --window-seconds 60 --slo slo.json
-python3 scripts/analyze_performance.py rl-iteration iterations.json
+python3 -m autoresearch.workflow.scenario scenario.json
+python3 -m autoresearch.workflow.experiments experiments.jsonl --budget budget.json
+python3 -m autoresearch.workflow.benchmark report.json
+python3 -m autoresearch.workflow.task_results validate result.json --contract contract.json
+python3 -m autoresearch.workflow.task_results compare contract.json baseline.json candidate.json
+```
+
+场景和账本共用 [budget.py](workflow/budget.py)。实验次数上限必须是正整数。设备时长和墙钟时间在规划时必须为正，检查账本时可以为零，表示预算耗尽。工作流与性能分析共用 [validation.py](validation.py) 校验数值、非空文本和字段集合。
+
+[decisions.py](decisions.py) 汇总离线比较的判定规则。Benchmark v2、Kernel 融合和量化在已知失败时优先判为 `rejected`。Graph Replay 和推测解码缺少输出一致性证据时返回 `inconclusive`。任务报告比较始终保留人工审核。
+
+## 离线性能分析
+
+[stats.py](stats.py) 为离线记录和 PyTorch trace 提供纯 Python 的比例、百分比与线性分位数计算。空样本的分位数为 `None`。分母为零时，离线记录中的未知比率保留为 `None`，Profiler 的空窗口占比显示为 0。
+
+| 维护内容 | 代码位置 |
+| --- | --- |
+| 数值范围、字段集合和标识唯一性 | [validation.py](validation.py) |
+| CP 与 MoE 负载分布、时间区间并集 | [metrics.py](performance/metrics.py) |
+| 训练与并行、推理、Kernel、RL 记录 | [training.py](performance/training.py)、[serving.py](performance/serving.py)、[kernels.py](performance/kernels.py)、[rl.py](performance/rl.py) |
+| 诊断结果与集合通信时间 | [findings.py](performance/findings.py) |
+
+离线记录用标准库合并时间区间。Profiler 的 [intervals.py](profile_analyzer/intervals.py) 在 NumPy 数组上计算并集、交集与补集。两个实现都只计算一次重叠区间的占用时间。
+
+```bash
+python3 -m autoresearch.performance --help
+python3 -m autoresearch.performance mfu mfu-ledger.json
+python3 -m autoresearch.performance serving requests.json --window-seconds 60 --slo slo.json
+python3 -m autoresearch.performance rl-iteration iterations.json
 ```
 
 输入与输出契约见[任务与证据规范](../docs/validation.md)。这些工具只处理已有 JSON，不连接服务或执行训练。
@@ -36,7 +61,7 @@ python3 scripts/analyze_performance.py rl-iteration iterations.json
 | 阶段识别、CUDA 启动事件、Kernel 名称归一化与采样 | [triage/events.py](profile_analyzer/triage/events.py) |
 | Kernel 调用位置与重叠分析 | [triage/kernels.py](profile_analyzer/triage/kernels.py)、[triage/overlap.py](profile_analyzer/triage/overlap.py) |
 | 融合规则及其匹配、排序 | [triage/fusion_patterns.py](profile_analyzer/triage/fusion_patterns.py)、[triage/fusion.py](profile_analyzer/triage/fusion.py) |
-| 报告标签、百分比与文本截断 | [formatting.py](profile_analyzer/formatting.py) |
+| 报告标签与文本截断 | [formatting.py](profile_analyzer/formatting.py) |
 
 Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JSON 和 gzip。按问题选择入口。
 

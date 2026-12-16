@@ -1,6 +1,6 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
-"""Display labels, percentages and truncation shared across profiler reports."""
+"""Display labels and truncation shared across profiler reports."""
 
 HOST_LABELS = {
     "gc": "gc",
@@ -15,10 +15,6 @@ HOST_LABELS = {
     "kernel_launch_bound": "launch-bound",
     "python_other": "py-other",
 }
-
-
-def pct(part: float, whole: float) -> float:
-    return 100.0 * part / whole if whole else 0.0
 
 
 def trunc(value: object, limit: int) -> str:

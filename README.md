@@ -11,7 +11,7 @@
 | 配置 Claude Code | 根 `CLAUDE.md` 导入 `AGENTS.md`，`.claude/skills` 共享技能；Hooks 按需启用 |
 | 配置 Codex | 根 `AGENTS.md`、`.agents/skills/` 与生成的 `.codex/` 角色配置 |
 | 配置 Gemini | 根 `GEMINI.md` 提供导入入口；目标版本的导入与技能发现仍需验证 |
-| 按实际场景生成优化计划 | [场景路由](docs/skills.md#场景路由) → `python3 scripts/route_scenario.py scenario.json` |
+| 按实际场景生成优化计划 | [场景路由](docs/skills.md#场景路由) → `python3 -m autoresearch.workflow.scenario scenario.json` |
 | 选择 Skill 完成任务 | [任务路由](docs/skills.md) → [使用样例](docs/skills.md) → 对应 `SKILL.md` |
 | 检查并交付结果 | 下方检查命令与[任务契约、验证报告](docs/validation.md)；逐项记录未执行原因 |
 

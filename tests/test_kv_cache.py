@@ -65,7 +65,8 @@ def test_kv_cli_executes_from_repository_root(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            str(root / "scripts/analyze_performance.py"),
+            "-m",
+            "autoresearch.performance",
             "kv-cache",
             str(path),
         ],
@@ -75,3 +76,10 @@ def test_kv_cli_executes_from_repository_root(tmp_path: Path) -> None:
         text=True,
     )
     assert json.loads(result.stdout)["block_utilization"] == 0.75
+
+
+def test_block_capacity_uses_exact_integer_arithmetic():
+    record = records()
+    record["requests"][0].update(sequence_tokens=2**53 + 1, allocated_blocks=2**49)
+    with pytest.raises(ValueError, match="cannot hold"):
+        summarize_kv_cache(record)

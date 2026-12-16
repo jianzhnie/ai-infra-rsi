@@ -1,8 +1,13 @@
 """Kernel, graph-replay, and precision comparisons from offline measurements."""
 
-import math
-
-from autoresearch.performance.metrics import finite_number
+from autoresearch.decisions import comparison_decision, speedup_decision
+from autoresearch.validation import (
+    finite_number,
+    finite_value,
+    nonnegative_integer,
+    required_text,
+    unique_records,
+)
 
 GRAPH_RECORD_FIELDS = {
     "shape_key",
@@ -44,31 +49,17 @@ QUANTIZATION_RECORD_FIELDS = {
 def summarize_graph(records: list[dict]) -> dict:
     if not isinstance(records, list) or not records:
         raise ValueError("Graph analysis requires a nonempty record list")
-    shapes = set()
     results = []
-    for record in records:
-        if not isinstance(record, dict) or set(record) != GRAPH_RECORD_FIELDS:
-            raise ValueError("Graph record has missing or unknown fields")
-        if not isinstance(record["shape_key"], str) or not record["shape_key"].strip():
-            raise ValueError("shape_key is required")
-        if record["shape_key"] in shapes:
-            raise ValueError("Duplicate shape_key")
-        shapes.add(record["shape_key"])
+    for record in unique_records(
+        records, GRAPH_RECORD_FIELDS, "Graph record", "shape_key"
+    ):
         eager = finite_number(record["eager_ms"], "eager_ms")
         replay = finite_number(record["replay_ms"], "replay_ms")
         capture = finite_number(record["capture_ms"], "capture_ms", allow_zero=True)
-        if type(record["fallback_count"]) is not int or record["fallback_count"] < 0:
-            raise ValueError("fallback_count must be a nonnegative integer")
+        nonnegative_integer(record["fallback_count"], "fallback_count")
         eager_bytes = finite_number(record["peak_eager_bytes"], "peak_eager_bytes")
         graph_bytes = finite_number(record["peak_graph_bytes"], "peak_graph_bytes")
-        if record["outputs_match"] not in (True, False, None):
-            raise ValueError("outputs_match must be true, false or null")
-        if record["outputs_match"] is None:
-            decision = "inconclusive"
-        elif not record["outputs_match"] or replay >= eager:
-            decision = "rejected"
-        else:
-            decision = "accepted"
+        decision = speedup_decision(record["outputs_match"], eager, replay)
         results.append(
             {
                 "shape_key": record["shape_key"],
@@ -91,26 +82,16 @@ def summarize_graph(records: list[dict]) -> dict:
 def summarize_fusion(records: list[dict]) -> dict:
     if not isinstance(records, list) or not records:
         raise ValueError("Fusion analysis requires a nonempty record list")
-    workloads = set()
     results = []
-    for record in records:
-        if not isinstance(record, dict) or set(record) != FUSION_RECORD_FIELDS:
-            raise ValueError("Fusion record has missing or unknown fields")
-        if (
-            not isinstance(record["workload_key"], str)
-            or not record["workload_key"].strip()
-        ):
-            raise ValueError("workload_key is required")
-        if record["workload_key"] in workloads:
-            raise ValueError("Duplicate workload_key")
-        workloads.add(record["workload_key"])
+    for record in unique_records(
+        records, FUSION_RECORD_FIELDS, "Fusion record", "workload_key"
+    ):
         baseline = finite_number(record["baseline_ms"], "baseline_ms")
         fused = finite_number(record["fused_ms"], "fused_ms")
         baseline_bytes = finite_number(record["baseline_bytes"], "baseline_bytes")
         fused_bytes = finite_number(record["fused_bytes"], "fused_bytes")
         for field in ("baseline_launches", "fused_launches"):
-            if type(record[field]) is not int or record[field] < 1:
-                raise ValueError(f"{field} must be a positive integer")
+            nonnegative_integer(record[field], field, positive=True)
         if record["forward_status"] not in ("passed", "failed", "not_run"):
             raise ValueError("Invalid forward_status")
         if record["backward_status"] not in (
@@ -120,15 +101,11 @@ def summarize_fusion(records: list[dict]) -> dict:
             "not_run",
         ):
             raise ValueError("Invalid backward_status")
-        if (
-            "failed" in (record["forward_status"], record["backward_status"])
-            or fused >= baseline
-        ):
-            decision = "rejected"
-        elif "not_run" in (record["forward_status"], record["backward_status"]):
-            decision = "inconclusive"
-        else:
-            decision = "accepted"
+        statuses = (record["forward_status"], record["backward_status"])
+        decision = comparison_decision(
+            rejected="failed" in statuses or fused >= baseline,
+            uncertain="not_run" in statuses,
+        )
         results.append(
             {
                 "workload_key": record["workload_key"],
@@ -149,30 +126,18 @@ def summarize_fusion(records: list[dict]) -> dict:
 def _quality(value, label: str, *, nullable: bool = False) -> float | None:
     if nullable and value is None:
         return None
-    if type(value) not in (int, float) or not math.isfinite(value):
-        raise ValueError(f"{label} must be finite")
-    return float(value)
+    return finite_value(value, label)
 
 
 def summarize_quantization(records: list[dict]) -> dict:
     if not isinstance(records, list) or not records:
         raise ValueError("Quantization analysis requires a nonempty record list")
-    workloads = set()
     results = []
-    for record in records:
-        if not isinstance(record, dict) or set(record) != QUANTIZATION_RECORD_FIELDS:
-            raise ValueError("Quantization record has missing or unknown fields")
-        if (
-            not isinstance(record["workload_key"], str)
-            or not record["workload_key"].strip()
-        ):
-            raise ValueError("workload_key is required")
-        if record["workload_key"] in workloads:
-            raise ValueError("Duplicate workload_key")
-        workloads.add(record["workload_key"])
+    for record in unique_records(
+        records, QUANTIZATION_RECORD_FIELDS, "Quantization record", "workload_key"
+    ):
         for field in ("dtype", "actual_kernel_path"):
-            if not isinstance(record[field], str) or not record[field].strip():
-                raise ValueError(f"{field} is required")
+            required_text(record[field], field)
         baseline = finite_number(record["baseline_ms"], "baseline_ms")
         candidate = finite_number(record["candidate_ms"], "candidate_ms")
         baseline_quality = _quality(
@@ -199,16 +164,12 @@ def summarize_quantization(records: list[dict]) -> dict:
                 if record["quality_direction"] == "maximize"
                 else candidate_quality <= threshold
             )
-        if (
-            not record["backend_verified"]
+        decision = comparison_decision(
+            rejected=not record["backend_verified"]
             or quality_passed is False
-            or candidate >= baseline
-        ):
-            decision = "rejected"
-        elif quality_passed is None or baseline_quality is None:
-            decision = "inconclusive"
-        else:
-            decision = "accepted"
+            or candidate >= baseline,
+            uncertain=quality_passed is None or baseline_quality is None,
+        )
         results.append(
             {
                 "workload_key": record["workload_key"],

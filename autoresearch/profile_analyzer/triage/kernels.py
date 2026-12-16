@@ -9,7 +9,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from ..formatting import pct
+from autoresearch.stats import pct
+
 from .common import (
     coerce_optional_int,
     contains_any_keyword,

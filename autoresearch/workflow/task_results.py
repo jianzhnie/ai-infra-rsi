@@ -5,6 +5,8 @@ import json
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from autoresearch.validation import required_text
+
 
 class TaskEvidence(TypedDict):
     command: str
@@ -57,7 +59,23 @@ class TaskComparison(TypedDict):
     decision: Literal["human_review_required"]
 
 
-def validate(report: TaskReport) -> TaskReport:
+def _criteria_by_id(criteria: object, label: str) -> dict[str, str]:
+    if not isinstance(criteria, list) or not criteria:
+        raise ValueError(f"{label} criteria must be a nonempty list")
+    mapping = {}
+    for item in criteria:
+        if not isinstance(item, dict):
+            raise ValueError(f"Each {label} criterion must be an object")
+        identifier = required_text(item.get("id"), f"{label} criterion id")
+        if identifier in mapping:
+            raise ValueError(f"Duplicate {label} criterion id")
+        mapping[identifier] = required_text(
+            item.get("expected"), f"{label} criterion expected"
+        )
+    return mapping
+
+
+def _validate_report(report: TaskReport) -> dict[str, str]:
     if (
         not isinstance(report, dict)
         or type(report.get("version")) is not int
@@ -65,21 +83,9 @@ def validate(report: TaskReport) -> TaskReport:
     ):
         raise ValueError("Expected an object with version 1")
     for field in ("task_id", "objective", "revision"):
-        if not isinstance(report.get(field), str) or not report[field].strip():
-            raise ValueError(f"Missing {field}")
-    criteria = report.get("criteria")
-    if not isinstance(criteria, list) or not criteria:
-        raise ValueError("criteria must be a nonempty list")
-    ids = set()
-    for item in criteria:
-        if not isinstance(item, dict):
-            raise ValueError("Each criterion must be an object")
-        for field in ("id", "expected"):
-            if not isinstance(item.get(field), str) or not item[field].strip():
-                raise ValueError(f"Missing criterion {field}")
-        if item["id"] in ids:
-            raise ValueError("Duplicate criterion id")
-        ids.add(item["id"])
+        required_text(report.get(field), field)
+    actual = _criteria_by_id(report.get("criteria"), "report")
+    for item in report["criteria"]:
         status = item.get("status")
         if status not in ("passed", "failed", "not_run", "not_applicable"):
             raise ValueError("Invalid criterion status")
@@ -88,37 +94,25 @@ def validate(report: TaskReport) -> TaskReport:
             if not isinstance(evidence, dict):
                 raise ValueError("Executed criteria require evidence")
             for field in ("command", "result", "artifact"):
-                if (
-                    not isinstance(evidence.get(field), str)
-                    or not evidence[field].strip()
-                ):
-                    raise ValueError(f"Missing evidence {field}")
-        elif not isinstance(item.get("reason"), str) or not item["reason"].strip():
-            raise ValueError("Unexecuted criteria require a reason")
+                required_text(evidence.get(field), f"evidence {field}")
+        else:
+            required_text(item.get("reason"), "reason")
+    return actual
+
+
+def validate(report: TaskReport) -> TaskReport:
+    _validate_report(report)
     return report
 
 
 def validate_contract(report: TaskReport, contract: TaskContract) -> TaskReport:
     """Match a result to independently recorded acceptance criteria."""
-    validate(report)
+    actual = _validate_report(report)
     if not isinstance(contract, dict) or contract.get("task_id") != report["task_id"]:
         raise ValueError("Task identity does not match contract")
     if contract.get("objective") != report["objective"]:
         raise ValueError("Task objective does not match contract")
-    expected = contract.get("criteria")
-    if not isinstance(expected, list) or not expected:
-        raise ValueError("Contract requires acceptance criteria")
-    mapping = {}
-    for item in expected:
-        if not isinstance(item, dict):
-            raise ValueError("Invalid contract criterion")
-        for field in ("id", "expected"):
-            if not isinstance(item.get(field), str) or not item[field].strip():
-                raise ValueError(f"Missing contract {field}")
-        if item["id"] in mapping:
-            raise ValueError("Duplicate contract criterion")
-        mapping[item["id"]] = item["expected"]
-    actual = {item["id"]: item["expected"] for item in report["criteria"]}
+    mapping = _criteria_by_id(contract.get("criteria"), "contract")
     if actual != mapping:
         raise ValueError("Report criteria differ from contract")
     return report
@@ -162,7 +156,9 @@ def _read_json(path: Path):
 
 
 def main(argv: list[str] | None = None) -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="python3 -m autoresearch.workflow.task_results", description=__doc__
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
     validate_parser = subparsers.add_parser("validate", help="Validate a task report")
     validate_parser.add_argument("report", type=Path)
@@ -175,9 +171,11 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
-            report = validate(_read_json(args.report))
+            report = _read_json(args.report)
             if args.contract:
                 validate_contract(report, _read_json(args.contract))
+            else:
+                validate(report)
         else:
             result = compare(
                 *(

@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.route_scenario import route_scenario
+from autoresearch.workflow.scenario import route_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -82,7 +82,7 @@ def test_scenario_cli_executes_from_repository_root(tmp_path: Path) -> None:
     path = tmp_path / "scenario.json"
     path.write_text(json.dumps(scenario()))
     result = subprocess.run(
-        [sys.executable, str(ROOT / "scripts/route_scenario.py"), str(path)],
+        [sys.executable, "-m", "autoresearch.workflow.scenario", str(path)],
         cwd=ROOT,
         check=True,
         capture_output=True,
@@ -102,3 +102,23 @@ def test_config_invalid_scenario_requires_discovery_before_benchmark() -> None:
         "verify-training-semantics",
     ]
     assert result["next_action"] == "collect_matched_baseline"
+
+
+@pytest.mark.parametrize(
+    "limit",
+    [0, float("inf"), float("nan"), 10**400],
+    ids=["zero", "inf", "nan", "overflow"],
+)
+def test_scenario_rejects_invalid_budget(limit) -> None:
+    value = scenario()
+    value["budget"]["max_device_hours"] = limit
+    with pytest.raises(ValueError, match="max_device_hours"):
+        route_scenario(value)
+
+
+@pytest.mark.parametrize(("field", "invalid"), [("domain", []), ("symptoms", [{}])])
+def test_invalid_scenario_names_raise_validation_errors(field, invalid) -> None:
+    value = scenario()
+    value[field] = invalid
+    with pytest.raises(ValueError, match=field):
+        route_scenario(value)

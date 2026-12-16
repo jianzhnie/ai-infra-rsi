@@ -61,7 +61,8 @@ def test_quantization_cli_executes_from_repository_root(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            str(root / "scripts/analyze_performance.py"),
+            "-m",
+            "autoresearch.performance",
             "quantization",
             str(path),
         ],

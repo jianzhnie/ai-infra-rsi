@@ -62,7 +62,8 @@ def test_speculative_cli_executes_from_repository_root(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            str(root / "scripts/analyze_performance.py"),
+            "-m",
+            "autoresearch.performance",
             "speculative-decoding",
             str(path),
         ],
@@ -72,3 +73,11 @@ def test_speculative_cli_executes_from_repository_root(tmp_path: Path) -> None:
         text=True,
     )
     assert json.loads(result.stdout)["records"][0]["end_to_end_speedup"] == 1.25
+
+
+@pytest.mark.parametrize("invalid", [0, 1, 1.0])
+def test_output_evidence_rejects_numeric_flags(invalid):
+    sample = record()
+    sample["outputs_match"] = invalid
+    with pytest.raises(ValueError, match="outputs_match"):
+        summarize_speculative([sample])

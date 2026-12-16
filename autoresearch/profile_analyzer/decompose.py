@@ -9,6 +9,7 @@ import numpy as np
 
 from autoresearch.profile_analyzer import comm as communication
 from autoresearch.profile_analyzer import intervals, memory, taxonomy
+from autoresearch.stats import pct
 
 ANALYSIS_VERSION = 11
 MIN_GAP_US = 1000.0  # idle intervals shorter than this are "fine-grained idle"
@@ -581,9 +582,9 @@ class Rank:
             "rows": {
                 k: {
                     "sum_us": s,
-                    "pct_of_gpu_activity_sum": (100.0 * s / ksum) if ksum else 0.0,
+                    "pct_of_gpu_activity_sum": pct(s, ksum),
                     "step_us": e,
-                    "pct_of_step": 100.0 * e / wall if wall else 0.0,
+                    "pct_of_step": pct(e, wall),
                 }
                 for k, (s, e) in share.items()
             },

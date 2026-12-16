@@ -4,8 +4,9 @@
 
 from autoresearch.profile_analyzer import memory, pipeline, taxonomy
 from autoresearch.profile_analyzer import overview as run_overview
+from autoresearch.stats import pct
 
-from .formatting import HOST_LABELS, pct, trunc
+from .formatting import HOST_LABELS, trunc
 
 
 def s_(us):

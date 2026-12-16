@@ -1,8 +1,9 @@
 """Training throughput, parallelism, and MoE summaries from offline records."""
 
-import math
+from autoresearch.stats import linear_percentile
+from autoresearch.validation import finite_number, nonnegative_integer, required_text
 
-from autoresearch.performance.metrics import finite_number, linear_percentile
+from .metrics import load_distribution
 
 MFU_INPUT_FIELDS = {
     "effective_tokens",
@@ -30,8 +31,7 @@ def compute_utilization(record: dict) -> dict:
     peak_values = [
         finite_number(peak, f"device peak {index}") for index, peak in enumerate(peaks)
     ]
-    if not isinstance(record["peak_source"], str) or not record["peak_source"].strip():
-        raise ValueError("peak_source is required")
+    required_text(record["peak_source"], "peak_source")
     peak_total = sum(peak_values)
     actual = record["actual_executed_flops"]
     if actual is None:
@@ -71,8 +71,7 @@ def summarize_context_parallel(record: dict) -> dict:
     }:
         raise ValueError("CP input requires sequence_tokens, cp_size and ranks")
     for field in ("sequence_tokens", "cp_size"):
-        if type(record[field]) is not int or record[field] < 1:
-            raise ValueError(f"{field} must be a positive integer")
+        nonnegative_integer(record[field], field, positive=True)
     ranks = record["ranks"]
     if not isinstance(ranks, list) or len(ranks) != record["cp_size"]:
         raise ValueError("ranks must contain exactly one record per CP rank")
@@ -83,8 +82,7 @@ def summarize_context_parallel(record: dict) -> dict:
         if not isinstance(rank, dict) or set(rank) != CP_RANK_FIELDS:
             raise ValueError("CP rank has missing or unknown fields")
         for field in CP_RANK_FIELDS:
-            if type(rank[field]) is not int or rank[field] < 0:
-                raise ValueError(f"{field} must be a nonnegative integer")
+            nonnegative_integer(rank[field], field)
         if rank["rank"] in identifiers:
             raise ValueError("Duplicate CP rank")
         identifiers.add(rank["rank"])
@@ -96,19 +94,13 @@ def summarize_context_parallel(record: dict) -> dict:
         raise ValueError("CP ranks must be numbered from zero to cp_size-1")
     if query_total != record["sequence_tokens"]:
         raise ValueError("query_tokens must sum to sequence_tokens")
-    mean_work = sum(work_values) / len(work_values)
+    work = load_distribution(work_values)
     return {
         "sequence_tokens": record["sequence_tokens"],
         "cp_size": record["cp_size"],
-        "total_causal_work_units": sum(work_values),
-        "work_max_over_mean": max(work_values) / mean_work if mean_work else None,
-        "work_coefficient_of_variation": (
-            (sum((value - mean_work) ** 2 for value in work_values) / len(work_values))
-            ** 0.5
-            / mean_work
-            if mean_work
-            else None
-        ),
+        "total_causal_work_units": work["total"],
+        "work_max_over_mean": work["max_over_mean"],
+        "work_coefficient_of_variation": work["coefficient_of_variation"],
         "rank_work": [
             {"rank": rank["rank"], "causal_work_units": rank["causal_work_units"]}
             for rank in sorted(ranks, key=lambda item: item["rank"])
@@ -126,8 +118,7 @@ def summarize_pipeline(record: dict) -> dict:
         raise ValueError(
             "Pipeline input requires micro_batches, stage_times_ms and measured_update_ms"
         )
-    if type(record["micro_batches"]) is not int or record["micro_batches"] < 1:
-        raise ValueError("micro_batches must be a positive integer")
+    nonnegative_integer(record["micro_batches"], "micro_batches", positive=True)
     stage_values = record["stage_times_ms"]
     if not isinstance(stage_values, list) or len(stage_values) < 2:
         raise ValueError("Pipeline analysis requires at least two stages")
@@ -152,17 +143,15 @@ def summarize_pipeline(record: dict) -> dict:
 
 
 def _token_distribution(values: list[int]) -> dict:
-    mean = sum(values) / len(values)
-    variance = sum((value - mean) ** 2 for value in values) / len(values)
-    maximum = max(values)
+    distribution = load_distribution(values)
     return {
         "count": len(values),
-        "total_tokens": sum(values),
-        "mean_tokens": mean,
+        "total_tokens": distribution["total"],
+        "mean_tokens": distribution["mean"],
         "p95_tokens": linear_percentile(values, 0.95),
-        "max_tokens": maximum,
-        "max_over_mean": maximum / mean if mean else None,
-        "coefficient_of_variation": math.sqrt(variance) / mean if mean else None,
+        "max_tokens": distribution["maximum"],
+        "max_over_mean": distribution["max_over_mean"],
+        "coefficient_of_variation": distribution["coefficient_of_variation"],
     }
 
 
@@ -176,10 +165,8 @@ def summarize_load(records: list[dict]) -> dict:
         if not isinstance(record, dict) or set(record) != MOE_RECORD_FIELDS:
             raise ValueError("MoE load record has missing or unknown fields")
         for field in ("expert", "rank", "tokens"):
-            if type(record[field]) is not int or record[field] < 0:
-                raise ValueError(f"{field} must be a nonnegative integer")
-        if not isinstance(record["node"], str) or not record["node"].strip():
-            raise ValueError("node is required")
+            nonnegative_integer(record[field], field)
+        required_text(record["node"], "node")
         if record["expert"] in experts:
             raise ValueError("Each expert must have exactly one owning record")
         experts.add(record["expert"])
@@ -190,10 +177,11 @@ def summarize_load(records: list[dict]) -> dict:
             node_tokens.get(record["node"], 0) + record["tokens"]
         )
     expert_values = [record["tokens"] for record in records]
+    expert_stats = _token_distribution(expert_values)
     return {
         "token_accounting": "post_routing_tokens_before_capacity_drop",
-        "total_tokens": sum(expert_values),
-        "experts": _token_distribution(expert_values),
+        "total_tokens": expert_stats["total_tokens"],
+        "experts": expert_stats,
         "ranks": _token_distribution(list(rank_tokens.values())),
         "nodes": [
             {"node": node, "tokens": tokens}

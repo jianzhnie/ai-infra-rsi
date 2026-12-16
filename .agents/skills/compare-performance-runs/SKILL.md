@@ -39,7 +39,7 @@ license: Apache-2.0
 运行：
 
 ```bash
-python3 scripts/validate_benchmark.py benchmark-v2.json
+python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 ```
 
 ## 验证

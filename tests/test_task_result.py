@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from scripts.task_results import compare, validate, validate_contract
+from autoresearch.workflow.task_results import compare, validate, validate_contract
 
 
 def report():
@@ -113,16 +113,18 @@ def test_task_result_cli_validates_and_compares(tmp_path: Path) -> None:
         path = tmp_path / f"{name}.json"
         path.write_text(json.dumps(value))
         paths[name] = path
-    script = Path(__file__).resolve().parents[1] / "scripts/task_results.py"
+    root = Path(__file__).resolve().parents[1]
     validated = subprocess.run(
         [
             sys.executable,
-            str(script),
+            "-m",
+            "autoresearch.workflow.task_results",
             "validate",
             str(paths["baseline"]),
             "--contract",
             str(paths["contract"]),
         ],
+        cwd=root,
         check=True,
         capture_output=True,
         text=True,
@@ -131,12 +133,14 @@ def test_task_result_cli_validates_and_compares(tmp_path: Path) -> None:
     compared = subprocess.run(
         [
             sys.executable,
-            str(script),
+            "-m",
+            "autoresearch.workflow.task_results",
             "compare",
             str(paths["contract"]),
             str(paths["baseline"]),
             str(paths["candidate"]),
         ],
+        cwd=root,
         check=True,
         capture_output=True,
         text=True,

@@ -2,7 +2,7 @@
 
 import pytest
 
-from scripts.validate_experiments import budget_status, validate_records
+from autoresearch.workflow.experiments import budget_status, validate_records
 
 
 def experiment(experiment_id="baseline"):
@@ -97,4 +97,21 @@ def test_unfinished_experiment_cannot_be_accepted() -> None:
     record = experiment()
     record.update(status="planned", decision="accepted")
     with pytest.raises(ValueError, match="not_decided"):
+        validate_records([record])
+
+
+def test_zero_time_limits_stop_even_an_empty_ledger() -> None:
+    limits = budget()
+    limits.update(max_device_hours=0, max_wall_seconds=0)
+    assert budget_status([], limits)["stop_reasons"] == [
+        "device_budget_reached",
+        "wall_budget_reached",
+    ]
+
+
+@pytest.mark.parametrize("field", ["status", "decision"])
+def test_ledger_rejects_non_text_states(field) -> None:
+    record = experiment()
+    record[field] = {}
+    with pytest.raises(ValueError, match=field):
         validate_records([record])

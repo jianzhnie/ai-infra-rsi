@@ -34,7 +34,7 @@ license: Apache-2.0
 6. 每次启动前运行预算检查：
 
 ```bash
-python3 scripts/validate_experiments.py experiments.jsonl --budget budget.json
+python3 -m autoresearch.workflow.experiments experiments.jsonl --budget budget.json
 ```
 
 `can_start=false` 时不启动新实验。已有 running、任一预算达到上限均属于停止原因。只清理由本任务创建且身份已确认的任务。

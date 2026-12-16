@@ -5,6 +5,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+
 from autoresearch.performance.kernels import summarize_graph
 
 
@@ -52,7 +54,8 @@ def test_graph_cli_executes_from_repository_root(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            str(root / "scripts/analyze_performance.py"),
+            "-m",
+            "autoresearch.performance",
             "graph-execution",
             str(path),
         ],
@@ -62,3 +65,17 @@ def test_graph_cli_executes_from_repository_root(tmp_path: Path) -> None:
         text=True,
     )
     assert json.loads(result.stdout)["records"][0]["replay_speedup"] == 2
+
+
+@pytest.mark.parametrize("invalid", [0, 1, 1.0])
+def test_output_evidence_rejects_numeric_flags(invalid):
+    sample = record()
+    sample["outputs_match"] = invalid
+    with pytest.raises(ValueError, match="outputs_match"):
+        summarize_graph([sample])
+
+
+def test_graph_missing_output_check_remains_inconclusive_even_if_slower() -> None:
+    case = record()
+    case.update(replay_ms=12, outputs_match=None)
+    assert summarize_graph([case])["records"][0]["decision"] == "inconclusive"

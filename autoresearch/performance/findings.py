@@ -1,6 +1,8 @@
 """Backend-neutral findings and collective timing helpers for offline artifacts."""
 
-from autoresearch.performance.metrics import finite_number, occupied_duration
+from autoresearch.validation import finite_number, nonnegative_integer, required_text
+
+from .metrics import occupied_duration
 
 FINDING_FIELDS = {
     "phase",
@@ -29,10 +31,8 @@ def validate_findings(value: dict) -> dict:
         if not isinstance(finding, dict) or set(finding) != FINDING_FIELDS:
             raise ValueError(f"Finding {index} has invalid fields")
         for field in ("phase", "shape", "source_artifact", "hypothesis"):
-            if not isinstance(finding[field], str) or not finding[field].strip():
-                raise ValueError(f"Finding {index} missing {field}")
-        if type(finding["rank"]) is not int or finding["rank"] < 0:
-            raise ValueError(f"Finding {index} rank must be a nonnegative integer")
+            required_text(finding[field], f"Finding {index} {field}")
+        nonnegative_integer(finding["rank"], f"Finding {index} rank")
         finite_number(
             finding["duration_us"], f"Finding {index} duration_us", allow_zero=True
         )
@@ -41,10 +41,8 @@ def validate_findings(value: dict) -> dict:
         if finding["confidence"] not in ("high", "medium", "low", "unknown"):
             raise ValueError(f"Finding {index} has invalid confidence")
         next_skill = finding["next_skill"]
-        if next_skill is not None and (
-            not isinstance(next_skill, str) or not next_skill.strip()
-        ):
-            raise ValueError(f"Finding {index} next_skill must be a string or null")
+        if next_skill is not None:
+            required_text(next_skill, f"Finding {index} next_skill")
     return value
 
 
@@ -56,10 +54,8 @@ def analyze_collective_intervals(events: list[dict]) -> dict:
     for event in events:
         if not isinstance(event, dict) or set(event) != COLLECTIVE_FIELDS:
             raise ValueError("Collective event has missing or unknown fields")
-        if not isinstance(event["collective"], str) or not event["collective"].strip():
-            raise ValueError("Collective name is required")
-        if type(event["rank"]) is not int or event["rank"] < 0:
-            raise ValueError("Collective rank must be a nonnegative integer")
+        required_text(event["collective"], "Collective name")
+        nonnegative_integer(event["rank"], "Collective rank")
         start = finite_number(event["start_us"], "Collective start_us", allow_zero=True)
         duration = finite_number(event["duration_us"], "Collective duration_us")
         collectives.add(event["collective"])

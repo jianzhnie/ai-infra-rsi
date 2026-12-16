@@ -53,7 +53,7 @@
 复制[场景模板](templates/performance-scenario.json)，填写 `domain`、`objective`、`hardware`、`has_baseline`、`symptoms` 和 `budget`，运行：
 
 ```bash
-python3 scripts/route_scenario.py scenario.json
+python3 -m autoresearch.workflow.scenario scenario.json
 ```
 
 | domain | 可用 symptoms |

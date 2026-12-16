@@ -53,7 +53,8 @@ def test_fusion_cli_executes_from_repository_root(tmp_path: Path) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            str(root / "scripts/analyze_performance.py"),
+            "-m",
+            "autoresearch.performance",
             "kernel-fusion",
             str(path),
         ],
@@ -63,3 +64,9 @@ def test_fusion_cli_executes_from_repository_root(tmp_path: Path) -> None:
         text=True,
     )
     assert json.loads(result.stdout)["records"][0]["bytes_saved"] == 400
+
+
+def test_fusion_regression_overrides_missing_evidence() -> None:
+    case = record()
+    case.update(fused_ms=12, backward_status="not_run")
+    assert summarize_fusion([case])["records"][0]["decision"] == "rejected"

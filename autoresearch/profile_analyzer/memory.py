@@ -5,6 +5,7 @@
 import numpy as np
 
 from autoresearch.profile_analyzer import intervals, taxonomy
+from autoresearch.stats import linear_percentile, pct
 
 GIB = 1024.0**3
 UNRESERVED_NOTE = (
@@ -321,9 +322,9 @@ def cleanup_window(r, t0, t1, idle):
     durations = np.sort(a["h_dur"][top])[::-1] / 1e6 if top.size else np.zeros(0)
     return {
         "host_s": host_us / 1e6,
-        "pct_of_step": 100.0 * host_us / wall if wall else 0.0,
+        "pct_of_step": pct(host_us, wall),
         "gpu_idle_s": idle_us / 1e6,
-        "gpu_idle_pct_of_step": 100.0 * idle_us / wall if wall else 0.0,
+        "gpu_idle_pct_of_step": pct(idle_us, wall),
         "calls": calls,
         "cleanup_frames": int(top.size),
         "by_kind": by_kind,
@@ -337,7 +338,7 @@ def cleanup_window(r, t0, t1, idle):
 
 
 def _median(values):
-    return float(np.median(values)) if len(values) else 0.0
+    return linear_percentile(values, 0.5) if values else 0.0
 
 
 def stage_view(ranks):

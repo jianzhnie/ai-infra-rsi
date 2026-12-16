@@ -9,6 +9,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from autoresearch.stats import ratio
+
 from ..formatting import trunc
 from . import kernels as kernel_helpers
 from .common import (
@@ -196,11 +198,11 @@ class AggregateStats:
 
     @property
     def hidden_ratio(self) -> float:
-        return self.hidden_us / self.total_us if self.total_us else 0.0
+        return ratio(self.hidden_us, self.total_us, zero=0.0)
 
     @property
     def exclusive_ratio(self) -> float:
-        return self.exclusive_us / self.total_us if self.total_us else 0.0
+        return ratio(self.exclusive_us, self.total_us, zero=0.0)
 
 
 @dataclass
@@ -236,7 +238,7 @@ class KernelSourceStats:
 
     @property
     def mapping_ratio(self) -> float:
-        return self.mapped_count / self.total_count if self.total_count else 0.0
+        return ratio(self.mapped_count, self.total_count, zero=0.0)
 
     @property
     def best_scope(self) -> str | None:

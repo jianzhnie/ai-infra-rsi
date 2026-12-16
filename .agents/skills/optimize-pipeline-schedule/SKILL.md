@@ -23,7 +23,7 @@ license: Apache-2.0
 ## 工作流程
 
 1. 固定全局 batch、数据顺序、梯度版本和数值契约，核对每次 update 的 micro-batch 数。
-2. 用 `scripts/analyze_performance.py pipeline-schedule pipeline.json` 计算 `max(stage) × micro_batches` 下界、未分解开销和 stage max/mean；实测低于下界说明记录不一致。
+2. 用 `python3 -m autoresearch.performance pipeline-schedule pipeline.json` 计算 `max(stage) × micro_batches` 下界、未分解开销和 stage max/mean；实测低于下界说明记录不一致。
 3. 下界不是精确 bubble，fill/drain、通信、stage imbalance 和其他等待需逐 rank 区间继续归因。
 4. 按框架支持调整 micro-batch、交错调度或 stage 划分；小 micro-batch 数只是风险提示，不能代替实测。
 5. 验证梯度累积、loss/grad、optimizer 顺序、通信和 checkpoint/resume，再比较完整 update 和峰值内存。

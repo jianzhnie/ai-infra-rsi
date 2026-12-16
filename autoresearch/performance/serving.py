@@ -1,8 +1,8 @@
 """Serving, KV-cache, capacity, and speculative-decoding offline summaries."""
 
-import math
-
-from autoresearch.performance.metrics import finite_number, sorted_percentile
+from autoresearch.decisions import speedup_decision
+from autoresearch.stats import ratio, sorted_percentile
+from autoresearch.validation import finite_number, nonnegative_integer, unique_records
 
 REQUEST_FIELDS = {"request_id", "status", "ttft_ms", "latency_ms", "output_tokens"}
 SLO_FIELDS = {"max_ttft_ms", "max_tpot_ms", "max_latency_ms"}
@@ -69,7 +69,6 @@ def summarize_requests(requests: list[dict], window_seconds: float, slo: dict) -
         else None
         for field, value in slo.items()
     }
-    identifiers = set()
     ttft = []
     tpot = []
     latency = []
@@ -77,17 +76,9 @@ def summarize_requests(requests: list[dict], window_seconds: float, slo: dict) -
     goodput_requests = 0
     failed_requests = 0
     excluded_tpot = 0
-    for request in requests:
-        if not isinstance(request, dict) or set(request) != REQUEST_FIELDS:
-            raise ValueError("Serving request has missing or unknown fields")
-        if (
-            not isinstance(request["request_id"], str)
-            or not request["request_id"].strip()
-        ):
-            raise ValueError("request_id is required")
-        if request["request_id"] in identifiers:
-            raise ValueError("Duplicate request_id")
-        identifiers.add(request["request_id"])
+    for request in unique_records(
+        requests, REQUEST_FIELDS, "Serving request", "request_id"
+    ):
         if request["status"] not in ("success", "failed", "timeout"):
             raise ValueError("Invalid request status")
         if request["status"] != "success":
@@ -169,20 +160,10 @@ def _validate_latency_summary(value, label: str) -> None:
 def summarize_curve(runs: list[dict]) -> dict:
     if not isinstance(runs, list) or len(runs) < 2:
         raise ValueError("Serving curve requires at least two measured load points")
-    labels = set()
     points = []
-    for run in runs:
-        if not isinstance(run, dict) or set(run) != {
-            "label",
-            "arrival_rate_rps",
-            "summary",
-        }:
-            raise ValueError("Curve point requires label, arrival_rate_rps and summary")
-        if not isinstance(run["label"], str) or not run["label"].strip():
-            raise ValueError("Curve label is required")
-        if run["label"] in labels:
-            raise ValueError("Duplicate curve label")
-        labels.add(run["label"])
+    for run in unique_records(
+        runs, {"label", "arrival_rate_rps", "summary"}, "Curve point", "label"
+    ):
         arrival = finite_number(run["arrival_rate_rps"], "arrival_rate_rps")
         summary = run["summary"]
         if not isinstance(summary, dict) or set(summary) != CURVE_SUMMARY_FIELDS:
@@ -192,8 +173,7 @@ def summarize_curve(runs: list[dict]) -> dict:
         if type(summary["request_count"]) is not int or summary["request_count"] < 1:
             raise ValueError("request_count must be positive")
         for field in ("successful_requests", "failed_or_timeout_requests"):
-            if type(summary[field]) is not int or summary[field] < 0:
-                raise ValueError(f"{field} must be a nonnegative integer")
+            nonnegative_integer(summary[field], field)
         if (
             summary["successful_requests"] + summary["failed_or_timeout_requests"]
             != summary["request_count"]
@@ -211,9 +191,7 @@ def summarize_curve(runs: list[dict]) -> dict:
         )
         if goodput > summary["successful_requests"] / window:
             raise ValueError("goodput cannot exceed successful requests per second")
-        output_tokens = summary["output_tokens"]
-        if type(output_tokens) is not int or output_tokens < 0:
-            raise ValueError("output_tokens must be a nonnegative integer")
+        output_tokens = nonnegative_integer(summary["output_tokens"], "output_tokens")
         output_throughput = finite_number(
             summary["output_tokens_per_second"], "output throughput", allow_zero=True
         )
@@ -266,16 +244,10 @@ def select_capacity(record: dict) -> dict:
     points = record["points"]
     if not isinstance(points, list) or not points:
         raise ValueError("Capacity analysis requires measured points")
-    labels = set()
     results = []
-    for point in points:
-        if not isinstance(point, dict) or set(point) != CAPACITY_POINT_FIELDS:
-            raise ValueError("Capacity point has missing or unknown fields")
-        if not isinstance(point["label"], str) or not point["label"].strip():
-            raise ValueError("Capacity label is required")
-        if point["label"] in labels:
-            raise ValueError("Duplicate capacity label")
-        labels.add(point["label"])
+    for point in unique_records(
+        points, CAPACITY_POINT_FIELDS, "Capacity point", "label"
+    ):
         if type(point["device_count"]) is not int or point["device_count"] < 1:
             raise ValueError("device_count must be positive")
         cost = finite_number(
@@ -326,36 +298,23 @@ def select_capacity(record: dict) -> dict:
 def summarize_kv_cache(record: dict) -> dict:
     if not isinstance(record, dict) or set(record) != {"block_size", "requests"}:
         raise ValueError("KV analysis requires block_size and requests")
-    block_size = record["block_size"]
-    if type(block_size) is not int or block_size < 1:
-        raise ValueError("block_size must be a positive integer")
+    block_size = nonnegative_integer(record["block_size"], "block_size", positive=True)
     requests = record["requests"]
     if not isinstance(requests, list) or not requests:
         raise ValueError("KV analysis requires a nonempty request list")
-    identifiers = set()
     prefix = cached = sequence = allocated_blocks = 0
-    for request in requests:
-        if not isinstance(request, dict) or set(request) != KV_REQUEST_FIELDS:
-            raise ValueError("KV request has missing or unknown fields")
-        if (
-            not isinstance(request["request_id"], str)
-            or not request["request_id"].strip()
-        ):
-            raise ValueError("request_id is required")
-        if request["request_id"] in identifiers:
-            raise ValueError("Duplicate request_id")
-        identifiers.add(request["request_id"])
+    for request in unique_records(
+        requests, KV_REQUEST_FIELDS, "KV request", "request_id"
+    ):
         for field in KV_REQUEST_FIELDS - {"request_id"}:
-            if type(request[field]) is not int or request[field] < 0:
-                raise ValueError(f"{field} must be a nonnegative integer")
+            nonnegative_integer(request[field], field)
         if request["cached_prefix_tokens"] > request["prefix_tokens"]:
             raise ValueError("cached_prefix_tokens cannot exceed prefix_tokens")
         if request["prefix_tokens"] > request["sequence_tokens"]:
             raise ValueError("prefix_tokens cannot exceed sequence_tokens")
         if request["sequence_tokens"] < 1 or request["allocated_blocks"] < 1:
             raise ValueError("Requests require sequence tokens and allocated blocks")
-        required_blocks = math.ceil(request["sequence_tokens"] / block_size)
-        if request["allocated_blocks"] < required_blocks:
+        if request["allocated_blocks"] * block_size < request["sequence_tokens"]:
             raise ValueError("allocated_blocks cannot hold sequence_tokens")
         prefix += request["prefix_tokens"]
         cached += request["cached_prefix_tokens"]
@@ -367,7 +326,7 @@ def summarize_kv_cache(record: dict) -> dict:
         "block_size": block_size,
         "prefix_tokens": prefix,
         "cached_prefix_tokens": cached,
-        "prefix_hit_ratio": cached / prefix if prefix else None,
+        "prefix_hit_ratio": ratio(cached, prefix),
         "sequence_tokens": sequence,
         "allocated_blocks": allocated_blocks,
         "allocated_tokens": allocated_tokens,
@@ -380,19 +339,10 @@ def summarize_kv_cache(record: dict) -> dict:
 def summarize_speculative(records: list[dict]) -> dict:
     if not isinstance(records, list) or not records:
         raise ValueError("Speculative analysis requires a nonempty record list")
-    workloads = set()
     results = []
-    for record in records:
-        if not isinstance(record, dict) or set(record) != SPECULATIVE_RECORD_FIELDS:
-            raise ValueError("Speculative record has missing or unknown fields")
-        if (
-            not isinstance(record["workload_key"], str)
-            or not record["workload_key"].strip()
-        ):
-            raise ValueError("workload_key is required")
-        if record["workload_key"] in workloads:
-            raise ValueError("Duplicate workload_key")
-        workloads.add(record["workload_key"])
+    for record in unique_records(
+        records, SPECULATIVE_RECORD_FIELDS, "Speculative record", "workload_key"
+    ):
         baseline = finite_number(record["baseline_ms"], "baseline_ms")
         speculative = finite_number(record["speculative_ms"], "speculative_ms")
         if type(record["drafted_tokens"]) is not int or record["drafted_tokens"] < 1:
@@ -411,14 +361,7 @@ def summarize_speculative(records: list[dict]) -> dict:
             or record["target_forward_calls"] < 1
         ):
             raise ValueError("target_forward_calls must be positive")
-        if record["outputs_match"] not in (True, False, None):
-            raise ValueError("outputs_match must be true, false or null")
-        if record["outputs_match"] is None:
-            decision = "inconclusive"
-        elif not record["outputs_match"] or speculative >= baseline:
-            decision = "rejected"
-        else:
-            decision = "accepted"
+        decision = speedup_decision(record["outputs_match"], baseline, speculative)
         results.append(
             {
                 "workload_key": record["workload_key"],
