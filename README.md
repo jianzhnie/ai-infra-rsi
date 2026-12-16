@@ -45,7 +45,7 @@
 
 ## 资源与设计
 
-- [资源索引](.agents/README.md)：角色、Skills、来源与维护入口。
+- [资源索引](.agents/README.md)：角色、Skills、[本仓 Skill 契约](.agents/local-skill-contracts.json)及同步命令。
 - [RSI 设计](docs/rsi-design.md)：架构边界与改进闭环。
 - [文档索引](docs/README.md)：工程标准、领域实践、调研与部署。
 - [贡献指南](CONTRIBUTING.md)：变更、审查与验证要求。

@@ -5,6 +5,7 @@
 ## 共享资源
 
 - `AGENTS.md` 是通用开发指令唯一来源，`.agents/skills/` 是 Skills 唯一来源。
+- 本仓 Skill 的使用边界和依赖维护在 `.agents/local-skill-contracts.json`。在仓库根目录运行 `python3 scripts/sync_skills.py`，将契约同步到客户端共享的技能正文与 Skill 清单。
 - 迁移时保留隐藏目录和符号链接；不支持链接的环境需使用客户端支持的导入或副本同步方案。
 - 目标项目的模型、GPU、框架依赖和权限由目标环境管理，本仓库不自动安装或启动它们。
 

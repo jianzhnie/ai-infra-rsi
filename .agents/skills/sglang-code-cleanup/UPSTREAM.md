@@ -11,4 +11,4 @@
 
 本地命名：code-cleanup 改为 sglang-code-cleanup，名称明确目标框架；上游 URL、原始路径、许可和 revision 保持不变。
 
-参考文件命名整理：patterns.md → cleanup-patterns.md。仅调整本地文件名及引用。
+参考文件命名整理：patterns.md → references/code-cleanup-patterns.md。仅调整本地文件名及引用。

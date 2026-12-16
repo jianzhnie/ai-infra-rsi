@@ -22,10 +22,10 @@ metadata:
 
 # Shell 检查
 
-运行 [scripts/check.sh](scripts/check.sh)，不要临时重写文件收集与汇总逻辑：
+运行 [scripts/check-shell-scripts.sh](scripts/check-shell-scripts.sh)，不要临时重写文件收集与汇总逻辑：
 
 ```bash
-bash <skill-directory>/scripts/check.sh [file-or-directory]
+bash <skill-directory>/scripts/check-shell-scripts.sh [file-or-directory]
 ```
 
 - 显式文件只检查该文件；目录递归检查 `.sh`。无参数时检查当前 Git 仓库中已跟踪及未跟踪、未忽略的 `.sh` 文件。

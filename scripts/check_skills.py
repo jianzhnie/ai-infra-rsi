@@ -78,7 +78,7 @@ def _load_json_object(path: Path) -> dict[str, object]:
 def check(root: Path = ROOT) -> list[str]:
     errors = []
     skills = root / ".agents/skills"
-    catalog_path = root / ".agents/skill-contracts.json"
+    catalog_path = root / ".agents/local-skill-contracts.json"
     try:
         catalog = _load_json_object(catalog_path)
     except (OSError, ValueError) as error:

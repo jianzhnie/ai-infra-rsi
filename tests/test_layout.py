@@ -49,6 +49,7 @@ class LayoutTests(unittest.TestCase):
         ]
         self.assertEqual(len(links), len(set(links)))
         expected = {
+            "local-skill-contracts.json",
             "../.claude/settings.example.json",
             "../.claude/scripts/status-line.sh",
         }

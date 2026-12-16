@@ -1,20 +1,25 @@
 # Agent 资源索引
 
-这里集中索引角色、共享 Skills 与 Claude 适配资源。共享指令见根目录 `AGENTS.md`。角色源文件位于 `roles/`，采用通用 Markdown 与元数据；Skills 位于 `skills/`。
+共享开发指令见根目录 [AGENTS.md](../AGENTS.md)。按任务选择 Skill 时，先查[任务路由](../docs/skills.md)。
 
-`roles/` 定义角色职责；`skills/` 定义可复用任务流程，并保留客户端约定的技能发现路径。客户端专用角色目录仍使用 `.claude/agents/` 和 `.codex/agents/`。
+| 路径 | 内容 | 修改后执行 |
+| --- | --- | --- |
+| `roles/` | 通用角色定义 | `python3 scripts/sync_agents.py` |
+| `skills/` | 共享 Skill 与各自的参考资料、脚本和许可 | `python3 scripts/sync_skills.py` |
+| [local-skill-contracts.json](local-skill-contracts.json) | 本仓 Skill 的使用边界、维护状态与依赖关系 | `python3 scripts/sync_skills.py` |
+
+以上命令从仓库根目录运行。Skill 同步会更新各 `SKILL.md` 的本仓契约区块和[生成的 Skill 清单](../docs/skill-catalog.md)。
 
 ## 命名约定
 
 - roles/ 使用职责名，例如 debugger、performance-analyzer；skills/ 使用任务名，框架专用流程带框架前缀，例如 vllm-model-recipes、sglang-code-cleanup。
 - 文件夹与 Markdown 参考使用 kebab-case，Python 脚本使用 snake_case。参考文件名说明内容，例如 strict-review-checklist.md、experiment-records.md。
+- Skill 附属资料放入 `references/`，可执行工具放入 `scripts/`，微基准示例可使用 `benchmarks/`。按需创建这些目录。
 - SKILL.md、UPSTREAM.md、README.md、LICENSE、NOTICE 和 agents/openai.yaml 保留工具或许可约定。Skill 目录名与 Frontmatter 的 name 一致；来源记录保留上游原名和路径。
 
 ## 资源索引
 
 路径相对本文件。角色与 Skill 的作者、版本、许可保留在各自 Frontmatter 中；未独立署名的脚本不推断具体作者，按仓库 Apache-2.0 许可维护。
-
-Skill 类型、维护状态、来源和 Workflow 依赖统一见[生成的 Skill 清单](../docs/skill-catalog.md)。新增或修改 Skill 后运行 `python3 scripts/sync_skills.py`，一次更新生成区块与清单，不要手工编辑生成结果。
 
 | 名称 | 文件 | 用途 |
 | --- | --- | --- |
@@ -49,7 +54,7 @@ Claude 角色适配生成到 `.claude/agents/`，Codex 角色配置生成到 `.c
 
 参见 [部署说明](../docs/clients.md)。`settings.example.json` 仅保留 Hooks 和状态栏，不预设模型、权限豁免、插件或外部工具授权；选择需要的事件再合并到目标设置。
 
-- `hooks/notifications/common.sh` 随脚本部署，不单独注册为 Hook。
+- `.claude/hooks/notifications/common.sh` 随脚本部署，不单独注册为 Hook。
 - 基础依赖为 Bash、Git、jq；格式检查使用 pre-commit 和 shellcheck。
 - 通知密钥从目标项目 `.claude/.env` 的 `SCT_SENDKEY` 读取，不执行该文件内容。无密钥时不发送网络通知。
 - 测试替换 curl、osascript 和 say，不发送真实通知。真实客户端加载与事件触发需另行确认。

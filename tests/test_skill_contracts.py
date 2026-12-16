@@ -17,7 +17,7 @@ def fixture(root):
     )
     (folder / "detail.md").write_text("Task details\n")
     (root / ".agents/README.md").write_text("[example](skills/example/SKILL.md)\n")
-    (root / ".agents/skill-contracts.json").write_text(
+    (root / ".agents/local-skill-contracts.json").write_text(
         json.dumps({"example": dict.fromkeys(CONTRACT_FIELDS, "Local policy")})
     )
     return folder
@@ -34,7 +34,7 @@ def test_invalid_skill_resources_or_contracts_are_reported(tmp_path, fault) -> N
     if fault == "resource":
         (folder / "detail.md").unlink()
     elif fault == "section":
-        p = tmp_path / ".agents/skill-contracts.json"
+        p = tmp_path / ".agents/local-skill-contracts.json"
         data = json.loads(p.read_text())
         data["example"].pop("validation")
         p.write_text(json.dumps(data))
@@ -92,7 +92,7 @@ def test_sidecar_catalog_rejects_invalid_json_objects(
     tmp_path, content, expected
 ) -> None:
     fixture(tmp_path)
-    (tmp_path / ".agents/skill-contracts.json").write_text(content)
+    (tmp_path / ".agents/local-skill-contracts.json").write_text(content)
 
     errors = check(tmp_path)
 
@@ -149,7 +149,7 @@ def test_install_source_requires_valid_snapshot_shape(
 
 def test_workflow_rejects_unknown_dependency(tmp_path) -> None:
     fixture(tmp_path)
-    path = tmp_path / ".agents/skill-contracts.json"
+    path = tmp_path / ".agents/local-skill-contracts.json"
     contract = dict.fromkeys(CONTRACT_FIELDS, "Local policy")
     contract.update(kind="workflow", requires_skills=["missing"])
     path.write_text(json.dumps({"example": contract}))
@@ -173,7 +173,7 @@ def test_workflow_rejects_dependency_cycle(tmp_path) -> None:
     example.update(kind="workflow", requires_skills=["other"])
     other_contract = dict.fromkeys(CONTRACT_FIELDS, "Local policy")
     other_contract.update(kind="workflow", requires_skills=["example"])
-    (tmp_path / ".agents/skill-contracts.json").write_text(
+    (tmp_path / ".agents/local-skill-contracts.json").write_text(
         json.dumps({"example": example, "other": other_contract})
     )
 

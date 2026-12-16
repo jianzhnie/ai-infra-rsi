@@ -51,7 +51,7 @@ def synchronize_text(text: str, contract: dict) -> str:
 
 
 def synchronize_blocks(root: Path = ROOT, *, check: bool = False) -> list[Path]:
-    contracts = json.loads((root / ".agents/skill-contracts.json").read_text())
+    contracts = json.loads((root / ".agents/local-skill-contracts.json").read_text())
     stale = []
     for entry in sorted((root / ".agents/skills").glob("*/SKILL.md")):
         original = entry.read_text()
@@ -65,13 +65,13 @@ def synchronize_blocks(root: Path = ROOT, *, check: bool = False) -> list[Path]:
 
 
 def render_catalog(root: Path = ROOT) -> str:
-    contracts = json.loads((root / ".agents/skill-contracts.json").read_text())
+    contracts = json.loads((root / ".agents/local-skill-contracts.json").read_text())
     lines = [
         "# Skill 清单",
         "",
         "<!-- 由 scripts/sync_skills.py 生成，请勿手工编辑。 -->",
         "",
-        "执行方法以各 SKILL.md 为准，本地边界以 `.agents/skill-contracts.json` 为准；"
+        "执行方法以各 SKILL.md 为准，本地边界以 `.agents/local-skill-contracts.json` 为准；"
         "任务选择见[路由](skills.md)。状态不表示真实客户端或设备验证通过。",
         "",
         "| Skill | 类型 | 维护状态 | 适用任务 | 来源 |",

@@ -12,7 +12,7 @@ def test_contract_blocks_preserve_frontmatter_and_body(tmp_path: Path) -> None:
     original = "---\nname: example\ncustom: preserved\n---\n\nUpstream body.\n"
     skill.write_text(original)
     contract = dict.fromkeys(CONTRACT_FIELDS, "Local policy")
-    (tmp_path / ".agents/skill-contracts.json").write_text(
+    (tmp_path / ".agents/local-skill-contracts.json").write_text(
         json.dumps({"example": contract})
     )
 
@@ -30,7 +30,7 @@ def test_contract_block_update_does_not_duplicate_content(tmp_path: Path) -> Non
     skill.parent.mkdir(parents=True)
     skill.write_text("---\nname: example\n---\nBody\n")
     contract = {field: f"Before {field}" for field in CONTRACT_FIELDS}
-    catalog = tmp_path / ".agents/skill-contracts.json"
+    catalog = tmp_path / ".agents/local-skill-contracts.json"
     catalog.write_text(json.dumps({"example": contract}))
     synchronize_blocks(tmp_path)
     contract["workflow"] = "After"

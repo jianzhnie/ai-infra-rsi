@@ -115,7 +115,7 @@ Then decide:
 Every implementation states its coverage (shapes, dtypes, architectures it
 serves and what it rejects) at its entry point, so the next author can tell
 when it is replaceable. The evidence bar for retiring a variant is in
-[sglang-code-cleanup](../sglang-code-cleanup/cleanup-patterns.md) B1 and B3: merging copies of one
+[sglang-code-cleanup](../sglang-code-cleanup/references/code-cleanup-patterns.md) B1 and B3: merging copies of one
 kernel is checked bit for bit, including ties, NaN and fully masked rows;
 moving callers onto a different kernel states its tolerance and shows the new
 path ran; either way with per-shape benchmarks, and the default flipped only

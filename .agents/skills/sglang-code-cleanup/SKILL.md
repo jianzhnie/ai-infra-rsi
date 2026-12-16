@@ -36,7 +36,7 @@ the code can decide. Neighbors:
 
 ## How to use it
 
-Read [cleanup-patterns.md](cleanup-patterns.md) first. It is the substance of this skill: each pattern is a
+Read [Code Cleanup Patterns](references/code-cleanup-patterns.md) first. It is the substance of this skill: each pattern is a
 rule, how to spot it, the cases where it is wrong, and the PRs that applied or reverted it.
 Section G is the set of guardrails that reverted cleanups taught; the in-flight list at the
 end names migrations a cleanup must not fight.
@@ -147,7 +147,7 @@ failures it finds, not its size.
   without shims (E1)?
 - Were the hardware lanes the change touches actually run, including nightly-only tests of
   affected models?
-- Does it fight an in-flight migration from the list in cleanup-patterns.md?
+- Does it fight an in-flight migration from the list in references/code-cleanup-patterns.md?
 - Is each problem found in review classified as introduced by the PR or pre-existing on the
   base SHA, and does every result name the SHA it ran on?
 
@@ -181,7 +181,7 @@ failures it finds, not its size.
 ## Keeping the catalog current
 
 When a newer PR applies a pattern, or a new pattern recurs across PRs, update
-`cleanup-patterns.md`: keep the rule general and treat the PR numbers as replaceable evidence. When
+`references/code-cleanup-patterns.md`: keep the rule general and treat the PR numbers as replaceable evidence. When
 a tracker in the in-flight list finishes, remove its entry.
 
 来源与适配：[UPSTREAM.md](UPSTREAM.md)。

@@ -32,7 +32,7 @@ python <skill-directory>/scripts/analyze_llm_torch_profile.py triage \
 
 报告 Kernel、重叠机会、融合模式三张表和主要瓶颈，注明过滤阈值及未覆盖部分。图中的重叠空隙或模式匹配只是调查线索，不证明操作可并行、融合一定有效或端到端会加速。核对数据依赖、stream、通信与源代码，再做受控验证。
 
-按需读取 [heuristics](references/heuristics.md)、[融合与重叠目录](references/fuse-overlap-catalog.md)及 [source map](references/upstream-source-map.md)。目录中的 mainline、开放 PR 和历史性能数据都需核对目标版本。
+按需读取 [重叠归因准则](references/overlap-heuristics.md)、[融合与重叠目录](references/fuse-overlap-catalog.md)及 [source map](references/upstream-source-map.md)。目录中的 mainline、开放 PR 和历史性能数据都需核对目标版本。
 
 ## CUDA Graph 时间线
 

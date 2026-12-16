@@ -70,6 +70,7 @@ agent-rsi-infra/
 ├── .agents/
 │   ├── README.md              # 资源索引
 │   ├── roles/                 # 通用角色源文件
+│   ├── local-skill-contracts.json # 本仓 Skill 契约源文件
 │   └── skills/                # 共享技能及附属资源
 ├── .codex/                    # Codex 角色注册与生成配置
 ├── .claude/
@@ -92,7 +93,7 @@ agent-rsi-infra/
 
 ## 4. Skill 的组织与边界
 
-保持平铺的技能目录，以名称和描述支持发现，用路由及索引表达分类，不为分类改变技能发现路径。`skill-contracts.json` 用 kind/requires_skills 区分原子 Skill 与组合 Workflow，`scripts/sync_skills.py` 统一生成各 Skill 的本仓契约区块与清单，静态检查负责验证依赖环；这些元数据用于静态维护，不要求客户端提供 Workflow 执行器。
+保持平铺的技能目录，以名称和描述支持发现，用路由及索引表达分类，不为分类改变技能发现路径。`local-skill-contracts.json` 用 kind/requires_skills 区分原子 Skill 与组合 Workflow，`scripts/sync_skills.py` 统一生成各 Skill 的本仓契约区块与清单，静态检查负责验证依赖环；这些元数据用于静态维护，不要求客户端提供 Workflow 执行器。
 
 - 通用流程：代码审查、Shell 检查、技能迁入、机械重构验证。
 - 跨框架方法：Kernel 微基准、Triton 开发、离线 profiler 分析。

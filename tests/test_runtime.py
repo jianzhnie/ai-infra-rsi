@@ -196,6 +196,7 @@ class RuntimeTests(unittest.TestCase):
         }
         restored = self.run_script("hooks/session/context.sh", {"source": "compact"})
         self.assertIn("Recent commits", restored.stdout)
+        self.assertIn(".agents/roles/", restored.stdout)
         for name, content in expected.items():
             self.assertEqual((state / name).read_bytes(), content)
         self.run_script("hooks/session/context.sh", {"source": "resume"})

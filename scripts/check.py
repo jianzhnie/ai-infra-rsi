@@ -51,7 +51,10 @@ def _commands(fix: bool) -> list[tuple[str, list[str]]]:
                 "-q",
             ],
         ),
-        ("shell", ["bash", ".agents/skills/shell-check/scripts/check.sh"]),
+        (
+            "shell",
+            ["bash", ".agents/skills/shell-check/scripts/check-shell-scripts.sh"],
+        ),
     ]
 
 

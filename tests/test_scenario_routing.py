@@ -61,7 +61,7 @@ def test_invalid_domain_symptom_is_rejected() -> None:
 
 
 def test_all_referenced_skills_exist() -> None:
-    contracts = json.loads((ROOT / ".agents/skill-contracts.json").read_text())
+    contracts = json.loads((ROOT / ".agents/local-skill-contracts.json").read_text())
     for domain, symptom in (
         ("training", "long_context"),
         ("serving", "low_goodput"),

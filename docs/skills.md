@@ -68,7 +68,7 @@ python3 scripts/route_scenario.py scenario.json
 
 ## Skill 最小契约
 
-每个技能目录包含 `SKILL.md`，Frontmatter 的 `name` 与目录一致且唯一，`description` 非空并说明适用边界。本地 `.agents/skill-contracts.json` 补齐 `when_to_use`、`preconditions`、`workflow`、`validation`、`deliverables`；可选 `kind`、`requires_skills`、`maintenance_status`。
+每个技能目录包含 `SKILL.md`，Frontmatter 的 `name` 与目录一致且唯一，`description` 非空并说明适用边界。本地 `.agents/local-skill-contracts.json` 补齐 `when_to_use`、`preconditions`、`workflow`、`validation`、`deliverables`；可选 `kind`、`requires_skills`、`maintenance_status`。
 
 新增或调整 Skill 时维护侧车和本页路由，并运行：
 
