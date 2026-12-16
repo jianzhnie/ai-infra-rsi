@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+"""GEMM measurement units and theoretical work, independent of GPU libraries."""
+
+from autoresearch.stats import summarize_samples
+from autoresearch.validation import finite_number, nonnegative_integer
+
+
+def median_latency_us(samples_ms: list[float]) -> float:
+    """Device events and CUPTI report milliseconds. Tables use microseconds."""
+    summary = summarize_samples(samples_ms, "latency_ms", allow_zero=False, minimum=1)
+    return finite_number(summary["median"] * 1000.0, "latency_us")
+
+
+def gemm_tflops(m: int, n: int, k: int, us: float) -> float:
+    """Count one multiply and add per element of the logical reduction."""
+    for label, size in (("m", m), ("n", n), ("k", k)):
+        nonnegative_integer(size, label, positive=True)
+    return 2 * m * n * k / (finite_number(us, "latency_us") * 1e6)
+
+
+def bf16_row(
+    name: str, m: int, n: int, k: int, us: float, *, slots: int | None = None
+) -> dict:
+    """Estimate bytes for one read of each BF16 input and one output write."""
+    row = {"case": name, "shape": f"{m}x{n}x{k}"}
+    if slots is not None:
+        row["slots"] = slots
+    return {
+        **row,
+        "us": us,
+        "tflops": gemm_tflops(m, n, k, us),
+        "gbps": 2 * (m * k + k * n + m * n) / (us * 1e3),
+    }

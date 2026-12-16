@@ -6,12 +6,11 @@
 Run on one node with, for example:
 
     torchrun --standalone --nproc-per-node=8 \
-        autoresearch/benchmarks/multi_gpu_gemm_rs.py
+        --module autoresearch.benchmarks.multi_gpu_gemm_rs
 """
 
 import argparse
 import os
-import statistics
 from collections.abc import Callable
 
 import pandas as pd
@@ -25,6 +24,8 @@ from vllm.distributed.parallel_state import (
     init_distributed_environment,
     initialize_model_parallel,
 )
+
+from .gemm import gemm_tflops, median_latency_us
 
 
 def parse_args() -> argparse.Namespace:
@@ -116,37 +117,39 @@ def benchmark_graphs(
     device_barrier: Callable[[], None],
 ) -> dict[str, float]:
     candidate_names = list(candidate_graphs)
-    for round_index in range(warmup_replays):
-        for candidate_index in range(len(candidate_names)):
-            candidate_id = (round_index + candidate_index) % len(candidate_names)
-            name = candidate_names[candidate_id]
+
+    def replay_order(round_index: int):
+        # Warmup and measurement must issue collectives in the same rank order.
+        for offset in range(len(candidate_names)):
+            name = candidate_names[(round_index + offset) % len(candidate_names)]
             graphs = candidate_graphs[name]
+            yield name, graphs[round_index % len(graphs)]
+
+    for round_index in range(warmup_replays):
+        for _, graph in replay_order(round_index):
             device_barrier()
-            graphs[round_index % len(graphs)].replay()
+            graph.replay()
     torch.accelerator.synchronize()
 
     timings: dict[str, list[float]] = {name: [] for name in candidate_names}
     start = torch.cuda.Event(enable_timing=True)
     end = torch.cuda.Event(enable_timing=True)
     for sample_index in range(samples):
-        for candidate_index in range(len(candidate_names)):
-            candidate_id = (sample_index + candidate_index) % len(candidate_names)
-            name = candidate_names[candidate_id]
-            graphs = candidate_graphs[name]
+        for name, graph in replay_order(sample_index):
             device_barrier()
             start.record()
-            graphs[sample_index % len(graphs)].replay()
+            graph.replay()
             end.record()
             end.synchronize()
 
-            elapsed_us = torch.tensor(
-                start.elapsed_time(end) * 1000,
+            elapsed_ms = torch.tensor(
+                start.elapsed_time(end),
                 dtype=torch.float64,
                 device=torch.accelerator.current_device_index(),
             )
-            dist.all_reduce(elapsed_us, op=dist.ReduceOp.MAX, group=device_group)
-            timings[name].append(elapsed_us.item())
-    return {name: statistics.median(values) for name, values in timings.items()}
+            dist.all_reduce(elapsed_ms, op=dist.ReduceOp.MAX, group=device_group)
+            timings[name].append(elapsed_ms.item())
+    return {name: median_latency_us(values) for name, values in timings.items()}
 
 
 def benchmark_shape(
@@ -236,15 +239,15 @@ def benchmark_shape(
         device_group,
         device_barrier,
     )
-    global_flops = 2 * m * n * k * world_size
+    global_k = k * world_size
     return {
         "M": m,
         "N": n,
         "K_per_rank": k,
-        "K_global": k * world_size,
+        "K_global": global_k,
         **times,
-        "ring_ll_tflops": global_flops / (times["ring_ll_us"] * 1e6),
-        "ldmc_tflops": global_flops / (times["ldmc_us"] * 1e6),
+        "ring_ll_tflops": gemm_tflops(m, n, global_k, times["ring_ll_us"]),
+        "ldmc_tflops": gemm_tflops(m, n, global_k, times["ldmc_us"]),
         "ldmc_speedup": times["ring_ll_us"] / times["ldmc_us"],
     }
 

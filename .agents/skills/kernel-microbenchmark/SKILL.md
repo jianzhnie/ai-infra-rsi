@@ -145,6 +145,15 @@ reference checks, actual timer selection and reproducible result export.
   [multi_gpu_gemm_rs.py](../../../autoresearch/benchmarks/multi_gpu_gemm_rs.py) as a
   minimal distributed CUDA-graph timing pattern.
 
+Run the adapted templates as modules from the repository root. The last
+example assumes eight local GPUs.
+
+```bash
+python3 -m autoresearch.benchmarks.cupti_microbenchmark
+python3 -m autoresearch.benchmarks.graph_replay_benchmark
+torchrun --standalone --nproc-per-node=8 --module autoresearch.benchmarks.multi_gpu_gemm_rs
+```
+
 These are upstream templates, not validated benchmarks for the target project.
 The single-device examples require PyTorch and pandas; CUPTI also requires
 FlashInfer and compatible CUDA tooling. The distributed example additionally

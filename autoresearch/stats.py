@@ -3,6 +3,9 @@
 """Scalar statistics shared by offline records and profiler reports."""
 
 import math
+from typing import TypedDict
+
+from autoresearch.validation import finite_number
 
 
 def ratio(part: float, whole: float, *, zero: float | None = None) -> float | None:
@@ -28,3 +31,34 @@ def sorted_percentile(ordered: list[float], percentile: float) -> float | None:
     upper = math.ceil(position)
     weight = position - lower
     return ordered[lower] * (1 - weight) + ordered[upper] * weight
+
+
+class SampleStatistics(TypedDict):
+    median: float
+    min: float
+    max: float
+    count: int
+
+
+def summarize_samples(
+    samples: list, label: str, allow_zero: bool, *, minimum: int = 3
+) -> SampleStatistics:
+    """Summarize nonnegative measurements in their original units."""
+    if not isinstance(samples, list) or len(samples) < minimum or not samples:
+        raise ValueError(f"{label} requires at least {minimum} samples")
+    for sample in samples:
+        finite_number(sample, f"{label} sample", allow_zero=allow_zero)
+    ordered = sorted(samples)
+    count = len(ordered)
+    middle = count // 2
+    median = ordered[middle]
+    if count % 2 == 0:
+        left, right = ordered[middle - 1], median
+        total = left + right
+        # Adding two large floats can overflow even when their mean is finite.
+        median = (
+            left / 2 + right / 2
+            if isinstance(total, float) and math.isinf(total)
+            else total / 2
+        )
+    return {"median": median, "min": ordered[0], "max": ordered[-1], "count": count}

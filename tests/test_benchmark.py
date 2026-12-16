@@ -4,6 +4,7 @@ import copy
 
 import pytest
 
+from autoresearch.benchmarks.gemm import bf16_row, gemm_tflops, median_latency_us
 from autoresearch.workflow.benchmark import validate
 
 
@@ -228,3 +229,46 @@ def test_objective_metric_must_be_text() -> None:
     record["objective"]["metric"] = []
     with pytest.raises(ValueError, match="metric"):
         validate(record)
+
+
+def test_large_finite_samples_keep_a_finite_median() -> None:
+    record = sample()
+    for arm in ("baseline", "candidate"):
+        record[arm]["samples"] = [1e308, 1e308]
+    result = validate(record)
+    assert result["baseline"]["median"] == 1e308
+    assert result["latency_speedup"] == 1
+
+
+def test_timer_and_workflow_use_the_same_median_with_explicit_units() -> None:
+    record = sample()
+    record["unit"] = "ms"
+    timings = [0.004, 0.001, 0.003, 0.002]
+    record["baseline"]["samples"] = timings
+    assert (
+        median_latency_us(timings)
+        == validate(record)["baseline"]["median"] * 1000
+        == 2.5
+    )
+    assert median_latency_us([0.001]) == 1
+
+
+@pytest.mark.parametrize(
+    "samples", [[], [0], [-1], [1, float("nan"), 2], [float("inf")]]
+)
+def test_invalid_device_timings_are_not_reported(samples) -> None:
+    with pytest.raises(ValueError, match="latency_ms"):
+        median_latency_us(samples)
+
+
+def test_bf16_gemm_reports_logical_work_and_single_pass_bytes() -> None:
+    row = bf16_row("example", 10, 20, 30, 2)
+    assert row == {
+        "case": "example",
+        "shape": "10x20x30",
+        "us": 2,
+        "tflops": 0.006,
+        "gbps": 1.1,
+    }
+    assert bf16_row("example", 10, 20, 30, 2, slots=4) == {**row, "slots": 4}
+    assert gemm_tflops(10, 20, 30 * 8, 2) == 8 * row["tflops"]

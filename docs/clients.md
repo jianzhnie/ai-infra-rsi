@@ -10,6 +10,8 @@
 - 迁移时保留隐藏目录和符号链接；不支持链接的环境需使用客户端支持的导入或副本同步方案。
 - 目标项目的模型、GPU、框架依赖和权限由目标环境管理，本仓库不自动安装或启动它们。
 
+微基准模板共用矩阵用例和统计模块，请保留完整的 `autoresearch/`，按[微基准命令](../autoresearch/README.md#gpu-微基准)使用 `python3 -m` 或 `torchrun --module`。
+
 场景、实验、基准和任务报告从 `autoresearch.workflow` 下的模块运行，离线指标使用 `python3 -m autoresearch.performance`。两者共享 `autoresearch/validation.py` 和 `autoresearch/decisions.py`，运行这些工具无需部署仓库根目录的 `scripts/`。
 
 PyTorch trace 分析统一从 `python3 -m autoresearch.profile_analyzer` 运行。离线指标和 trace 分析均依赖 `autoresearch/stats.py`，部署时保留整个 `autoresearch/` 目录。Kernel 归因、CUDA Graph 显示整理和 Markdown 汇总分别使用 `triage`、`compact`、`bundle` 子命令，三者只依赖 Python 标准库。多 rank 分析另需 NumPy。

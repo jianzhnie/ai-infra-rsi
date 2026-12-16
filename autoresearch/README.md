@@ -15,6 +15,21 @@
 | `tools/` | Shell 检查 | `bash autoresearch/tools/check-shell-scripts.sh` · [检查范围](../.agents/skills/shell-check/SKILL.md) |
 | `tools/` | 读取 vLLM 配方 | `bash autoresearch/tools/read-vllm-recipe.sh recipe.json` · [查询流程](../.agents/skills/vllm-model-recipes/SKILL.md) |
 
+## GPU 微基准
+
+从仓库根目录按设备和依赖选择命令。第三条以单节点 8 卡为例。
+
+```bash
+python3 -m autoresearch.benchmarks.cupti_microbenchmark
+python3 -m autoresearch.benchmarks.graph_replay_benchmark
+torchrun --standalone --nproc-per-node=8 --module autoresearch.benchmarks.multi_gpu_gemm_rs
+```
+
+- [single_gpu.py](benchmarks/single_gpu.py) 管理 BF16 用例、权重和计时前自检。CUPTI 使用单组权重，Graph Replay 轮换权重，每轮按调用次数折算平均耗时。自检只检查模板执行路径，缓存命中率需在目标设备确认。
+- [gemm.py](benchmarks/gemm.py) 将毫秒样本的中位数换算为微秒。TFLOPS 按 `2 × M × N × K` 计算，多卡使用全局 K 和未填充的 M。单卡 GB/s 按两个输入各读一次、输出写一次估算。
+- 多卡每次回放先取各 rank 耗时的最大值，再跨样本取中位数。多卡耗时含 reduce-scatter，TFLOPS 只统计矩阵乘的工作量。
+- 微基准与 [workflow/benchmark.py](workflow/benchmark.py) 共用 [stats.py](stats.py) 的样本汇总。计时器至少返回 1 个正样本，离线 v1 至少需要 2 个样本，v2 至少需要 3 个且数量须符合声明。微基准表格未包含离线验收所需的全部原始样本和环境信息。
+
 ## 场景与实验流程
 
 `workflow/` 负责场景路由、实验账本和证据校验。仓库根目录的 `scripts/` 只负责检查和同步。旧脚本入口已移除，以下命令从仓库根目录运行。

@@ -18,3 +18,5 @@ FlashInfer benchmark 专项参考提炼自 [benchmark-kernel](https://github.com
 补充三方 Kernel 数值验证参考的导航，具体 TorchTitan 来源与独立 BSD 许可维护在 triton-kernel-writing 的参考目录，不重复复制正文。
 
 本仓代码位置为 `autoresearch/benchmarks/`。原始文件名和许可按上游记录保留。
+
+本地将共用的单卡用例、自检和 GEMM 指标计算提取到 `single_gpu.py` 与 `gemm.py`，保留来源和许可。三个示例改为模块入口，依赖同版本的 `autoresearch/`。

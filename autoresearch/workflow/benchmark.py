@@ -4,12 +4,11 @@ import argparse
 import hashlib
 import json
 import re
-import statistics
 from pathlib import Path
 from typing import Literal, TypedDict
 
 from autoresearch.decisions import comparison_decision
-from autoresearch.stats import ratio
+from autoresearch.stats import SampleStatistics, ratio, summarize_samples
 from autoresearch.validation import (
     exact_fields,
     finite_number,
@@ -47,13 +46,6 @@ class BenchmarkRecord(TypedDict):
     environment: BenchmarkEnvironment
     baseline: BenchmarkArm
     candidate: BenchmarkArm
-
-
-class SampleStatistics(TypedDict):
-    median: float
-    min: float
-    max: float
-    count: int
 
 
 class BenchmarkSummary(TypedDict):
@@ -97,7 +89,7 @@ def _validate_v1(value: BenchmarkRecord) -> dict[str, object]:
     for arm in ("baseline", "candidate"):
         record = _require_mapping(value.get(arm), arm)
         required_text(record.get("revision"), f"{arm} revision")
-        measurements[arm] = _statistics(
+        measurements[arm] = summarize_samples(
             record.get("samples"), arm, allow_zero=False, minimum=2
         )
     if value["baseline"]["revision"] == value["candidate"]["revision"]:
@@ -147,21 +139,6 @@ def _require_strings(value: dict, fields: set[str], label: str) -> None:
     exact_fields(value, fields, label)
     for field in sorted(fields):
         required_text(value[field], f"{label} {field}")
-
-
-def _statistics(
-    samples: list, label: str, allow_zero: bool, *, minimum: int = 3
-) -> SampleStatistics:
-    if not isinstance(samples, list) or len(samples) < minimum:
-        raise ValueError(f"{label} requires at least {minimum} samples")
-    for sample in samples:
-        finite_number(sample, f"{label} sample", allow_zero=allow_zero)
-    return {
-        "median": statistics.median(samples),
-        "min": min(samples),
-        "max": max(samples),
-        "count": len(samples),
-    }
 
 
 def _environment_fingerprint(environment: dict) -> str:
@@ -268,7 +245,7 @@ def _validate_v2(value: dict) -> dict[str, object]:
             raise ValueError(f"Invalid {expected_id} raw_metrics fields")
         if raw_metrics["unit"] not in units:
             raise ValueError(f"{expected_id} samples require {'/'.join(units)} units")
-        summaries[expected_id] = _statistics(
+        summaries[expected_id] = summarize_samples(
             raw_metrics["samples"], expected_id, allow_zero
         )
         constraint_metrics = _require_mapping(
