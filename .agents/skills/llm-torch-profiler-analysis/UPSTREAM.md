@@ -20,3 +20,5 @@
 参考文件命名整理：upstream-workflow.md → offline-analysis-workflow.md；source-map.md → upstream-source-map.md。仅调整本地文件名及引用。
 
 Kernel、重叠和融合分析位于 `autoresearch/profile_analyzer/triage/`，与多 rank 分析共用 `trace_io.py`。报告汇总位于 `triage/bundle.py`，CUDA Graph 显示副本工具位于 `autoresearch/profile_analyzer/compact.py`。
+
+本地维护时将融合规则拆分到 `triage/fusion_patterns.py`，由 `triage/fusion.py` 执行匹配与排序。Kernel 归因和重叠分析共享 `triage/events.py`。重叠分析按启动线程关联 CUDA 调用与 Python 栈，保留编号为 0 的 stream。

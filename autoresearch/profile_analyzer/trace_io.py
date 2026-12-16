@@ -19,3 +19,11 @@ def open_trace(path: str | os.PathLike[str]):
 def load_trace_json(path: str | os.PathLike[str]) -> dict | list:
     with open_trace(path) as stream:
         return json.load(stream)
+
+
+def require_trace_events(trace: object) -> list[dict]:
+    """Rank analysis and compaction require a trace object with metadata."""
+    events = trace.get("traceEvents") if isinstance(trace, dict) else None
+    if not isinstance(events, list):
+        raise ValueError("not a PyTorch profiler trace: no traceEvents list")
+    return events

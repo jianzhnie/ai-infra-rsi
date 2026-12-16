@@ -30,6 +30,14 @@ python3 scripts/analyze_performance.py rl-iteration iterations.json
 
 ## PyTorch trace 分析
 
+| 维护内容 | 代码位置 |
+| --- | --- |
+| Trace 读取、事件列表校验 | [trace_io.py](profile_analyzer/trace_io.py) |
+| 阶段识别、CUDA 启动事件、Kernel 名称归一化与采样 | [triage/events.py](profile_analyzer/triage/events.py) |
+| Kernel 调用位置与重叠分析 | [triage/kernels.py](profile_analyzer/triage/kernels.py)、[triage/overlap.py](profile_analyzer/triage/overlap.py) |
+| 融合规则及其匹配、排序 | [triage/fusion_patterns.py](profile_analyzer/triage/fusion_patterns.py)、[triage/fusion.py](profile_analyzer/triage/fusion.py) |
+| 报告标签、百分比与文本截断 | [formatting.py](profile_analyzer/formatting.py) |
+
 Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JSON 和 gzip。按问题选择入口。
 
 - 查看 Kernel 的调用位置、重叠与融合机会时，使用 `triage`。它只依赖 Python 标准库，默认按阶段选择 trace。双文件模式用 mapping 还原调用位置，用 formal 计算重叠。

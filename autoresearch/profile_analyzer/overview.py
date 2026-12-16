@@ -7,25 +7,10 @@ Measurements only. The "largest bucket" line names the biggest conserved bucket;
 
 from autoresearch.profile_analyzer import memory, taxonomy
 
-SHORT = {
-    "gc": "gc",
-    "allocator_cache_release": "cache-release",
-    "device_sync_event_wait": "sync-wait",
-    "blocking_allocation": "blocking-alloc",
-    "host_device_copy_wait": "h<->d-copy",
-    "comm_host_call": "comm-host",
-    "data_loading": "data-load",
-    "checkpoint_io": "ckpt-io",
-    "optimizer_cpu_step": "optim-cpu",
-    "kernel_launch_bound": "launch-bound",
-    "python_other": "py-other",
-}
+from .formatting import HOST_LABELS, pct, trunc
+
 HOST_LIST_PCT = 5.0
 GIB = 1024.0**3
-
-
-def pct(x, w):
-    return 100.0 * x / w if w else 0.0
 
 
 def ok_ranks(run):
@@ -101,7 +86,7 @@ def largest(r):
     note = ""
     if first[0] == "host stall" and _top_host(p):
         c, v = _top_host(p)
-        note = f"{SHORT.get(c, c)} {pct(v['us'], w):.1f}%"
+        note = f"{HOST_LABELS.get(c, c)} {pct(v['us'], w):.1f}%"
     elif first[0] == "exposed memcpy" and _top_memcpy(p):
         d, v = _top_memcpy(p)
         note = f"{d} {pct(v, w):.1f}%"
@@ -190,7 +175,7 @@ def host_line(r):
     b = p["buckets_us"]
     cl = sorted(p["host_classes"].items(), key=lambda kv: -kv[1]["us"])
     parts = [
-        f"{SHORT.get(c, c)!s} {v['us'] / 1000000.0:.2f} s ({int(v['n_calls']):d} calls)"
+        f"{HOST_LABELS.get(c, c)!s} {v['us'] / 1000000.0:.2f} s ({int(v['n_calls']):d} calls)"
         for c, v in cl[:4]
         if v["us"] >= 0.005 * w
     ]
@@ -198,11 +183,6 @@ def host_line(r):
     if cl and cl[0][1]["top_frames"]:
         top = f"; top frame: {trunc(cl[0][1]['top_frames'][0]['frame'], 70)}"
     return f"  {rlabel(r)}: host stall {b['host_total'] / 1000000.0:.1f} s = {pct(b['host_total'], w):.1f}% of step: {' | '.join(parts)}{top}"
-
-
-def trunc(s, n):
-    s = str(s)
-    return s if len(s) <= n else s[: n - 3] + "..."
 
 
 def coverage_brief(run):

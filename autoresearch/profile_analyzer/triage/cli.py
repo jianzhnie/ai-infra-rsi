@@ -8,6 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from ..formatting import pct
 from . import kernels as kernel_helpers
 from . import overlap as overlap_helpers
 from .common import (
@@ -20,9 +21,10 @@ from .common import (
     parse_stage,
     resolve_framework,
 )
+from .events import group_by_stage, sample_by_name
+from .fusion import detect_fusion_opportunities
 
 MIN_RENDER_SHARE_PCT = 1.0
-MAPPING_KERNEL_SAMPLE_LIMIT_PER_NAME = 16
 
 
 def build_triage_parser() -> argparse.ArgumentParser:
@@ -138,7 +140,7 @@ def read_kernel_trace(path: Path) -> KernelTrace:
     stage = parse_stage(path)
     return KernelTrace(
         stage,
-        kernel_helpers.group_kernels_by_stage(kernels, stage),
+        group_by_stage(kernels, stage),
         kernel_helpers.build_cpu_op_index(cpu_ops),
         kernel_helpers.build_launch_index(launches),
         frames,
@@ -162,7 +164,9 @@ def build_mapping_kernel_map(traces: Iterable[KernelTrace], framework: str) -> d
             sampled_stage_kernels = (
                 stage_kernels
                 if framework == "sglang"
-                else sample_kernels_for_mapping(stage_kernels)
+                else sample_by_name(
+                    stage_kernels, tie_breaker=lambda kernel: kernel.name
+                )
             )
             local_site_stats = kernel_helpers.aggregate_kernel_sites(
                 sampled_stage_kernels,
@@ -193,30 +197,6 @@ def build_mapping_kernel_map(traces: Iterable[KernelTrace], framework: str) -> d
 
 def stage_index(stage: str) -> int:
     return STAGE_ORDER.get(stage, 99)
-
-
-def sample_kernels_for_mapping(
-    kernels: Sequence[kernel_helpers.KernelEvent],
-    per_name_limit: int = MAPPING_KERNEL_SAMPLE_LIMIT_PER_NAME,
-) -> list[kernel_helpers.KernelEvent]:
-    if per_name_limit <= 0:
-        return list(kernels)
-
-    grouped: dict[str, list[kernel_helpers.KernelEvent]] = defaultdict(list)
-    for kernel in kernels:
-        grouped[kernel.canonical_name].append(kernel)
-
-    sampled: list[kernel_helpers.KernelEvent] = []
-    for kernel_name in sorted(grouped):
-        items = grouped[kernel_name]
-        if len(items) <= per_name_limit:
-            sampled.extend(items)
-            continue
-        for sample_idx in range(per_name_limit):
-            pos = round(sample_idx * (len(items) - 1) / (per_name_limit - 1))
-            sampled.append(items[pos])
-    sampled.sort(key=lambda kernel: (kernel.ts, kernel.name))
-    return sampled
 
 
 def stage_display(stage: str) -> str:
@@ -257,7 +237,7 @@ def build_overlap_stage_bundle_map(
         if not events:
             continue
         default_stage = parse_stage(trace_path)
-        stage_groups = overlap_helpers.group_events_by_stage(events, default_stage)
+        stage_groups = group_by_stage(events, default_stage)
         for stage in render_stages(stage_groups):
             if stage in stage_bundles:
                 continue
@@ -475,7 +455,7 @@ def run_triage(args: argparse.Namespace) -> int:
             if (
                 stage == "all"
                 and trace.default_stage == "all"
-                and kernel_helpers.pct(total_us, trace.total_us) < MIN_RENDER_SHARE_PCT
+                and pct(total_us, trace.total_us) < MIN_RENDER_SHARE_PCT
             ):
                 continue
             kernel_stats = kernel_helpers.aggregate(
@@ -495,7 +475,7 @@ def run_triage(args: argparse.Namespace) -> int:
                 full_kernel_rows, args.kernel_table_limit
             )
             for row in visible_kernel_rows:
-                share_pct = kernel_helpers.pct(row.total_us, total_us)
+                share_pct = pct(row.total_us, total_us)
                 if share_pct < MIN_RENDER_SHARE_PCT:
                     continue
                 kernel_rows_rendered.append(
@@ -510,13 +490,13 @@ def run_triage(args: argparse.Namespace) -> int:
                         "cpu_op": row.cpu_op,
                     }
                 )
-            for item in kernel_helpers.detect_fusion_opportunities(
+            for item in detect_fusion_opportunities(
                 kernel_rows=full_kernel_rows,
                 total_us=total_us,
                 server_args=formal_server_args or mapping_server_args,
                 framework=formal_framework,
             ):
-                share_pct = kernel_helpers.pct(item.related_us, total_us)
+                share_pct = pct(item.related_us, total_us)
                 if share_pct < MIN_RENDER_SHARE_PCT:
                     continue
                 fuse_rows_rendered.append(

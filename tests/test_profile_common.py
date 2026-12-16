@@ -157,3 +157,55 @@ def test_bundle_collects_triage_reports_without_numpy(tmp_path: Path) -> None:
     markdown = output.read_text()
     assert "matmul" in markdown
     assert "SGLang" in markdown
+
+
+@pytest.mark.parametrize(
+    ("category", "launch"),
+    [("cuda_runtime", "cudaLaunchKernel"), ("cuda_driver", "cuLaunchKernelEx")],
+)
+def test_overlap_maps_async_kernel_to_launch_scope(tmp_path, category, launch):
+    from autoresearch.profile_analyzer.triage import overlap
+
+    def event(cat, name, ts, dur, args, tid=1):
+        return {
+            "ph": "X",
+            "cat": cat,
+            "name": name,
+            "pid": 1,
+            "tid": tid,
+            "ts": ts,
+            "dur": dur,
+            "args": args,
+        }
+
+    scope = "vllm/model.py(42): forward"
+    raw = [
+        event("python_function", scope, 10, 10, {}),
+        event("python_function", "vllm/unrelated.py(5): wrong", 11, 5, {}, tid=2),
+        event(category, launch, 12, 1, {"correlation": 7}),
+        event("kernel", "matmul", 50, 4, {"stream": 7, "correlation": 7}),
+    ]
+    events, pid = overlap.extract_kernel_events({"traceEvents": raw}, None)
+    bundle = overlap.TraceBundle(
+        "mapping", tmp_path / "mapping.json", None, raw, events, pid
+    )
+    stats = overlap.build_kernel_source_map(bundle)["matmul"]
+    assert stats.best_scope == scope
+    assert stats.best_launch_op == launch
+
+
+def test_overlap_preserves_stream_zero():
+    from autoresearch.profile_analyzer.triage import overlap
+
+    event = {
+        "ph": "X",
+        "cat": "kernel",
+        "name": "matmul",
+        "ts": 1,
+        "dur": 2,
+        "pid": 3,
+        "tid": 4,
+        "args": {"stream": 0},
+    }
+    events, _ = overlap.extract_kernel_events({"traceEvents": [event]}, None)
+    assert events[0].stream == "0"

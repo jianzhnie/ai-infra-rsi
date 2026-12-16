@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .trace_io import load_trace_json
+from .trace_io import load_trace_json, require_trace_events
 
 SLICE_CATEGORIES = {"kernel", "Kernel", "gpu_memcpy", "gpu_memset"}
 METADATA_NAMES = {"thread_name", "thread_sort_index"}
@@ -125,7 +125,7 @@ class PPAnnotationBlock:
 
 def _load_trace(path: Path) -> dict[str, Any]:
     trace = load_trace_json(path)
-    if not isinstance(trace, dict) or not isinstance(trace.get("traceEvents"), list):
+    if not isinstance(trace, dict):
         raise ValueError(f"{path}: expected an object with a traceEvents list")
     return trace
 
@@ -839,9 +839,7 @@ def compact_trace(
         ValueError: If the trace schema or compaction invariants are invalid.
     """
 
-    original_events = trace.get("traceEvents")
-    if not isinstance(original_events, list):
-        raise ValueError("traceEvents must be a list")
+    original_events = require_trace_events(trace)
     events = _copy_events(original_events)
     slices = _extract_slices(original_events)
     assignments = _assign_lanes(original_events, slices)
@@ -937,7 +935,7 @@ def _aligned_trace_copy(
         raise ValueError("PP trace is missing integer baseTimeNanoseconds")
     offset_us = (base_ns - common_base_ns) / 1000.0
     aligned = dict(trace)
-    events = _copy_events(trace["traceEvents"])
+    events = _copy_events(require_trace_events(trace))
     for event in events:
         timestamp = event.get("ts")
         if isinstance(timestamp, int | float):

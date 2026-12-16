@@ -1,4 +1,4 @@
-"""Shared helpers for unified LLM torch-profiler skill scripts."""
+"""Trace discovery, framework detection and text normalization for triage."""
 
 from __future__ import annotations
 

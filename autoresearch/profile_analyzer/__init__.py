@@ -3,7 +3,8 @@
 """Profile analyzer: conserved step-time decomposition of PyTorch profiler traces, per rank.
 
 Modules: trace_io (JSON/gzip), compact (CUDA Graph display copies),
-triage (kernel attribution, overlap, fusion and Markdown reports),
+triage (event selection, kernel attribution, overlap, fusion and Markdown reports),
+formatting (shared report labels and numeric display),
 parse (trace -> arrays + cache), intervals (interval algebra), taxonomy (name classification),
 decompose (per-rank buckets, phases, idle attribution), comm (parallel dims, bus bandwidth),
 memory (device timelines and host cleanup), pipeline (cross-rank views), overview (key facts),

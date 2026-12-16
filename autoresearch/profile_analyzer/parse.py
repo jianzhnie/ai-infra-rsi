@@ -29,7 +29,7 @@ except ImportError:  # pragma: no cover
 from autoresearch.profile_analyzer import taxonomy
 
 from .trace_io import is_trace_file as is_trace_file
-from .trace_io import open_trace
+from .trace_io import open_trace, require_trace_events
 
 logger = logging.getLogger(__name__)
 
@@ -181,10 +181,7 @@ def _num(x, default=0.0):
 
 def extract(data, path=""):
     """Turn a loaded trace dict into (meta, arrays)."""
-    events = data.get("traceEvents") if isinstance(data, dict) else None
-    if not isinstance(events, list):
-        raise ValueError("not a PyTorch profiler trace: no traceEvents list")
-    return extract_events(events, data, path)
+    return extract_events(require_trace_events(data), data, path)
 
 
 def _top_meta(meta, data):

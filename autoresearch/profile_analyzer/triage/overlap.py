@@ -9,23 +9,29 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..formatting import trunc
 from . import kernels as kernel_helpers
 from .common import (
     coerce_optional_int,
     contains_any_keyword,
     extract_trace_events,
-    has_stream_marker,
-    is_annotation_event,
     is_complete_duration_event,
-    is_non_kernel_trace_category,
-    is_trace_metadata_name,
-    looks_like_python_scope_name,
     normalize_repo_relative_path,
     normalize_text,
     select_heaviest_pid,
 )
-
-SOURCE_MAP_SAMPLE_LIMIT_PER_NAME = 16
+from .events import (
+    COMMUNICATION_WEAK_KEYWORDS,
+    MEMORY_STRONG_KEYWORDS,
+    MEMORY_WEAK_KEYWORDS,
+    build_correlation_external_lookup,
+    build_stage_annotations,
+    canonicalize_name,
+    is_cuda_launch_event,
+    is_gpu_kernel_event,
+    resolve_kernel_stage,
+    sample_by_name,
+)
 
 COMMUNICATION_STRONG_KEYWORDS = (
     "allreduce",
@@ -40,24 +46,6 @@ COMMUNICATION_STRONG_KEYWORDS = (
     "alltoall",
     "allreduce_fusion",
     "mooncake",
-)
-
-COMMUNICATION_WEAK_KEYWORDS = (
-    "broadcast",
-    "dispatch",
-    "combine",
-)
-
-MEMORY_STRONG_KEYWORDS = (
-    "memcpy",
-    "memset",
-    "dma",
-    "prefetch",
-)
-
-MEMORY_WEAK_KEYWORDS = (
-    "fill",
-    "copy",
 )
 
 ELEMENTWISE_KEYWORDS = (
@@ -229,15 +217,11 @@ class PythonScope:
 
 
 @dataclass
-class CPUOpContext:
-    external_id: int
-    cpu_op_name: str
-    pid: str
-    tid: str
+class HostContext:
+    name: str
     ts: float
     dur: float
-    end: float
-    scope_chain: tuple[str, ...]
+    scope_chain: tuple[str, ...] = ()
 
 
 @dataclass
@@ -303,33 +287,6 @@ class ActionRow:
     representative_idx: int | None
 
 
-def short_name(name: str, max_len: int = 80) -> str:
-    name = normalize_text(name)
-    if len(name) <= max_len:
-        return name
-    return name[: max_len - 3] + "..."
-
-
-def canonicalize_name(name: str) -> str:
-    name = normalize_text(name)
-    name = re.sub(r"0x[0-9a-fA-F]+", "0xADDR", name)
-    if name.startswith("void ") and name.endswith(")"):
-        depth = 0
-        split_idx: int | None = None
-        for idx in range(len(name) - 1, -1, -1):
-            char = name[idx]
-            if char == ")":
-                depth += 1
-            elif char == "(":
-                depth -= 1
-                if depth == 0:
-                    split_idx = idx
-                    break
-        if split_idx is not None:
-            name = name[:split_idx]
-    return name
-
-
 def canonicalize_python_scope_name(name: str) -> str:
     name = normalize_text(name)
     name = re.sub(r"0x[0-9a-fA-F]+", "0xADDR", name)
@@ -341,14 +298,13 @@ def canonicalize_python_scope_name(name: str) -> str:
 
 
 def canonicalize_cpu_op_name(name: str) -> str:
-    return short_name(normalize_text(name), max_len=100)
+    return trunc(normalize_text(name), 100)
 
 
 def classify_kernel(name: str) -> str:
     # This script only needs broad overlap buckets, so keep the precedence small
     # and deterministic: memory/communication first, then compute/elementwise.
     lowered = name.lower()
-    looks_compute_like = contains_any_keyword(lowered, COMPUTE_KEYWORDS)
     if contains_any_keyword(lowered, MEMORY_STRONG_KEYWORDS):
         return "memory"
     if contains_any_keyword(lowered, COMMUNICATION_STRONG_KEYWORDS):
@@ -357,48 +313,15 @@ def classify_kernel(name: str) -> str:
         return "compute"
     if contains_any_keyword(lowered, ELEMENTWISE_KEYWORDS):
         return "elementwise"
-    if contains_any_keyword(lowered, MEMORY_WEAK_KEYWORDS) and not looks_compute_like:
+    if contains_any_keyword(lowered, MEMORY_WEAK_KEYWORDS):
         return "memory"
-    if (
-        contains_any_keyword(lowered, COMMUNICATION_WEAK_KEYWORDS)
-        and not looks_compute_like
-    ):
+    if contains_any_keyword(lowered, COMMUNICATION_WEAK_KEYWORDS):
         return "communication"
-    if lowered.startswith("void "):
-        return "other"
     return "other"
 
 
 def is_kernel_event(event: dict) -> bool:
-    # The overlap helpers prefer a slightly broader kernel detector than the
-    # kernel-attribution helpers, but still reject annotations and Python
-    # frames up front so the later overlap math only sees real GPU work.
-    if not is_complete_duration_event(event):
-        return False
-    name = normalize_text(event.get("name", ""))
-    if is_trace_metadata_name(name):
-        return False
-    cat = normalize_text(event.get("cat", "")).lower()
-    args = event.get("args", {}) or {}
-    if is_non_kernel_trace_category(cat):
-        return False
-    if is_annotation_event(name, cat):
-        return False
-    if "kernel" in cat or cat.startswith("gpu_"):
-        return True
-    lowered = name.lower()
-    if looks_like_python_scope_name(name):
-        return False
-    return bool(
-        has_stream_marker(args)
-        and (
-            lowered.startswith("void ")
-            or lowered.startswith("ampere_")
-            or lowered.startswith("sm80_")
-            or lowered.startswith("sm90_")
-            or contains_any_keyword(lowered, KERNEL_NAME_HINTS)
-        )
-    )
+    return is_gpu_kernel_event(event, stream_name_hints=KERNEL_NAME_HINTS)
 
 
 def is_meaningful_python_scope(name: str) -> bool:
@@ -461,12 +384,12 @@ def extract_kernel_events(
     # overlap analysis can stay focused on stream timing instead of trace noise.
     raw_events = extract_trace_events(trace)
     thread_names = extract_thread_names(raw_events)
-    correlation_external = kernel_helpers.build_correlation_external_lookup(raw_events)
+    correlation_external = build_correlation_external_lookup(raw_events)
     (
         annotations_by_external_id,
         gpu_stage_annotations,
         cpu_stage_annotations,
-    ) = kernel_helpers.build_stage_annotations(raw_events)
+    ) = build_stage_annotations(raw_events)
     chosen_pid = select_heaviest_pid(
         raw_events,
         is_kernel_event,
@@ -486,12 +409,11 @@ def extract_kernel_events(
             continue
         tid = str(event.get("tid"))
         args = event.get("args", {}) or {}
-        stream = (
-            args.get("stream")
-            or args.get("cuda_stream")
-            or thread_names.get((pid, tid))
-            or f"tid={tid}"
-        )
+        stream = args.get("stream")
+        if stream is None or stream == "":
+            stream = args.get("cuda_stream")
+        if stream is None or stream == "":
+            stream = thread_names.get((pid, tid)) or f"tid={tid}"
         correlation = coerce_optional_int(args.get("correlation"))
         external_id = coerce_optional_int(args.get("External id"))
         if external_id is None and correlation is not None:
@@ -505,7 +427,7 @@ def extract_kernel_events(
                 name=name,
                 canonical_name=canonicalize_name(name),
                 category=classify_kernel(name),
-                stage=kernel_helpers.resolve_kernel_stage(
+                stage=resolve_kernel_stage(
                     kernel_ts=ts,
                     external_id=external_id,
                     annotations_by_external_id=annotations_by_external_id,
@@ -524,16 +446,6 @@ def extract_kernel_events(
         )
         idx += 1
     return kernel_events, chosen_pid
-
-
-def group_events_by_stage(
-    events: Sequence[KernelEvent], default_stage: str
-) -> dict[str, list[KernelEvent]]:
-    grouped: dict[str, list[KernelEvent]] = defaultdict(list)
-    for event in events:
-        stage = default_stage if default_stage != "all" else (event.stage or "all")
-        grouped[stage].append(event)
-    return dict(grouped)
 
 
 def dominant_overlap_name(
@@ -840,49 +752,46 @@ def relaxed_source_stats_lookup(
     return source_map.get(best_key) if best_key else None
 
 
-def extract_cpu_launch_contexts(
+def index_host_contexts(
     raw_events: Sequence[dict],
-    target_external_ids: set[int] | None = None,
-) -> dict[int, list[CPUOpContext]]:
-    # Rebuild `External id -> CPU op -> active Python scopes` only for the
-    # small set of launch ids that the source-map step will actually consume.
-    # vLLM eager traces can have millions of Python frames on one thread, so
-    # avoid global timeline reconstruction across unrelated threads and ids.
-    cpu_ops_by_thread: dict[tuple[str, str], list[CPUOpContext]] = defaultdict(list)
-
+    sampled: Sequence[KernelEvent],
+) -> tuple[dict[int, list[HostContext]], dict[int, list[HostContext]]]:
+    """Resolve CPU ops and CUDA launches against their own host thread timeline."""
+    external_ids = {
+        event.external_id for event in sampled if event.external_id is not None
+    }
+    correlations = {
+        event.correlation for event in sampled if event.correlation is not None
+    }
+    cpu_ops: dict[int, list[HostContext]] = defaultdict(list)
+    launches: dict[int, list[HostContext]] = defaultdict(list)
+    by_thread: dict[tuple[str, str], list[HostContext]] = defaultdict(list)
     for event in raw_events:
         if not is_complete_duration_event(event):
             continue
-        if str(event.get("cat", "")) != "cpu_op":
+        category = str(event.get("cat", ""))
+        name = str(event.get("name", ""))
+        args = event.get("args") or {}
+        if category == "cpu_op":
+            external_id = coerce_optional_int(args.get("External id"))
+            if external_id is None or external_id not in external_ids:
+                continue
+            matches = cpu_ops[external_id]
+        elif is_cuda_launch_event(name, category):
+            correlation = coerce_optional_int(args.get("correlation"))
+            if correlation is None or correlation not in correlations:
+                continue
+            matches = launches[correlation]
+        else:
             continue
-        args = event.get("args", {}) or {}
-        external_id = coerce_optional_int(args.get("External id"))
-        if external_id is None:
-            continue
-        if target_external_ids is not None and external_id not in target_external_ids:
-            continue
-        pid = str(event.get("pid"))
-        tid = str(event.get("tid"))
-        ts = float(event.get("ts", 0.0))
-        dur = float(event.get("dur", 0.0))
-        cpu_ops_by_thread[(pid, tid)].append(
-            CPUOpContext(
-                external_id=external_id,
-                cpu_op_name=str(event.get("name", "")),
-                pid=pid,
-                tid=tid,
-                ts=ts,
-                dur=dur,
-                end=ts + dur,
-                scope_chain=(),
-            )
-        )
+        context = HostContext(name, float(event["ts"]), float(event["dur"]))
+        matches.append(context)
+        by_thread[str(event.get("pid")), str(event.get("tid"))].append(context)
 
-    if not cpu_ops_by_thread:
-        return {}
+    if not by_thread:
+        return cpu_ops, launches
 
     scopes_by_thread: dict[tuple[str, str], list[PythonScope]] = defaultdict(list)
-    relevant_threads = set(cpu_ops_by_thread)
     for event in raw_events:
         if not is_complete_duration_event(event):
             continue
@@ -891,7 +800,7 @@ def extract_cpu_launch_contexts(
         pid = str(event.get("pid"))
         tid = str(event.get("tid"))
         thread_key = (pid, tid)
-        if thread_key not in relevant_threads:
+        if thread_key not in by_thread:
             continue
         normalized_name = canonicalize_python_scope_name(event.get("name", ""))
         is_meaningful = is_meaningful_python_scope(normalized_name)
@@ -914,16 +823,14 @@ def extract_cpu_launch_contexts(
             )
         )
 
-    contexts_by_external_id: dict[int, list[CPUOpContext]] = defaultdict(list)
-    for thread_key in relevant_threads:
+    for thread_key, contexts in by_thread.items():
         scopes = scopes_by_thread.get(thread_key, [])
-        cpu_ops = cpu_ops_by_thread.get(thread_key, [])
         timeline = []
         for scope_idx, scope in enumerate(scopes):
             timeline.append((scope.ts, 0, scope_idx))
             timeline.append((scope.end, 2, scope_idx))
-        for cpu_op_idx, cpu_op in enumerate(cpu_ops):
-            timeline.append((cpu_op.ts, 1, cpu_op_idx))
+        for index, context in enumerate(contexts):
+            timeline.append((context.ts, 1, index))
         timeline.sort(key=lambda item: (item[0], item[1]))
 
         active_scopes: dict[int, PythonScope] = {}
@@ -945,181 +852,18 @@ def extract_cpu_launch_contexts(
                         if scope.is_fallback
                     ]
                 )
-                chosen_chain = tuple((meaningful or fallback)[-6:])
-                cpu_op = cpu_ops[payload]
-                contexts_by_external_id[cpu_op.external_id].append(
-                    CPUOpContext(
-                        external_id=cpu_op.external_id,
-                        cpu_op_name=cpu_op.cpu_op_name,
-                        pid=cpu_op.pid,
-                        tid=cpu_op.tid,
-                        ts=cpu_op.ts,
-                        dur=cpu_op.dur,
-                        end=cpu_op.end,
-                        scope_chain=chosen_chain,
-                    )
-                )
+                contexts[payload].scope_chain = tuple((meaningful or fallback)[-6:])
             else:
                 active_scopes.pop(payload, None)
-    return contexts_by_external_id
+    return cpu_ops, launches
 
 
-def is_cuda_launch_event(name: str, cat: str) -> bool:
-    lowered_name = normalize_text(name).lower()
-    lowered_cat = normalize_text(cat).lower()
-    if lowered_cat == "cuda_runtime":
-        return lowered_name in {
-            "cudaLaunchKernel",
-            "cudaLaunchKernelExC",
-        }
-    return lowered_name in {
-        "cuLaunchKernel",
-        "cuLaunchKernelEx",
-        "cudaLaunchKernel",
-        "cudaLaunchKernelExC",
-    }
-
-
-@dataclass
-class LaunchContext:
-    correlation: int
-    pid: str
-    tid: str
-    ts: float
-    dur: float
-    end: float
-    launch_name: str
-
-
-def build_launch_contexts(
-    raw_events: Sequence[dict],
-) -> dict[int, list[LaunchContext]]:
-    output: dict[int, list[LaunchContext]] = defaultdict(list)
-    for event in raw_events:
-        if not is_complete_duration_event(event):
-            continue
-        cat = str(event.get("cat", ""))
-        name = str(event.get("name", ""))
-        args = event.get("args", {}) or {}
-        correlation = coerce_optional_int(args.get("correlation"))
-        if correlation is None or not is_cuda_launch_event(name, cat):
-            continue
-        ts = float(event.get("ts", 0.0))
-        dur = float(event.get("dur", 0.0))
-        output[correlation].append(
-            LaunchContext(
-                correlation=correlation,
-                pid=str(event.get("pid")),
-                tid=str(event.get("tid")),
-                ts=ts,
-                dur=dur,
-                end=ts + dur,
-                launch_name=name,
-            )
-        )
-    for items in output.values():
-        items.sort(key=lambda item: item.ts)
-    return output
-
-
-def choose_launch_context(
-    contexts: Sequence[LaunchContext], kernel_ts: float
-) -> LaunchContext | None:
-    if not contexts:
-        return None
-    return min(contexts, key=lambda context: (abs(context.ts - kernel_ts), context.dur))
-
-
-def choose_cpu_context(
-    contexts: Sequence[CPUOpContext], kernel_ts: float
-) -> CPUOpContext | None:
-    if not contexts:
-        return None
-    return min(contexts, key=lambda context: (abs(context.ts - kernel_ts), context.dur))
-
-
-def extract_meaningful_python_scopes(raw_events: Sequence[dict]) -> list[PythonScope]:
-    scopes: list[PythonScope] = []
-    for event in raw_events:
-        if not is_complete_duration_event(event):
-            continue
-        if str(event.get("cat", "")) != "python_function":
-            continue
-        ts = float(event.get("ts", 0.0))
-        dur = float(event.get("dur", 0.0))
-        normalized_name = canonicalize_python_scope_name(event.get("name", ""))
-        if not is_meaningful_python_scope(normalized_name):
-            continue
-        scopes.append(
-            PythonScope(
-                name=str(event.get("name", "")),
-                normalized_name=normalized_name,
-                pid=str(event.get("pid")),
-                tid=str(event.get("tid")),
-                ts=ts,
-                dur=dur,
-                end=ts + dur,
-            )
-        )
-    return scopes
-
-
-def choose_temporal_scope_chain(
-    scopes: Sequence[PythonScope], kernel_ts: float
-) -> tuple[str, ...]:
-    matches = [scope for scope in scopes if scope.ts <= kernel_ts <= scope.end]
-    if not matches:
-        return ()
-    matches.sort(key=lambda scope: (scope.ts, -scope.dur, scope.normalized_name))
-    chain = []
-    seen = set()
-    for scope in matches:
-        if scope.normalized_name in seen:
-            continue
-        seen.add(scope.normalized_name)
-        chain.append(scope.normalized_name)
-    return tuple(chain[-6:])
-
-
-def build_temporal_scope_lookup(
-    scopes: Sequence[PythonScope],
-    query_points: Sequence[tuple[int, float]],
-) -> dict[int, tuple[str, ...]]:
-    if not scopes or not query_points:
-        return {}
-
-    timeline: list[tuple[float, int, object]] = []
-    for scope in scopes:
-        timeline.append((scope.ts, 0, scope))
-        timeline.append((scope.end, 2, scope))
-    for event_idx, probe_ts in query_points:
-        timeline.append((probe_ts, 1, event_idx))
-    timeline.sort(key=lambda item: (item[0], item[1]))
-
-    active_scopes: list[PythonScope] = []
-    resolved: dict[int, tuple[str, ...]] = {}
-    for _, kind, payload in timeline:
-        if kind == 0:
-            active_scopes.append(payload)
-            continue
-        if kind == 2:
-            if payload in active_scopes:
-                active_scopes.remove(payload)
-            continue
-
-        chain: list[str] = []
-        seen: set[str] = set()
-        for scope in sorted(
-            active_scopes,
-            key=lambda scope: (scope.ts, -scope.dur, scope.normalized_name),
-        ):
-            name = scope.normalized_name
-            if name in seen:
-                continue
-            seen.add(name)
-            chain.append(name)
-        resolved[payload] = tuple(chain[-6:])
-    return resolved
+def closest_context(
+    contexts: Sequence[HostContext], kernel_ts: float
+) -> HostContext | None:
+    return min(
+        contexts, key=lambda item: (abs(item.ts - kernel_ts), item.dur), default=None
+    )
 
 
 def build_temporal_scope_lookup_from_raw_events(
@@ -1195,24 +939,20 @@ def build_kernel_source_map(
     kernel_map_entry_lookup=None,
     stage: str = "all",
 ) -> dict[str, KernelSourceStats]:
-    sampled_events = sample_source_map_events(mapping_bundle.events)
-    target_external_ids = {
-        event.external_id for event in sampled_events if event.external_id is not None
-    }
-    contexts_by_external_id = extract_cpu_launch_contexts(
-        mapping_bundle.raw_events,
-        target_external_ids=target_external_ids or None,
+    sampled_events = sample_by_name(
+        mapping_bundle.events, tie_breaker=lambda event: event.idx
     )
-    correlation_external = kernel_helpers.build_correlation_external_lookup(
-        mapping_bundle.raw_events
-    )
-    launch_contexts_by_correlation = build_launch_contexts(mapping_bundle.raw_events)
-    fallback_queries = [
-        (event.idx, event.ts)
-        for event in sampled_events
-        if event.external_id is None
-        or not contexts_by_external_id.get(event.external_id)
-    ]
+    cpu_ops, launches = index_host_contexts(mapping_bundle.raw_events, sampled_events)
+    mapped = {}
+    fallback_queries = []
+    for event in sampled_events:
+        context = closest_context(cpu_ops.get(event.external_id, ()), event.ts)
+        if not context or not context.scope_chain:
+            context = closest_context(launches.get(event.correlation, ()), event.ts)
+        if context and context.scope_chain:
+            mapped[event.idx] = context
+        else:
+            fallback_queries.append((event.idx, event.ts))
     temporal_scope_lookup = build_temporal_scope_lookup_from_raw_events(
         mapping_bundle.raw_events,
         fallback_queries,
@@ -1228,40 +968,13 @@ def build_kernel_source_map(
             if kernel_map_entry_lookup is not None
             else None
         )
-        cpu_context = None
-        effective_external_id = event.external_id
-        if effective_external_id is None and event.correlation is not None:
-            effective_external_id = correlation_external.get(event.correlation)
-        if effective_external_id is not None:
-            cpu_context = choose_cpu_context(
-                contexts_by_external_id.get(effective_external_id, []), event.ts
-            )
-
-        launch_op = None
-        scope_chain: tuple[str, ...] = ()
-        if cpu_context is not None:
-            launch_op = canonicalize_cpu_op_name(cpu_context.cpu_op_name)
-            scope_chain = cpu_context.scope_chain
+        context = mapped.get(event.idx)
+        if context:
+            launch_op = canonicalize_cpu_op_name(context.name)
+            scope_chain = context.scope_chain
         else:
-            launch_context = (
-                choose_launch_context(
-                    launch_contexts_by_correlation.get(event.correlation, []), event.ts
-                )
-                if event.correlation is not None
-                else None
-            )
-            if launch_context is not None:
-                scope_chain = build_temporal_scope_lookup_from_raw_events(
-                    mapping_bundle.raw_events,
-                    [(event.idx, launch_context.ts)],
-                ).get(event.idx, ())
-                if scope_chain:
-                    launch_op = canonicalize_cpu_op_name(launch_context.launch_name)
-            if not scope_chain:
-                scope_chain = temporal_scope_lookup.get(event.idx, ())
-            if scope_chain:
-                launch_op = "time-window fallback"
-
+            scope_chain = temporal_scope_lookup.get(event.idx, ())
+            launch_op = "time-window fallback"
         if not scope_chain:
             if kernel_entry:
                 best_location = str(kernel_entry.get("best_location") or "").strip()
@@ -1337,36 +1050,12 @@ def merge_source_map_from_kernel_payload(
     return source_map
 
 
-def sample_source_map_events(
-    events: Sequence[KernelEvent],
-    per_name_limit: int = SOURCE_MAP_SAMPLE_LIMIT_PER_NAME,
-) -> list[KernelEvent]:
-    if per_name_limit <= 0:
-        return list(events)
-
-    grouped: dict[str, list[KernelEvent]] = defaultdict(list)
-    for event in events:
-        grouped[event.canonical_name].append(event)
-
-    sampled: list[KernelEvent] = []
-    for kernel_name in sorted(grouped):
-        items = grouped[kernel_name]
-        if len(items) <= per_name_limit:
-            sampled.extend(items)
-            continue
-        for sample_idx in range(per_name_limit):
-            pos = round(sample_idx * (len(items) - 1) / (per_name_limit - 1))
-            sampled.append(items[pos])
-    sampled.sort(key=lambda event: (event.ts, event.idx))
-    return sampled
-
-
 def format_overlap_counter(counter: Counter, limit: int = 2) -> str:
     if not counter:
         return "n/a"
     parts = []
     for name, duration in counter.most_common(limit):
-        parts.append(f"{short_name(name, 48)} ({duration:.1f} us)")
+        parts.append(f"{trunc(normalize_text(name), 48)} ({duration:.1f} us)")
     return ", ".join(parts)
 
 
@@ -1385,14 +1074,6 @@ def build_hidden_suggestion(stats: AggregateStats) -> str:
     if overlap != "n/a":
         return f"Mostly hidden under {overlap}. Revisit only if schedule or fusion changes."
     return "Mostly hidden already. Revisit only if schedule or fusion changes."
-
-
-def build_other_suggestion(stats: AggregateStats) -> str:
-    if stats.exclusive_ratio >= 0.6:
-        return "Still exposed, but not one of the leading overlap targets."
-    if stats.hidden_ratio >= 0.6:
-        return "Often hidden already. Revisit it if launch count or schedule changes."
-    return "Mixed exposure and overlap. Inspect it after the higher-share rows above."
 
 
 def parse_scope_signature(scope: str) -> tuple[str, str]:
@@ -1465,8 +1146,8 @@ def describe_neighbor(
     else:
         gap_text = "n/a"
     return (
-        f"{short_name(neighbor.canonical_name, 28)} "
-        f"@ {short_name(scope, 28)} "
+        f"{trunc(neighbor.canonical_name, 28)} "
+        f"@ {trunc(normalize_text(scope), 28)} "
         f"(gap {gap_text})"
     )
 
