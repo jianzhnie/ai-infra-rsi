@@ -22,13 +22,13 @@ metadata:
 
 # Shell 检查
 
-运行 [scripts/check-shell-scripts.sh](scripts/check-shell-scripts.sh)，不要临时重写文件收集与汇总逻辑：
+从本仓根目录运行 [check-shell-scripts.sh](../../../autoresearch/tools/check-shell-scripts.sh)，不要临时重写文件收集与汇总逻辑：
 
 ```bash
-bash <skill-directory>/scripts/check-shell-scripts.sh [file-or-directory]
+bash autoresearch/tools/check-shell-scripts.sh [file-or-directory]
 ```
 
 - 显式文件只检查该文件；目录递归检查 `.sh`。无参数时检查当前 Git 仓库中已跟踪及未跟踪、未忽略的 `.sh` 文件。
-- 路径按调用目录解释；默认仓库模式从 Git 根运行。脚本使用 NUL 分隔，支持空格和换行文件名。
+- 检查其他仓库时，在目标仓库中用本脚本的绝对路径调用。路径按调用目录解释；默认仓库模式从 Git 根运行。脚本使用 NUL 分隔，支持空格和换行文件名。
 - 每项失败后继续。缺少 shellcheck 时仍执行语法检查，汇总为跳过并返回非零；没有选中脚本或目标无效时同样不报告通过。
 - 根据实际输出报告文件数、失败和跳过项。检查通过不代表脚本运行行为已验证；行为变化还需相关回归测试。

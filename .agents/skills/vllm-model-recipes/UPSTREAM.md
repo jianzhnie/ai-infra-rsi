@@ -14,3 +14,5 @@
 部署基线与 CI 复现的区分提炼自 SGLang [cookbook-first.md](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.claude/rules/cookbook-first.md)，许可见[已保留的全文](../sglang-code-cleanup/LICENSE)，不要求目标项目采用 SGLang 目录。
 
 本地命名：model-recipes 改为 vllm-model-recipes，名称明确目标框架；上游 URL、原始路径、许可和 revision 保持不变。
+
+本仓代码位置为 `autoresearch/tools/`。原始文件名和许可按上游记录保留。

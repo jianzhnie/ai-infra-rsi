@@ -5,7 +5,7 @@
 | 路径 | 内容 | 修改后执行 |
 | --- | --- | --- |
 | `roles/` | 通用角色定义 | `python3 scripts/sync_agents.py` |
-| `skills/` | 共享 Skill 与各自的参考资料、脚本和许可 | `python3 scripts/sync_skills.py` |
+| `skills/` | 共享 Skill 与各自的参考资料和许可 | `python3 scripts/sync_skills.py` |
 | [local-skill-contracts.json](local-skill-contracts.json) | 本仓 Skill 的使用边界、维护状态与依赖关系 | `python3 scripts/sync_skills.py` |
 
 以上命令从仓库根目录运行。Skill 同步会更新各 `SKILL.md` 的本仓契约区块和[生成的 Skill 清单](../docs/skill-catalog.md)。
@@ -14,7 +14,7 @@
 
 - roles/ 使用职责名，例如 debugger、performance-analyzer；skills/ 使用任务名，框架专用流程带框架前缀，例如 vllm-model-recipes、sglang-code-cleanup。
 - 文件夹与 Markdown 参考使用 kebab-case，Python 脚本使用 snake_case。参考文件名说明内容，例如 strict-review-checklist.md、experiment-records.md。
-- Skill 附属资料放入 `references/`，可执行工具放入 `scripts/`，微基准示例可使用 `benchmarks/`。按需创建这些目录。
+- Skill 参考资料放入 `references/`。本仓维护的 Python 和 Shell 工具按用途归入 [autoresearch](../autoresearch/README.md)，在技能正文中链接实现并给出从仓库根目录执行的命令。
 - SKILL.md、UPSTREAM.md、README.md、LICENSE、NOTICE 和 agents/openai.yaml 保留工具或许可约定。Skill 目录名与 Frontmatter 的 name 一致；来源记录保留上游原名和路径。
 
 ## 资源索引

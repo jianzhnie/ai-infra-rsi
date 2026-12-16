@@ -7,14 +7,12 @@
 
 """Tests for the CUDA graph trace compactor.
 
-The compactor lives beside this file rather than inside the torchtitan
-package, so run it directly:
+Run from the repository root:
 
     python3 -m pytest tests/test_cuda_graph_trace.py
 """
 
 import gzip
-import importlib.util
 import json
 import math
 import subprocess
@@ -24,16 +22,7 @@ import unittest
 from pathlib import Path
 from typing import Any
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1]
-    / ".agents/skills/llm-torch-profiler-analysis/scripts/compact_cuda_graph_trace.py"
-)
-spec = importlib.util.spec_from_file_location("compact_cuda_graph_trace", SCRIPT)
-compactor = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = compactor
-spec.loader.exec_module(compactor)
-compact_trace = compactor.compact_trace
-merge_pp_traces = compactor.merge_pp_traces
+from autoresearch.profile_analyzer.compact import compact_trace, merge_pp_traces
 
 
 class TestCompactCudaGraphTrace(unittest.TestCase):
@@ -730,7 +719,14 @@ class TestCompactCudaGraphTrace(unittest.TestCase):
 class TestTraceCli(unittest.TestCase):
     def run_cli(self, *args):
         return subprocess.run(
-            [sys.executable, str(SCRIPT), *map(str, args)],
+            [
+                sys.executable,
+                "-S",
+                "-m",
+                "autoresearch.profile_analyzer",
+                "compact",
+                *map(str, args),
+            ],
             capture_output=True,
             text=True,
             timeout=10,
@@ -756,6 +752,10 @@ class TestTraceCli(unittest.TestCase):
             with gzip.open(output, "rt", encoding="utf-8") as handle:
                 compacted = json.load(handle)
             self.assertEqual(compacted["traceEvents"][0]["ts"], 1)
+            self.assertEqual(
+                compacted["cuda_graph_stream_compaction"]["source"],
+                "autoresearch/profile_analyzer/compact.py",
+            )
             self.assertNotEqual(self.run_cli(source, "-o", output).returncode, 0)
             self.assertEqual(
                 self.run_cli(source, "-o", output, "--overwrite").returncode, 0

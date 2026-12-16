@@ -3,7 +3,7 @@
 set -uo pipefail
 
 if (( $# > 1 )); then
-    echo "Usage: bash check.sh [file-or-directory]" >&2
+    echo "Usage: bash ${0##*/} [file-or-directory]" >&2
     exit 2
 fi
 

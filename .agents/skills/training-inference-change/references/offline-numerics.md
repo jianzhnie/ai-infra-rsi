@@ -1,9 +1,9 @@
 # 离线训练数值诊断
 
-用于已有的两份逐算子 activation 文本日志；不自动修改训练代码或在线采集。使用 [compare_numerics.py](../scripts/compare_numerics.py)，只依赖 Python 标准库：
+用于已有的两份逐算子 activation 文本日志；不自动修改训练代码或在线采集。使用 [compare_numerics.py](../../../../autoresearch/numerics/compare_numerics.py)，只依赖 Python 标准库：
 
 ```bash
-python3 <skill-directory>/scripts/compare_numerics.py run_A.log run_B.log \
+python3 autoresearch/numerics/compare_numerics.py run_A.log run_B.log \
   --name1 baseline --name2 candidate -o comparison.html
 ```
 

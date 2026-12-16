@@ -9,7 +9,6 @@ and device memory samples.
 """
 
 import codecs
-import gzip
 import hashlib
 import json
 import logging
@@ -28,6 +27,9 @@ except ImportError:  # pragma: no cover
     _orjson = None
 
 from autoresearch.profile_analyzer import taxonomy
+
+from .trace_io import is_trace_file as is_trace_file
+from .trace_io import open_trace
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +52,6 @@ HOST_CAT_NAMES = (
     "cuda_driver",
 )
 GPU_KINDS = {"kernel": 0, "gpu_memcpy": 1, "gpu_memset": 2}
-TRACE_GLOBS = (".pt.trace.json.gz", ".trace.json.gz", ".pt.trace.json", ".trace.json")
 
 
 class Table:
@@ -68,21 +69,11 @@ class Table:
             index = len(self.items)
             self.index[name] = index
             self.items.append(name)
-        else:
-            pass
         return index
 
 
-def is_trace_file(name: str) -> bool:
-    return any(name.endswith(g) for g in TRACE_GLOBS)
-
-
-def _open(path):
-    return gzip.open(path, "rb") if path.endswith(".gz") else open(path, "rb")
-
-
 def read_json(path):
-    with _open(path) as f:
+    with open_trace(path) as f:
         raw = f.read()
     if _orjson is not None:
         return _orjson.loads(raw)
@@ -97,7 +88,7 @@ def iter_trace(path, top):
     scan = _json_scanner.make_scanner(json.JSONDecoder())
     inc = codecs.getincrementaldecoder("utf-8")(errors="replace")
     st = {"buf": "", "pos": 0, "eof": False}
-    with _open(path) as f:
+    with open_trace(path) as f:
 
         def fill():
             chunk = f.read(STREAM_CHUNK)

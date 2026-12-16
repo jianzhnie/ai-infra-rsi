@@ -6,7 +6,7 @@
 Run on one node with, for example:
 
     torchrun --standalone --nproc-per-node=8 \
-        .agents/skills/kernel-microbenchmark/benchmarks/multi_gpu_gemm_rs.py
+        autoresearch/benchmarks/multi_gpu_gemm_rs.py
 """
 
 import argparse

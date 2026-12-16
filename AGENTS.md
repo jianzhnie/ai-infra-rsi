@@ -11,6 +11,7 @@
 - `.claude/`：Claude 专用角色适配、Skills 链接、Hooks、脚本与配置示例。
 - `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`：客户端入口，不复制通用规范正文。
 - `scripts/check.py`：本地与 CI 共用的检查入口；`scripts/sync_skills.py` 统一生成各 Skill 的本仓契约区块和 `docs/skill-catalog.md`。
+- `autoresearch/`：集中维护本仓 Skill 的可执行代码，目录和命令见 [工具索引](autoresearch/README.md)。
 - `autoresearch/performance/`：按 training、serving、kernels、RL 分域的离线记录汇总，以及共享数值工具和 findings；`autoresearch/profile_analyzer/` 保持 PyTorch trace 专用。
 - `tests/`：布局、技能发现与隔离运行回归。
 - `docs/`：规划、部署和调研资料。

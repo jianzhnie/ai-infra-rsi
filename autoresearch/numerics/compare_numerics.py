@@ -3,7 +3,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the BSD-style license found in the
-# ../references/torchtitan/LICENSE file bundled with this script.
+# .agents/skills/training-inference-change/references/torchtitan/LICENSE file.
 
 """Compare two numerics activation logs and generate an interactive HTML diff.
 
@@ -31,8 +31,10 @@ symmetric, and any two logs (e.g. two ranks, two compile modes, two
 checkpoints) can be compared.
 
 Usage:
-    python compare_numerics.py <eager_log> <traced_log> -o <output.html>
+    python3 autoresearch/numerics/compare_numerics.py <eager_log> <traced_log> -o <output.html>
 """
+
+from __future__ import annotations
 
 import argparse
 import html

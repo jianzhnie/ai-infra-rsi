@@ -38,6 +38,8 @@
 5. 按[完整示例](docs/skills.md#kernel-优化交付示例)生成 Validation Report，记录失败、未执行项和原因；没有 GPU 结果时不宣称加速。
 6. 人工核对代码、数值和性能证据，决定接受、继续试验或拒绝。读取 Skill、报告结构通过都不等于优化验收通过。
 
+使用 `python3 -m autoresearch.profile_analyzer triage --input trace.json.gz` 查看 Kernel 归因。用 `compact` 生成 CUDA Graph 显示副本，用 `bundle` 汇总 Markdown 报告。各子命令示例见[分析工具](autoresearch/README.md#pytorch-trace-分析)。
+
 离线诊断还提供 [CUDA Graph trace 整理](.agents/skills/llm-torch-profiler-analysis/references/cuda-graph-trace.md)与[逐算子数值日志比较](.agents/skills/training-inference-change/references/offline-numerics.md)，均无需启动模型；真实设备与客户端验证边界见各参考。
 
 训练优化还可按[专项路由](docs/skills.md#训练优化专项路由)选用 InfraRSI 的完整 update、内存、并行、语义与恢复等技能；它们均为 experimental，上游 harness 与设备任务未在本仓库验证。
@@ -45,6 +47,7 @@
 
 ## 资源与设计
 
+- [工具索引](autoresearch/README.md) 汇总 Skill 调用的 Python 模块、Shell 工具、微基准和离线分析命令。
 - [资源索引](.agents/README.md)：角色、Skills、[本仓 Skill 契约](.agents/local-skill-contracts.json)及同步命令。
 - [RSI 设计](docs/rsi-design.md)：架构边界与改进闭环。
 - [文档索引](docs/README.md)：工程标准、领域实践、调研与部署。

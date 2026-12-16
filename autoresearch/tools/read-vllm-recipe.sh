@@ -1,5 +1,5 @@
 #!/bin/bash
-# Usage: read_recipe.sh <recipe.json> [guide-section...]
+# Usage: read-vllm-recipe.sh <recipe.json> [guide-section...]
 # Without sections, print a compact summary of a recipes.vllm.ai recipe JSON.
 # With sections, print each guide section whose heading starts with one of
 # them (case-insensitive), including its subsections.

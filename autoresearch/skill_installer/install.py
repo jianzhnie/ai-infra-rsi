@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install complete GitHub skills into this collection.
 
-Adapted from OpenAI skill-installer; local changes documented in ../UPSTREAM.md.
+Adapted from OpenAI skill-installer; local changes documented in .agents/skills/install-skill-from-github/UPSTREAM.md.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
-from github_utils import github_request, redact_credentials
+from .github_utils import github_request, redact_credentials
 
 DEFAULT_REF = "main"
 
@@ -299,7 +299,7 @@ def _resolve_source(args: Args) -> Source:
 
 
 def _default_dest() -> str:
-    return str(Path(__file__).resolve().parents[2])
+    return str(Path(__file__).resolve().parents[2] / ".agents/skills")
 
 
 def _parse_args(argv: list[str]) -> Args:

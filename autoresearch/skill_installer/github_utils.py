@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""GitHub requests; adapted from OpenAI skill-installer (see ../UPSTREAM.md)."""
+"""GitHub requests; adapted from OpenAI skill-installer (see .agents/skills/install-skill-from-github/UPSTREAM.md)."""
 
 from __future__ import annotations
 

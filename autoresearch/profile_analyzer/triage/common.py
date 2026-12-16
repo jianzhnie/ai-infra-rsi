@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-import gzip
 import json
 import re
-from collections import Counter, defaultdict
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from functools import lru_cache
 from pathlib import Path
+
+from ..trace_io import is_trace_file, load_trace_json
 
 STAGE_ORDER = {"extend": 0, "prefill": 0, "decode": 1, "all": 2}
 FRAMEWORK_LABELS = {
@@ -18,14 +19,6 @@ FRAMEWORK_LABELS = {
     "trtllm": "TensorRT-LLM",
     "tokenspeed": "TokenSpeed",
 }
-TRACE_FILE_PATTERNS = (
-    "*.trace.json",
-    "*.trace.json.gz",
-    "*.pt.trace.json",
-    "*.pt.trace.json.gz",
-    "*.json",
-    "*.json.gz",
-)
 TRACE_FILE_IGNORE_NAMES = {
     "server_args.json",
     "metadata.json",
@@ -171,14 +164,6 @@ def has_stream_marker(args: dict | None) -> bool:
     return "stream" in trace_args or "cuda_stream" in trace_args
 
 
-def load_trace_json(path: Path) -> dict:
-    if path.suffix == ".gz":
-        with gzip.open(path, "rt", encoding="utf-8") as handle:
-            return json.load(handle)
-    with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
-
-
 def load_server_args(path: Path) -> dict | None:
     resolved = path.resolve()
     candidate_dirs: list[Path] = []
@@ -306,12 +291,11 @@ def resolve_framework(
     explicit = canonicalize_framework(requested)
     if explicit != "auto":
         return explicit
-    for hint in (
-        detect_framework_from_server_args(server_args),
-        detect_framework_from_path(input_path) if input_path else None,
-    ):
-        if hint:
-            return hint
+    hint = detect_framework_from_server_args(server_args)
+    if hint:
+        return hint
+    if input_path:
+        return detect_framework_from_path(input_path) or "sglang"
     return "sglang"
 
 
@@ -349,7 +333,7 @@ def file_looks_like_trace(path: Path) -> bool:
         return False
     if path.is_dir():
         return False
-    if any(name.endswith(suffix) for suffix in (".trace.json", ".trace.json.gz")):
+    if is_trace_file(name):
         return True
     if ".pt.trace.json" in name:
         return True
@@ -375,43 +359,17 @@ def discover_trace_files(
     if path.is_file():
         return [path] if file_looks_like_trace(path) else []
 
-    candidates: list[Path] = []
-    seen: set[Path] = set()
-    for pattern in TRACE_FILE_PATTERNS:
-        iterator = path.rglob(pattern) if recursive else path.glob(pattern)
-        for candidate in iterator:
-            resolved = candidate.resolve()
-            if resolved in seen:
-                continue
-            seen.add(resolved)
-            candidates.append(resolved)
-    candidates = [
-        candidate
-        for candidate in candidates
-        if candidate.exists() and file_looks_like_trace(candidate)
-    ]
-    candidates.sort(key=lambda item: item.stat().st_mtime)
+    iterator = path.rglob("*") if recursive else path.iterdir()
+    paths = {
+        candidate.resolve()
+        for candidate in iterator
+        if candidate.name.endswith((".json", ".json.gz")) and candidate.is_file()
+    }
+    candidates = [item for item in paths if file_looks_like_trace(item)]
+    candidates.sort(key=lambda item: (item.stat().st_mtime_ns, item))
     if limit is not None and limit >= 0:
         return candidates[-limit:] if limit else []
     return candidates
-
-
-def newest_trace_dir(path: Path) -> Path:
-    if path.is_file():
-        return path.parent
-    direct = discover_trace_files(path, recursive=False)
-    if direct:
-        return path
-    traces = discover_trace_files(path, recursive=True)
-    trace_dirs = list({trace.parent for trace in traces})
-    if not trace_dirs:
-        raise FileNotFoundError(f"No trace files found under {path}")
-    trace_dirs.sort(
-        key=lambda item: max(
-            trace.stat().st_mtime for trace in traces if trace.parent == item
-        )
-    )
-    return trace_dirs[-1]
 
 
 def discover_trace_targets(
@@ -420,21 +378,16 @@ def discover_trace_targets(
     if path.is_file():
         return [path], load_server_args(path)
 
-    direct_traces = discover_trace_files(path, recursive=False)
-    recursive_traces = discover_trace_files(path, recursive=True)
-    recursive_stages = {parse_stage(trace) for trace in recursive_traces}
-    if (
-        not direct_traces
-        and recursive_traces
-        and any(stage != "all" for stage in recursive_stages)
-    ):
-        traces = recursive_traces
-        trace_dir = path
-    else:
-        trace_dir = newest_trace_dir(path)
-        traces = discover_trace_files(trace_dir, recursive=False)
+    trace_dir = path
+    traces = discover_trace_files(path, recursive=False)
     if not traces:
-        raise FileNotFoundError(f"No trace files found under {trace_dir}")
+        traces = discover_trace_files(path, recursive=True)
+        if not traces:
+            raise FileNotFoundError(f"No trace files found under {path}")
+        if all(parse_stage(trace) == "all" for trace in traces):
+            # Discovery returns files in ascending modification order.
+            trace_dir = traces[-1].parent
+            traces = [trace for trace in traces if trace.parent == trace_dir]
 
     non_merged = [trace for trace in traces if not trace.name.startswith("merged-")]
     selected = non_merged or traces
@@ -449,13 +402,8 @@ def discover_trace_targets(
         if ranks:
             rank = 0 if 0 in ranks else ranks[0]
             selected = [trace for trace in selected if parse_tp_rank(trace) == rank]
-        grouped: dict[str, list[Path]] = defaultdict(list)
-        for trace in selected:
-            grouped[parse_stage(trace)].append(trace)
-        selected = [
-            sorted(group, key=lambda item: item.stat().st_mtime)[-1]
-            for group in grouped.values()
-        ]
+        latest_by_stage = {parse_stage(trace): trace for trace in selected}
+        selected = list(latest_by_stage.values())
 
     selected.sort(key=lambda item: (STAGE_ORDER.get(parse_stage(item), 99), item.name))
     return selected, load_server_args(trace_dir)

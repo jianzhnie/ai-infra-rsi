@@ -1,9 +1,8 @@
-#!/usr/bin/env python3
 # Copyright (c) Meta Platforms, Inc. and affiliates.
 # All rights reserved.
 #
 # This source code is licensed under the BSD-style license found in the
-# ../references/torchtitan/LICENSE file bundled with this script.
+# .agents/skills/llm-torch-profiler-analysis/references/torchtitan/LICENSE file.
 
 """Compact CUDA-graph replay streams without changing measured GPU slices.
 
@@ -19,8 +18,8 @@ use the unmodified trace, although interval metrics are unchanged because the
 compactor does not alter measured slices.
 
 Example:
-    python3 compact_cuda_graph_trace.py input.json.gz -o output.json.gz
-    python3 compact_cuda_graph_trace.py trace_directory --merge-pp-ranks
+    python3 -m autoresearch.profile_analyzer compact input.json.gz -o output.json.gz
+    python3 -m autoresearch.profile_analyzer compact trace_directory --merge-pp-ranks
 """
 
 from __future__ import annotations
@@ -37,6 +36,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+from .trace_io import load_trace_json
 
 SLICE_CATEGORIES = {"kernel", "Kernel", "gpu_memcpy", "gpu_memset"}
 METADATA_NAMES = {"thread_name", "thread_sort_index"}
@@ -123,18 +124,10 @@ class PPAnnotationBlock:
 
 
 def _load_trace(path: Path) -> dict[str, Any]:
-    """Load a JSON or gzip-compressed JSON trace.
-
-    Args:
-        path: Trace path ending in ``.json`` or ``.json.gz``.
-
-    Returns:
-        Parsed trace object.
-    """
-
-    opener = gzip.open if path.suffix == ".gz" else open
-    with opener(path, "rt", encoding="utf-8") as handle:
-        return json.load(handle)
+    trace = load_trace_json(path)
+    if not isinstance(trace, dict) or not isinstance(trace.get("traceEvents"), list):
+        raise ValueError(f"{path}: expected an object with a traceEvents list")
+    return trace
 
 
 def _save_trace(trace: dict[str, Any], path: Path) -> None:
@@ -883,10 +876,7 @@ def compact_trace(
             "identical GPU annotations coalesced; per-kernel CUDA graph "
             "annotations converted to lane-local spans"
         ),
-        "source": (
-            ".agents/skills/llm-torch-profiler-analysis/scripts/"
-            "compact_cuda_graph_trace.py"
-        ),
+        "source": "autoresearch/profile_analyzer/compact.py",
     }
     summary = _validate_compaction(original_events, retained, assignments)
     summary["gpu_flow_endpoints_mapped"] = flow_events_mapped
@@ -1650,10 +1640,12 @@ def _default_merged_output(input_path: Path) -> Path:
     return directory / "pp_traces_merged_compacted.json.gz"
 
 
-def main() -> None:
+def main(argv: list[str]) -> None:
     """Run CUDA graph stream compaction and print verification results."""
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(
+        prog="python3 -m autoresearch.profile_analyzer compact", description=__doc__
+    )
     parser.add_argument(
         "input",
         type=Path,
@@ -1668,7 +1660,7 @@ def main() -> None:
     parser.add_argument(
         "--overwrite", action="store_true", help="Replace an existing output"
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     output = args.output or (
         _default_merged_output(args.input)
@@ -1685,22 +1677,18 @@ def main() -> None:
             parser.error(
                 "output must not replace an input trace, even with --overwrite"
             )
-    if args.merge_pp_ranks:
-        try:
+    try:
+        if args.merge_pp_ranks:
             compacted, summary = merge_pp_traces(
                 [_load_trace(path) for path in input_paths]
             )
-        except ValueError as error:
-            parser.error(str(error))
-        inputs: str | list[str] = [str(path) for path in input_paths]
-    else:
-        if args.input.is_dir():
-            parser.error("input must be a trace file without --merge-pp-ranks")
-        compacted, summary = compact_trace(_load_trace(args.input))
-        inputs = str(args.input)
+            inputs: str | list[str] = [str(path) for path in input_paths]
+        else:
+            if args.input.is_dir():
+                parser.error("input must be a trace file without --merge-pp-ranks")
+            compacted, summary = compact_trace(_load_trace(args.input))
+            inputs = str(args.input)
+    except (OSError, EOFError, ValueError) as error:
+        parser.error(str(error))
     _save_trace(compacted, output)
     print(json.dumps({"input": inputs, "output": str(output), **summary}, indent=2))
-
-
-if __name__ == "__main__":
-    main()

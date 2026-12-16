@@ -46,7 +46,7 @@ description: Build, debug, and interpret GPU kernel microbenchmarks for CUDA, RO
   hot-cache result using the production reuse pattern; a large total footprint
   alone does not prove that every access misses cache.
 - On ROCm, use supported HIP event or graph timing instead of CUDA CUPTI.
-  [graph_replay_benchmark.py](benchmarks/graph_replay_benchmark.py) demonstrates
+  [graph_replay_benchmark.py](../../../autoresearch/benchmarks/graph_replay_benchmark.py) demonstrates
   rotating weights on CUDA/ROCm. Size its footprint for the actual device and
   validate the cache assumption; the example's fixed size is not universal.
 - Account for the memory path: local-device, peer-GPU and mapped host reads do
@@ -135,14 +135,14 @@ reference checks, actual timer selection and reproducible result export.
 
 ## Included Examples
 
-- Use [benchmarks/cupti_microbenchmark.py](benchmarks/cupti_microbenchmark.py)
+- Use [cupti_microbenchmark.py](../../../autoresearch/benchmarks/cupti_microbenchmark.py)
   as a minimal single-GPU FlashInfer CUPTI timing pattern.
 - Use
-  [benchmarks/graph_replay_benchmark.py](benchmarks/graph_replay_benchmark.py)
+  [graph_replay_benchmark.py](../../../autoresearch/benchmarks/graph_replay_benchmark.py)
   as a graph-replay timing pattern over rotating buffers sized past the
   last-level cache — the ROCm/HIP default, also usable on CUDA.
 - Use
-  [benchmarks/multi_gpu_gemm_rs.py](benchmarks/multi_gpu_gemm_rs.py) as a
+  [multi_gpu_gemm_rs.py](../../../autoresearch/benchmarks/multi_gpu_gemm_rs.py) as a
   minimal distributed CUDA-graph timing pattern.
 
 These are upstream templates, not validated benchmarks for the target project.

@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / ".agents/skills/shell-check/scripts/check-shell-scripts.sh"
+SCRIPT = ROOT / "autoresearch/tools/check-shell-scripts.sh"
 
 
 class ShellCheckTests(unittest.TestCase):

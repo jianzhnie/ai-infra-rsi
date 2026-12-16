@@ -50,9 +50,7 @@ class CheckFlowTests(unittest.TestCase):
             "    def test_source_is_formatted(self):\n"
             "        self.assertEqual(Path('scripts/example.py').read_text(), 'value = 1\\n')\n"
         )
-        shell = (
-            self.project / ".agents/skills/shell-check/scripts/check-shell-scripts.sh"
-        )
+        shell = self.project / "autoresearch/tools/check-shell-scripts.sh"
         shell.parent.mkdir(parents=True)
         shell.write_text("echo 'Shell verification completed'\n")
         self.bin = self.project / "bin"
@@ -126,9 +124,7 @@ class CheckFlowTests(unittest.TestCase):
 
     def test_failed_shell_check_returns_failure_after_python_checks(self) -> None:
         self.source.write_text("value = 1\n")
-        shell = (
-            self.project / ".agents/skills/shell-check/scripts/check-shell-scripts.sh"
-        )
+        shell = self.project / "autoresearch/tools/check-shell-scripts.sh"
         shell.write_text("exit 7\n")
         result = self.run_checks("--check")
         self.assertEqual(result.returncode, 1)

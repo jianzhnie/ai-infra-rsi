@@ -54,7 +54,7 @@ flowchart TD
 | 执行方法 | `.agents/skills/<name>/SKILL.md` | 任务输入、关键操作、验证和交付要求 |
 | 角色分工 | `.agents/roles/` | 通用调试与性能分析角色 |
 | 自动化 | `scripts/`、`.claude/hooks/` | 可重复检查、事件处理与可选通知 |
-| 离线诊断 | `autoresearch/profile_analyzer/`、`autoresearch/performance/` 与 Skill 附属脚本 | 前者分析 PyTorch trace，后者按领域汇总离线记录并提供共享数值/findings；均不提供训练或服务执行器 |
+| 离线诊断 | [分析工具](../autoresearch/README.md) | 按 rank 或 Kernel 分析 PyTorch trace，比较数值日志，按领域汇总离线记录 |
 | 验证 | `tests/`、`.github/workflows/` | 资源布局、脚本行为和持续检查 |
 | 领域知识 | `docs/` | 工程实践、诊断参考与调研依据 |
 
@@ -78,6 +78,7 @@ agent-rsi-infra/
 │   ├── skills -> ../.agents/skills
 │   ├── hooks/ / scripts/      # 可选运行资源
 │   └── settings.example.json  # 配置模板
+├── autoresearch/              # Skill 工具、微基准与离线分析
 ├── scripts/check.py           # 本地与 CI 共用检查入口
 ├── tests/
 └── docs/                      # 设计、工程标准与领域参考
@@ -99,7 +100,7 @@ agent-rsi-infra/
 - 跨框架方法：Kernel 微基准、Triton 开发、离线 profiler 分析。
 - 框架专项：保留目标框架名称、版本依据、源码路径和依赖，不能将某个项目的内部契约推广为通用规范。
 
-`SKILL.md` 保留适用条件和关键决策；长资料放 `references/`，可复用程序放 `scripts/`，只在确有用途时增加目录。安装外部技能时保留完整资源和许可，来源与本地适配写入 `UPSTREAM.md`。索引不代表每项能力都已完成设备验证。
+`SKILL.md` 保留适用条件和关键决策；长资料放 `references/`，本仓维护的 Skill 程序按用途放入 `autoresearch/`，只在确有用途时增加目录。安装外部技能时保留完整资源和许可，来源与本地适配写入 `UPSTREAM.md`。索引不代表每项能力都已完成设备验证。
 
 自动发现与执行授权分开：读取技能不代表允许安装依赖、启动服务、占用 GPU、运行远程任务或发布 PR。保留已有显式调用策略。角色文件只定义分工，是否委派仍由当前任务与运行环境决定。交接输入、输出证据和升级条件见 [Agent 协作契约](../CONTRIBUTING.md#agent-协作契约)。
 

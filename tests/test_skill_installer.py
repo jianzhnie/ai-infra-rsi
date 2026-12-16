@@ -1,31 +1,20 @@
 """Exercise complete skill imports using local fixtures, never GitHub services."""
 
 import contextlib
-import importlib.util
 import io
 import json
 import os
 import shutil
 import subprocess
-import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+from autoresearch.skill_installer import install as installer
+
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPTS = ROOT / ".agents/skills/install-skill-from-github/scripts"
-sys.path.insert(0, str(SCRIPTS))
-try:
-    spec = importlib.util.spec_from_file_location(
-        "repository_skill_installer", SCRIPTS / "install-skill-from-github.py"
-    )
-    installer = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = installer
-    spec.loader.exec_module(installer)
-finally:
-    sys.path.pop(0)
 
 
 class InstallerTests(unittest.TestCase):

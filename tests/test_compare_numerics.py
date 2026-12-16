@@ -1,20 +1,14 @@
 """Exercise offline diagnosis with synthetic logs, without torch or a model."""
 
-import importlib.util
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1]
-    / ".agents/skills/training-inference-change/scripts/compare_numerics.py"
-)
-spec = importlib.util.spec_from_file_location("offline_compare_numerics", SCRIPT)
-compare = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = compare
-spec.loader.exec_module(compare)
+from autoresearch.numerics import compare_numerics as compare
+
+SCRIPT = Path(compare.__file__)
 
 
 def log(key="layers.0/op_0_mul", *, mean="0.0", phase="forward", output_hash="4.0"):

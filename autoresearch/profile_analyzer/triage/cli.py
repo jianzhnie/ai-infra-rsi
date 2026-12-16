@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import argparse
-import sys
 from collections import defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 
-import triage_kernel_helpers as kernel_helpers
-import triage_overlap_helpers as overlap_helpers
-from profile_common import (
+from . import kernels as kernel_helpers
+from . import overlap as overlap_helpers
+from .common import (
+    STAGE_ORDER,
     discover_trace_targets,
+    extract_trace_events,
     framework_display_name,
     load_server_args,
     load_trace_json,
@@ -25,7 +27,7 @@ MAPPING_KERNEL_SAMPLE_LIMIT_PER_NAME = 16
 
 def build_triage_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="analyze_llm_torch_profile.py",
+        prog="python3 -m autoresearch.profile_analyzer triage",
         description=(
             "Compact LLM torch-profiler triage entrypoint for SGLang, vLLM, "
             "TensorRT-LLM, and TokenSpeed. "
@@ -119,7 +121,32 @@ def resolve_profile_targets(
     return traces, server_args, resolved_framework
 
 
-def build_mapping_kernel_map(trace_paths: Sequence[Path], framework: str) -> dict:
+@dataclass
+class KernelTrace:
+    default_stage: str
+    groups: dict[str, list[kernel_helpers.KernelEvent]]
+    cpu_ops: dict[int, kernel_helpers.TimedEventIndex]
+    launches: dict[int, kernel_helpers.TimedEventIndex]
+    frames: dict[tuple[str, str], list[kernel_helpers.PythonFrame]]
+    total_us: float
+
+
+def read_kernel_trace(path: Path) -> KernelTrace:
+    kernels, cpu_ops, frames, launches, _, _ = kernel_helpers.extract_trace_data(
+        load_trace_json(path)
+    )
+    stage = parse_stage(path)
+    return KernelTrace(
+        stage,
+        kernel_helpers.group_kernels_by_stage(kernels, stage),
+        kernel_helpers.build_cpu_op_index(cpu_ops),
+        kernel_helpers.build_launch_index(launches),
+        frames,
+        sum(kernel.dur for kernel in kernels),
+    )
+
+
+def build_mapping_kernel_map(traces: Iterable[KernelTrace], framework: str) -> dict:
     stage_site_stats = defaultdict(
         lambda: defaultdict(lambda: defaultdict(kernel_helpers.MappingSiteAggregate))
     )
@@ -129,20 +156,9 @@ def build_mapping_kernel_map(trace_paths: Sequence[Path], framework: str) -> dic
     )
     global_kernel_categories: dict[str, str] = {}
 
-    for trace_path in trace_paths:
-        trace = load_trace_json(trace_path)
-        kernels, cpu_ops, python_frames, launch_events, _, _ = (
-            kernel_helpers.extract_trace_data(trace)
-        )
-        if not kernels:
-            continue
-        cpu_ops_by_external_id = kernel_helpers.build_cpu_op_index(cpu_ops)
-        launches_by_correlation = kernel_helpers.build_launch_index(launch_events)
+    for trace in traces:
         site_context_cache = {}
-        default_stage = parse_stage(trace_path)
-        for stage, stage_kernels in kernel_helpers.group_kernels_by_stage(
-            kernels, default_stage
-        ).items():
+        for stage, stage_kernels in trace.groups.items():
             sampled_stage_kernels = (
                 stage_kernels
                 if framework == "sglang"
@@ -150,9 +166,9 @@ def build_mapping_kernel_map(trace_paths: Sequence[Path], framework: str) -> dic
             )
             local_site_stats = kernel_helpers.aggregate_kernel_sites(
                 sampled_stage_kernels,
-                cpu_ops_by_external_id,
-                python_frames,
-                launches_by_correlation=launches_by_correlation,
+                trace.cpu_ops,
+                trace.frames,
+                launches_by_correlation=trace.launches,
                 site_context_cache=site_context_cache,
             )
             kernel_categories = {
@@ -176,7 +192,7 @@ def build_mapping_kernel_map(trace_paths: Sequence[Path], framework: str) -> dic
 
 
 def stage_index(stage: str) -> int:
-    return {"extend": 0, "prefill": 0, "decode": 1, "all": 2}.get(stage, 99)
+    return STAGE_ORDER.get(stage, 99)
 
 
 def sample_kernels_for_mapping(
@@ -236,10 +252,7 @@ def build_overlap_stage_bundle_map(
         trace_paths, key=lambda item: (stage_index(parse_stage(item)), item.name)
     ):
         trace_json = load_trace_json(trace_path)
-        raw_events = trace_json.get(
-            "traceEvents",
-            trace_json if isinstance(trace_json, list) else [],
-        )
+        raw_events = extract_trace_events(trace_json)
         events, pid = overlap_helpers.extract_kernel_events(trace_json, pid_substring)
         if not events:
             continue
@@ -426,39 +439,34 @@ def run_triage(args: argparse.Namespace) -> int:
             framework=args.framework,
         )
 
-    mapping_kernel_map = build_mapping_kernel_map(mapping_traces, mapping_framework)
+    # Reuse indexes for a single file without retaining a directory of large traces.
+    if single_trace_mode and len(formal_traces) == 1:
+        shared = read_kernel_trace(formal_traces[0])
+        mapping_inputs = formal_inputs = [shared]
+    else:
+        mapping_inputs = map(read_kernel_trace, mapping_traces)
+        formal_inputs = map(read_kernel_trace, formal_traces)
+    mapping_kernel_map = build_mapping_kernel_map(mapping_inputs, mapping_framework)
 
     kernel_rows_rendered: list[dict] = []
     fuse_rows_rendered: list[dict] = []
     formal_stage_payloads: dict[str, dict] = {}
 
-    for formal_trace in formal_traces:
-        trace = load_trace_json(formal_trace)
-        kernels, cpu_ops, python_frames, launch_events, _, _ = (
-            kernel_helpers.extract_trace_data(trace)
-        )
-        if not kernels:
-            continue
-        default_stage = parse_stage(formal_trace)
-        stage_groups = kernel_helpers.group_kernels_by_stage(kernels, default_stage)
-        formal_cpu_ops_by_external_id = kernel_helpers.build_cpu_op_index(cpu_ops)
-        formal_launches_by_correlation = kernel_helpers.build_launch_index(
-            launch_events
-        )
+    for trace in formal_inputs:
+        stage_groups = trace.groups
         formal_site_context_cache = {}
         for stage_name, stage_kernels in stage_groups.items():
             local_site_stats = kernel_helpers.aggregate_kernel_sites(
                 stage_kernels,
-                formal_cpu_ops_by_external_id,
-                python_frames,
-                launches_by_correlation=formal_launches_by_correlation,
+                trace.cpu_ops,
+                trace.frames,
+                launches_by_correlation=trace.launches,
                 site_context_cache=formal_site_context_cache,
             )
             formal_stage_payloads[stage_name] = kernel_helpers.build_stage_payload(
                 local_site_stats,
                 {kernel.canonical_name: kernel.category for kernel in stage_kernels},
             )
-        trace_total_us = sum(kernel.dur for kernel in kernels)
         for stage in sorted(stage_groups, key=stage_index):
             stage_kernels = stage_groups[stage]
             if not stage_kernels:
@@ -466,8 +474,8 @@ def run_triage(args: argparse.Namespace) -> int:
             total_us = sum(kernel.dur for kernel in stage_kernels)
             if (
                 stage == "all"
-                and default_stage == "all"
-                and kernel_helpers.pct(total_us, trace_total_us) < MIN_RENDER_SHARE_PCT
+                and trace.default_stage == "all"
+                and kernel_helpers.pct(total_us, trace.total_us) < MIN_RENDER_SHARE_PCT
             ):
                 continue
             kernel_stats = kernel_helpers.aggregate(
@@ -627,25 +635,5 @@ def run_triage(args: argparse.Namespace) -> int:
     return 0
 
 
-def main(argv: Sequence[str] | None = None) -> int:
-    argv = list(argv or sys.argv[1:])
-    triage_parser = build_triage_parser()
-
-    if not argv or argv[0] in {"-h", "--help"}:
-        triage_parser.print_help()
-        return 0
-
-    if argv[0] == "triage":
-        argv = argv[1:]
-    elif not argv[0].startswith("-"):
-        triage_parser.error(
-            "This skill exposes only the triage workflow. "
-            "Use single-trace mode (--input/--url) or mapping+formal two-trace mode."
-        )
-        return 2
-
+def main(argv: Sequence[str]) -> int:
     return run_triage(parse_triage_args(argv))
-
-
-if __name__ == "__main__":
-    raise SystemExit(main(sys.argv[1:]))

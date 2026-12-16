@@ -1,6 +1,6 @@
 """Offline profiler inputs reject live capture and keep trace failures visible."""
 
-import importlib.util
+import gzip
 import json
 import subprocess
 import sys
@@ -9,14 +9,7 @@ from unittest.mock import patch
 
 import pytest
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1]
-    / ".agents/skills/llm-torch-profiler-analysis/scripts/profile_common.py"
-)
-spec = importlib.util.spec_from_file_location("profiler_common_regression", SCRIPT)
-helpers = importlib.util.module_from_spec(spec)
-sys.modules[spec.name] = helpers
-spec.loader.exec_module(helpers)
+from autoresearch.profile_analyzer.triage import common as helpers
 
 
 def test_trace_discovery_does_not_hide_programming_errors(tmp_path: Path) -> None:
@@ -42,7 +35,8 @@ def test_cli_rejects_online_or_missing_inputs(options: list[str]) -> None:
     result = subprocess.run(
         [
             sys.executable,
-            str(SCRIPT.parent / "analyze_llm_torch_profile.py"),
+            "-m",
+            "autoresearch.profile_analyzer",
             "triage",
             *options,
         ],
@@ -82,7 +76,8 @@ def test_cli_analyzes_local_trace_without_changing_input(tmp_path: Path) -> None
         result = subprocess.run(
             [
                 sys.executable,
-                str(SCRIPT.parent / "analyze_llm_torch_profile.py"),
+                "-m",
+                "autoresearch.profile_analyzer",
                 "triage",
                 "--framework",
                 "sglang",
@@ -105,3 +100,60 @@ def test_local_framework_detection_never_contacts_server(tmp_path: Path) -> None
     )
     assert helpers.resolve_framework("vllm", input_path=trace_path) == "vllm"
     assert helpers.resolve_framework("auto", input_path=trace_path) == "sglang"
+
+
+def test_dual_trace_accepts_gzipped_event_lists(tmp_path: Path) -> None:
+    path = tmp_path / "sglang.trace.json.gz"
+    event = {
+        "ph": "X",
+        "cat": "kernel",
+        "name": "matmul",
+        "ts": 100,
+        "dur": 20,
+        "pid": 0,
+        "tid": 0,
+        "args": {"device": 0, "stream": 7},
+    }
+    with gzip.open(path, "wt", encoding="utf-8") as stream:
+        json.dump([event], stream)
+    output = subprocess.check_output(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.profile_analyzer",
+            "triage",
+            "--mapping-input",
+            str(path),
+            "--formal-input",
+            str(path),
+        ],
+        text=True,
+        timeout=10,
+    )
+    assert "matmul" in output
+
+
+def test_bundle_collects_triage_reports_without_numpy(tmp_path: Path) -> None:
+    report = tmp_path / "model" / "analysis_sglang.txt"
+    report.parent.mkdir()
+    report.write_text("Triage View\nKernel: matmul\n")
+    output = tmp_path / "bundle.md"
+    subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.profile_analyzer",
+            "bundle",
+            "--analysis-root",
+            str(tmp_path),
+            "--output",
+            str(output),
+        ],
+        check=True,
+        timeout=10,
+    )
+    markdown = output.read_text()
+    assert "matmul" in markdown
+    assert "SGLang" in markdown

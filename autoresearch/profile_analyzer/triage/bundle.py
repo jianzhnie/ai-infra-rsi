@@ -8,23 +8,21 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-FRAMEWORK_LABELS = {
-    "sglang": "SGLang",
-    "vllm": "vLLM",
-    "trtllm": "TensorRT-LLM",
-    "tokenspeed": "TokenSpeed",
-}
+from .common import FRAMEWORK_LABELS
 
-FRAMEWORK_ORDER = {"sglang": 0, "vllm": 1, "trtllm": 2, "tokenspeed": 3}
+FRAMEWORK_ORDER = {
+    name: index for index, name in enumerate(FRAMEWORK_LABELS) if name != "auto"
+}
 
 
 def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
+        prog="python3 -m autoresearch.profile_analyzer bundle",
         description=(
             "Render multiple profiler triage text outputs into one markdown file. "
             "Input files are expected to be the existing analysis_*.txt outputs "
-            "already emitted by analyze_llm_torch_profile.py."
-        )
+            "already emitted by python -m autoresearch.profile_analyzer triage."
+        ),
     )
     parser.add_argument(
         "--analysis-root",
@@ -51,6 +49,7 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
         help="Top-level markdown title.",
     )
     parser.add_argument(
+        "-o",
         "--output",
         type=str,
         default=None,
@@ -256,7 +255,3 @@ def main(argv: Sequence[str] | None = None) -> int:
     else:
         print(markdown, end="")
     return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

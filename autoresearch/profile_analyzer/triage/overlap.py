@@ -9,8 +9,8 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-import triage_kernel_helpers as kernel_helpers
-from profile_common import (
+from . import kernels as kernel_helpers
+from .common import (
     coerce_optional_int,
     contains_any_keyword,
     extract_trace_events,
@@ -454,17 +454,6 @@ def extract_thread_names(events: Sequence[dict]) -> dict[tuple[str, str], str]:
     return mapping
 
 
-def build_correlation_external_lookup(raw_events: Sequence[dict]) -> dict[int, int]:
-    lookup: dict[int, int] = {}
-    for event in raw_events:
-        args = event.get("args", {}) or {}
-        correlation = coerce_optional_int(args.get("correlation"))
-        external_id = coerce_optional_int(args.get("External id"))
-        if correlation is not None and external_id is not None:
-            lookup[correlation] = external_id
-    return lookup
-
-
 def extract_kernel_events(
     trace: dict, pid_substring: str | None
 ) -> tuple[list[KernelEvent], str | None]:
@@ -472,7 +461,7 @@ def extract_kernel_events(
     # overlap analysis can stay focused on stream timing instead of trace noise.
     raw_events = extract_trace_events(trace)
     thread_names = extract_thread_names(raw_events)
-    correlation_external = build_correlation_external_lookup(raw_events)
+    correlation_external = kernel_helpers.build_correlation_external_lookup(raw_events)
     (
         annotations_by_external_id,
         gpu_stage_annotations,
@@ -736,10 +725,6 @@ def scope_chain_key(scope_chain: Sequence[str]) -> str | None:
     return " -> ".join(trimmed)
 
 
-def normalize_match_text(text: object) -> str:
-    return re.sub(r"[^0-9A-Za-z]+", "", normalize_text(text)).lower()
-
-
 def source_scope_priority(scope: str | None) -> int:
     normalized = canonicalize_python_scope_name(scope or "")
     if not normalized or normalized == "unmapped":
@@ -764,46 +749,13 @@ def source_scope_priority(scope: str | None) -> int:
     return 0
 
 
-def kernel_alias_token_groups(kernel_name: str) -> list[tuple[str, ...]]:
-    lowered = normalize_match_text(kernel_name)
-    groups: list[tuple[str, ...]] = []
-    if "flashattnfwdcombine" in lowered:
-        groups.append(
-            (
-                "flashattnfwdsm90",
-                "flashattnvarlenfunc",
-                "vllmflashattnflashattninterface",
-                "vllmfa3cfwd",
-            )
-        )
-    if "kernelmha" in lowered:
-        groups.append(
-            (
-                "maskedmultiheadattentionkernel",
-                "attentioninplace",
-                "attentionbackendtrtllm",
-            )
-        )
-    if "applybiasropeupdatekvcachev2" in lowered:
-        groups.append(
-            (
-                "fusedqknormropekernel",
-                "applyqknormrope",
-                "modelingqwen3py98applyqknormrope",
-            )
-        )
-    if lowered.startswith("memset"):
-        groups.append(("memset",))
-    return groups
-
-
 def source_stats_lookup_text(kernel_name: str, stats: KernelSourceStats | None) -> str:
     parts = [kernel_name]
     if stats:
         parts.append(str(stats.best_scope or ""))
         parts.append(str(stats.best_chain or ""))
         parts.append(str(stats.best_launch_op or ""))
-    return normalize_match_text(" ".join(parts))
+    return kernel_helpers.normalize_match_text(" ".join(parts))
 
 
 def relaxed_source_stats_lookup(
@@ -831,7 +783,7 @@ def relaxed_source_stats_lookup(
     if best_key:
         return source_map.get(best_key)
 
-    lowered_compact = normalize_match_text(kernel_name)
+    lowered_compact = kernel_helpers.normalize_match_text(kernel_name)
     if len(lowered_compact) >= 96:
 
         def common_prefix_len(left: str, right: str) -> int:
@@ -845,7 +797,7 @@ def relaxed_source_stats_lookup(
         best_key = None
         best_score = -1
         for candidate_key in source_map:
-            candidate_compact = normalize_match_text(candidate_key)
+            candidate_compact = kernel_helpers.normalize_match_text(candidate_key)
             if len(candidate_compact) < 96:
                 continue
             prefix_len = common_prefix_len(lowered_compact, candidate_compact)
@@ -863,7 +815,7 @@ def relaxed_source_stats_lookup(
         if best_key:
             return source_map.get(best_key)
 
-    alias_groups = kernel_alias_token_groups(kernel_name)
+    alias_groups = kernel_helpers.kernel_alias_token_groups(kernel_name)
     if not alias_groups:
         return None
     best_key = None
@@ -1251,7 +1203,9 @@ def build_kernel_source_map(
         mapping_bundle.raw_events,
         target_external_ids=target_external_ids or None,
     )
-    correlation_external = build_correlation_external_lookup(mapping_bundle.raw_events)
+    correlation_external = kernel_helpers.build_correlation_external_lookup(
+        mapping_bundle.raw_events
+    )
     launch_contexts_by_correlation = build_launch_contexts(mapping_bundle.raw_events)
     fallback_queries = [
         (event.idx, event.ts)

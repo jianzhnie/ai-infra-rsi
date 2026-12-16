@@ -4,29 +4,11 @@
 
 from autoresearch.profile_analyzer import memory, pipeline, taxonomy
 from autoresearch.profile_analyzer import overview as run_overview
-
-SHORT = {
-    "gc": "gc",
-    "allocator_cache_release": "cache-release",
-    "device_sync_event_wait": "sync-wait",
-    "blocking_allocation": "blocking-alloc",
-    "host_device_copy_wait": "h<->d-copy",
-    "comm_host_call": "comm-host",
-    "data_loading": "data-load",
-    "checkpoint_io": "ckpt-io",
-    "optimizer_cpu_step": "optim-cpu",
-    "kernel_launch_bound": "launch-bound",
-    "python_other": "py-other",
-}
+from autoresearch.profile_analyzer.overview import SHORT, trunc
 
 
 def s_(us):
     return f"{us / 1000000.0:.2f}"
-
-
-def trunc(s, n):
-    s = str(s)
-    return s if len(s) <= n else s[: n - 3] + "..."
 
 
 def coverage(run):

@@ -1,10 +1,10 @@
 # CUDA Graph trace 可视化
 
-当 graph replay 产生大量单 Kernel stream 行时，使用 [compact_cuda_graph_trace.py](../scripts/compact_cuda_graph_trace.py) 整理 Perfetto 泳道；仅依赖 Python 标准库，不采集 trace、不连接服务。
+当 graph replay 产生大量单 Kernel stream 行时，使用 [compact 子命令](../../../../autoresearch/profile_analyzer/compact.py) 整理 Perfetto 泳道；仅依赖 Python 标准库，不采集 trace、不连接服务。
 
 ```bash
-python3 <skill-directory>/scripts/compact_cuda_graph_trace.py input.json.gz -o view.json.gz
-python3 <skill-directory>/scripts/compact_cuda_graph_trace.py trace_directory --merge-pp-ranks -o merged.json.gz
+python3 -m autoresearch.profile_analyzer compact input.json.gz -o view.json.gz
+python3 -m autoresearch.profile_analyzer compact trace_directory --merge-pp-ranks -o merged.json.gz
 ```
 
 输入为 PyTorch Chrome trace JSON 对象（含 `traceEvents`），支持 `.json`/`.json.gz`。GPU slice 需有合法 `pid/tid/ts/dur/args.stream`，原始 `tid` 应等于 stream；不兼容格式应报告，不能靠修改原 trace 伪造。

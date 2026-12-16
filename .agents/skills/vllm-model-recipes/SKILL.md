@@ -62,9 +62,7 @@ case; do not substitute `meta.slug` or a display title. For example,
 Recipe JSON is often over 20 KB, mostly the `guide`. Instead of printing it,
 read only what the request needs: each step below returns the paths for the
 next, so stop once the request is answered. Commands need `curl` and `jq`.
-[scripts/read_recipe.sh](scripts/read_recipe.sh) is in this skill's directory;
-the examples use its path from this repository root. Resolve that path
-from the installed skill directory when using the skill elsewhere.
+[read-vllm-recipe.sh](../../../autoresearch/tools/read-vllm-recipe.sh) is part of this repository. Run the examples from its root.
 
 ### Search the catalog
 
@@ -95,10 +93,10 @@ concluding the recipe is missing.
 Save the recipe JSON to a file and summarize it:
 
 ```bash
-read_recipe=.agents/skills/vllm-model-recipes/scripts/read_recipe.sh
+read_recipe=autoresearch/tools/read-vllm-recipe.sh
 recipe=$(mktemp)
 curl -fsSL https://recipes.vllm.ai/Qwen/Qwen3.8-27B.json -o "$recipe"
-"$read_recipe" "$recipe"
+bash "$read_recipe" "$recipe"
 ```
 
 `default` is the recommended hardware, strategy, and variant; `hardware` maps
@@ -141,7 +139,7 @@ The script prints every matching section with its subsections and fails when
 a section matches nothing:
 
 ```bash
-"$read_recipe" "$recipe" prerequisites troubleshooting
+bash "$read_recipe" "$recipe" prerequisites troubleshooting
 ```
 
 Query other fields with `jq` on the saved file, such as `features.<name>`,

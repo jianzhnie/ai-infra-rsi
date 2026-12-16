@@ -15,12 +15,12 @@ description: 离线分析 LLM 的 PyTorch profiler trace，汇总 Kernel 耗时�
 
 # LLM Torch Profiler 分析
 
-默认读取本地已有 trace，不连接服务。先确认框架、版本、采集配置、rank、负载及是否启用 graph/compile。工具需要 Python 3.10+；按安装目录定位脚本，不依赖作者的主机或容器路径。
+默认读取本地已有 trace，不连接服务。先确认框架、版本、采集配置、rank、负载及是否启用 graph/compile。工具需要 Python 3.10+；从本仓根目录运行[分析入口](../../../autoresearch/profile_analyzer/triage/cli.py)。
 
 ## 离线使用
 
 ```bash
-python <skill-directory>/scripts/analyze_llm_torch_profile.py triage \
+python3 -m autoresearch.profile_analyzer triage \
   --framework sglang --input /path/to/trace.json.gz
 ```
 

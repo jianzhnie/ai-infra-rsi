@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Literal
 
 ROOT = Path(__file__).resolve().parents[1]
-PYTHON_PATHS = ["scripts", "tests", ".agents/skills", "autoresearch"]
+PYTHON_PATHS = ["scripts", "tests", "autoresearch"]
 DEFAULT_TIMEOUT = 300.0
 
 
@@ -53,7 +53,7 @@ def _commands(fix: bool) -> list[tuple[str, list[str]]]:
         ),
         (
             "shell",
-            ["bash", ".agents/skills/shell-check/scripts/check-shell-scripts.sh"],
+            ["bash", "autoresearch/tools/check-shell-scripts.sh"],
         ),
     ]
 

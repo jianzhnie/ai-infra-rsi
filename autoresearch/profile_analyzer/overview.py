@@ -196,11 +196,11 @@ def host_line(r):
     ]
     top = ""
     if cl and cl[0][1]["top_frames"]:
-        top = f"; top frame: {_trunc(cl[0][1]['top_frames'][0]['frame'], 70)}"
+        top = f"; top frame: {trunc(cl[0][1]['top_frames'][0]['frame'], 70)}"
     return f"  {rlabel(r)}: host stall {b['host_total'] / 1000000.0:.1f} s = {pct(b['host_total'], w):.1f}% of step: {' | '.join(parts)}{top}"
 
 
-def _trunc(s, n):
+def trunc(s, n):
     s = str(s)
     return s if len(s) <= n else s[: n - 3] + "..."
 
@@ -210,7 +210,7 @@ def coverage_brief(run):
     rs = ok_ranks(run)
     ev = cov.get("events", {})
 
-    s = f"coverage: {int(len(rs)):d} of {cov.get('world_size') or '?'!s} ranks {_trunc(cov.get('ranks_profiled'), 60)!s}"
+    s = f"coverage: {int(len(rs)):d} of {cov.get('world_size') or '?'!s} ranks {trunc(cov.get('ranks_profiled'), 60)!s}"
     if cov.get("pp_size", 1) > 1:
         st = cov.get("pp_stages_covered") or []
         s += f"; PP stages {(','.join(f'pp{int(x):d}' for x in st) if len(st) <= 4 else f'pp{int(st[0]):d}-pp{int(st[-1]):d} ({int(len(st)):d})')!s} of {int(cov['pp_size']):d}"
@@ -225,7 +225,7 @@ def coverage_brief(run):
 
 def _short_frame(name):
     path, func = taxonomy.split_frame(name)
-    return _trunc((f"{path.rsplit('/', 1)[-1]}: {func}") if path else name, 70)
+    return trunc((f"{path.rsplit('/', 1)[-1]}: {func}") if path else name, 70)
 
 
 def memmgmt_lines(run):
@@ -335,7 +335,7 @@ def optimizer_lines(rs):
         return L
     for r, o in off[:4]:
         ind = ", ".join(
-            f"{_trunc(x['frame'], 60)!s} x{int(x['n']):d}"
+            f"{trunc(x['frame'], 60)!s} x{int(x['n']):d}"
             for x in o["offload_indicators"][:2]
         )
         upd = ", ".join(

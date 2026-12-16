@@ -124,6 +124,7 @@ class LayoutTests(unittest.TestCase):
         for doc in [
             ROOT / "README.md",
             ROOT / ".agents/README.md",
+            ROOT / "autoresearch/README.md",
             *sorted((ROOT / ".agents/roles").glob("*.md")),
             ROOT / "AGENTS.md",
             ROOT / "CONTRIBUTING.md",

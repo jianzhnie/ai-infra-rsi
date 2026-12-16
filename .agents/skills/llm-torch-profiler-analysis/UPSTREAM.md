@@ -18,3 +18,5 @@
 收敛为离线工具：删除 run_*_host.sh、probe_llm_server.py 和 make_trtllm_py_executor_override.py；移除 CLI URL/在线采集参数及公共模块中失去调用方的网络与采集代码。原线上工作流改为离线输入与结果说明，不承诺旧在线命令兼容。
 
 参考文件命名整理：upstream-workflow.md → offline-analysis-workflow.md；source-map.md → upstream-source-map.md。仅调整本地文件名及引用。
+
+Kernel、重叠和融合分析位于 `autoresearch/profile_analyzer/triage/`，与多 rank 分析共用 `trace_io.py`。报告汇总位于 `triage/bundle.py`，CUDA Graph 显示副本工具位于 `autoresearch/profile_analyzer/compact.py`。

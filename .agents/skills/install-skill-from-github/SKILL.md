@@ -16,17 +16,17 @@ license: Apache-2.0
 
 # 从 GitHub 安装 Skill
 
-使用 [scripts/install-skill-from-github.py](scripts/install-skill-from-github.py)。默认目标是脚本所属的共享技能目录，即本仓库 `.agents/skills/`；不写入用户的 `~/.codex/skills`。
+使用 [install.py](../../../autoresearch/skill_installer/install.py)。从本仓根目录运行，默认安装到 `.agents/skills/`；不写入用户的 `~/.codex/skills`。
 
 ## 输入与运行
 
 接受仓库与路径，或 GitHub `tree` / `blob/.../SKILL.md` 链接：
 
 ```bash
-python3 <skill-directory>/scripts/install-skill-from-github.py \
+python3 -m autoresearch.skill_installer.install \
   --repo owner/repository --path path/to/skill --ref <commit-or-ref>
 
-python3 <skill-directory>/scripts/install-skill-from-github.py \
+python3 -m autoresearch.skill_installer.install \
   --url https://github.com/owner/repository/blob/main/path/to/skill/SKILL.md
 ```
 

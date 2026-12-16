@@ -258,7 +258,11 @@ def load_rank_obj(path, opts):
 def find_traces(d):
     if os.path.isfile(d):
         return [d]
-    fs = sorted(os.path.join(d, f) for f in os.listdir(d) if parse.is_trace_file(f))
+    fs = sorted(
+        os.path.join(d, f)
+        for f in os.listdir(d)
+        if parse.is_trace_file(f) and os.path.isfile(os.path.join(d, f))
+    )
     if not fs:
         for root, _dirs, files in os.walk(d):
             for f in files:
@@ -630,7 +634,12 @@ def main(argv=None):
     if argv and argv[0] in SUBCOMMANDS:
         sub = argv.pop(0)
     p = argparse.ArgumentParser(
-        prog=f"analyze_profile.py [{'|'.join(SUBCOMMANDS)}]",
+        epilog="""Additional commands (standard library only):
+  triage    Analyze kernel attribution, overlap and fusion
+  compact   Create a CUDA Graph trace for visualization
+  bundle    Combine triage reports into Markdown""",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        prog=f"python3 -m autoresearch.profile_analyzer [{'|'.join(SUBCOMMANDS)}]",
         description="Profile analyzer: conserved per-rank step-time decomposition "
         "(measurements, not verdicts).",
     )

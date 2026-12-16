@@ -18,3 +18,5 @@
 不改写系统的技能安装器，不修改用户的 Codex 全局技能目录。
 
 代码整理：GitHub 请求局部变量改用完整的 request/response 命名；请求目标限制、凭证脱敏和超时契约保持不变。
+
+本仓代码位置为 `autoresearch/skill_installer/`。原始文件名和许可按上游记录保留。

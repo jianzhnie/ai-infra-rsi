@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from profile_common import (
+from .common import (
     coerce_optional_int,
     contains_any_keyword,
     extract_trace_events,

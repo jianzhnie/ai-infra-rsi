@@ -1,18 +1,10 @@
 """GitHub helpers use bounded requests and do not send tokens to arbitrary hosts."""
 
-import importlib.util
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1]
-    / ".agents/skills/install-skill-from-github/scripts/github_utils.py"
-)
-spec = importlib.util.spec_from_file_location("github_helpers", SCRIPT)
-helpers = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(helpers)
+from autoresearch.skill_installer import github_utils as helpers
 
 
 def test_contents_url_encodes_query_and_unicode() -> None:

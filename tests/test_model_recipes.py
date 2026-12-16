@@ -6,10 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-SCRIPT = (
-    Path(__file__).resolve().parents[1]
-    / ".agents/skills/vllm-model-recipes/scripts/read_recipe.sh"
-)
+SCRIPT = Path(__file__).resolve().parents[1] / "autoresearch/tools/read-vllm-recipe.sh"
 
 
 class RecipeTests(unittest.TestCase):
