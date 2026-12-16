@@ -9,13 +9,8 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = Path("docs/skill-catalog.md")
-CONTRACT_FIELDS = (
-    "when_to_use",
-    "preconditions",
-    "workflow",
-    "validation",
-    "deliverables",
-)
+SKILLS = Path(".agents/skills")
+CONTRACTS = Path(".agents/local-skill-contracts.json")
 LABELS = {
     "when_to_use": "适用范围",
     "preconditions": "输入与前置条件",
@@ -23,10 +18,75 @@ LABELS = {
     "validation": "验证",
     "deliverables": "交付证据",
 }
+CONTRACT_FIELDS = tuple(LABELS)
 START = "<!-- BEGIN LOCAL CONTRACT -->"
 END = "<!-- END LOCAL CONTRACT -->"
-FRONTMATTER = re.compile(r"\A(---\r?\n.*?\r?\n---(?:\r?\n|$))", re.S)
+FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.S)
 BLOCK = re.compile(rf"\n?{re.escape(START)}.*?{re.escape(END)}\n?", re.S)
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """Safe YAML loader that rejects ambiguous duplicate mapping keys."""
+
+
+def _construct_unique_mapping(loader, node, deep=False):
+    # Check keys before SafeLoader flattens YAML merge keys. Explicit values
+    # may override merged defaults, but duplicate keys in the authored mapping
+    # itself are almost certainly an authoring error.
+    seen = set()
+    for key_node, _value_node in node.value:
+        if key_node.tag == "tag:yaml.org,2002:merge":
+            continue
+        key = loader.construct_object(key_node, deep=deep)
+        try:
+            duplicate = key in seen
+        except TypeError:
+            # Let SafeLoader raise its normal error for an unhashable key.
+            continue
+        if duplicate:
+            raise yaml.constructor.ConstructorError(
+                "while constructing a mapping",
+                node.start_mark,
+                f"found duplicate key {key!r}",
+                key_node.start_mark,
+            )
+        seen.add(key)
+    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
+
+
+_UniqueKeyLoader.add_constructor(
+    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
+)
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key: {key!r}")
+        result[key] = value
+    return result
+
+
+def load_json_object(path: Path) -> dict[str, object]:
+    """Load a JSON object and reject duplicate keys or unexpected top-level types."""
+    try:
+        value = json.loads(path.read_text(), object_pairs_hook=_unique_json_object)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"Invalid JSON: {error.msg}") from error
+    if not isinstance(value, dict):
+        raise ValueError("Expected a JSON object")
+    return value
+
+
+def parse_metadata(text: str) -> dict:
+    match = FRONTMATTER.match(text)
+    if not match:
+        raise ValueError("Missing frontmatter")
+    metadata = yaml.load(match[1], Loader=_UniqueKeyLoader)
+    if not isinstance(metadata, dict):
+        raise ValueError("Frontmatter must be a mapping")
+    return metadata
 
 
 def render_block(contract: dict) -> str:
@@ -45,45 +105,45 @@ def synchronize_text(text: str, contract: dict) -> str:
     match = FRONTMATTER.match(text)
     if not match:
         raise ValueError("Missing frontmatter")
-    prefix = match[1]
+    prefix = match[0]
     suffix = text[len(prefix) :].lstrip("\n")
     return f"{prefix}\n{render_block(contract)}\n{suffix}"
 
 
 def synchronize_blocks(root: Path = ROOT, *, check: bool = False) -> list[Path]:
-    contracts = json.loads((root / ".agents/local-skill-contracts.json").read_text())
-    stale = []
-    for entry in sorted((root / ".agents/skills").glob("*/SKILL.md")):
+    contracts = load_json_object(root / CONTRACTS)
+    pending = {}
+    for entry in sorted((root / SKILLS).glob("*/SKILL.md")):
         original = entry.read_text()
         expected = synchronize_text(original, contracts[entry.parent.name])
         if original == expected:
             continue
-        stale.append(entry)
-        if not check:
+        pending[entry] = expected
+    if not check:
+        for entry, expected in pending.items():
             entry.write_text(expected)
-    return stale
+    return list(pending)
 
 
 def render_catalog(root: Path = ROOT) -> str:
-    contracts = json.loads((root / ".agents/local-skill-contracts.json").read_text())
+    contracts = load_json_object(root / CONTRACTS)
     lines = [
         "# Skill 清单",
         "",
         "<!-- 由 scripts/sync_skills.py 生成，请勿手工编辑。 -->",
         "",
-        "执行方法以各 SKILL.md 为准，本地边界以 `.agents/local-skill-contracts.json` 为准；"
+        f"执行方法以各 SKILL.md 为准，本地边界以 `{CONTRACTS.as_posix()}` 为准；"
         "任务选择见[路由](skills.md)。状态不表示真实客户端或设备验证通过。",
         "",
         "| Skill | 类型 | 维护状态 | 适用任务 | 来源 |",
         "| --- | --- | --- | --- | --- |",
     ]
     workflows = []
-    for entry in sorted((root / ".agents/skills").glob("*/SKILL.md")):
-        text = entry.read_text()
-        match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
-        if not match:
-            raise ValueError(f"Missing frontmatter: {entry}")
-        metadata = yaml.safe_load(match[1])
+    for entry in sorted((root / SKILLS).glob("*/SKILL.md")):
+        try:
+            metadata = parse_metadata(entry.read_text())
+        except (ValueError, yaml.YAMLError) as error:
+            raise ValueError(f"{entry}: {error}") from error
         name = metadata["name"]
         contract = contracts[name]
         kind = contract.get("kind", "atomic")
@@ -93,11 +153,11 @@ def render_catalog(root: Path = ROOT) -> str:
         if not upstream.exists():
             upstream = entry.parent / "references/UPSTREAM.md"
         source = (
-            f"[上游适配](../.agents/skills/{name}/{upstream.relative_to(entry.parent).as_posix()})"
+            f"[上游适配](../{upstream.relative_to(root).as_posix()})"
             if upstream.exists()
             else "本仓维护"
         )
-        link = f"[{name}](../.agents/skills/{name}/SKILL.md)"
+        link = f"[{name}](../{entry.relative_to(root).as_posix()})"
         lines.append(f"| {link} | {kind} | {status} | {description} | {source} |")
         requires = contract.get("requires_skills", [])
         if requires:
@@ -130,7 +190,8 @@ def main() -> None:
             + "\n".join(details)
             + "\n",
         )
-    if not args.check:
+    if not args.check and catalog_stale:
+        destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_text(expected_catalog)
     print(
         f"Skill outputs synchronized: {len(stale_blocks)} contract block(s) updated."

@@ -20,9 +20,13 @@ def nonnegative_integer(value, label: str, *, positive: bool = False) -> int:
 
 
 def linear_percentile(values: list[float], percentile: float) -> float | None:
-    if not values:
+    return sorted_percentile(sorted(values), percentile)
+
+
+def sorted_percentile(ordered: list[float], percentile: float) -> float | None:
+    """Interpolate a quantile from ascending samples, including an empty series."""
+    if not ordered:
         return None
-    ordered = sorted(values)
     position = (len(ordered) - 1) * percentile
     lower = math.floor(position)
     upper = math.ceil(position)

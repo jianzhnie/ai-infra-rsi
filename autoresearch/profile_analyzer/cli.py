@@ -87,18 +87,13 @@ def save_analysis(path, res, opts):
     if opts.get("no_cache"):
         return
     res["_key"] = _analysis_key(path, opts)
-    for c in parse.cache_paths(path, ANALYSIS_SUFFIX, opts.get("cache_dir")):
+    for target in parse.cache_paths(path, ANALYSIS_SUFFIX, opts.get("cache_dir")):
         try:
-            d = os.path.dirname(c) or "."
-            os.makedirs(d, exist_ok=True)
-            tmp = c + f".tmp{int(os.getpid()):d}"
-            with open(tmp, "w") as f:
-                json.dump(res, f, default=_jsonable)
-            os.replace(tmp, c)
+            with parse.atomic_cache_file(target) as output:
+                json.dump(res, output, default=_jsonable)
             return
         except OSError as error:
-            logger.debug(f"Cannot write analysis cache {c}: {error}")
-            continue
+            logger.debug(f"Cannot write analysis cache {target}: {error}")
 
 
 def _jsonable(o):

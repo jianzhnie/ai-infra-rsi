@@ -1,7 +1,6 @@
 """Check discoverability and local contracts without rewriting upstream skills."""
 
 import argparse
-import json
 import re
 from pathlib import Path, PurePosixPath
 from urllib.parse import unquote, urlsplit
@@ -9,89 +8,32 @@ from urllib.parse import unquote, urlsplit
 import yaml
 
 if __package__:
-    from scripts.sync_skills import (
-        CONTRACT_FIELDS,
-        OUTPUT,
-        render_catalog,
-        synchronize_blocks,
-    )
+    from scripts import sync_skills
 else:
-    from sync_skills import CONTRACT_FIELDS, OUTPUT, render_catalog, synchronize_blocks
+    import sync_skills
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects ambiguous duplicate mapping keys."""
-
-
-def _construct_unique_mapping(loader, node, deep=False):
-    # Check keys before SafeLoader flattens YAML merge keys. Explicit values
-    # may override merged defaults, but duplicate keys in the authored mapping
-    # itself are almost certainly an authoring error.
-    seen = set()
-    for key_node, _value_node in node.value:
-        if key_node.tag == "tag:yaml.org,2002:merge":
-            continue
-        key = loader.construct_object(key_node, deep=deep)
-        try:
-            duplicate = key in seen
-        except TypeError:
-            # Let SafeLoader raise its normal error for an unhashable key.
-            continue
-        if duplicate:
-            raise yaml.constructor.ConstructorError(
-                "while constructing a mapping",
-                node.start_mark,
-                f"found duplicate key {key!r}",
-                key_node.start_mark,
-            )
-        seen.add(key)
-    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
-
-
-_UniqueKeyLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
-)
-
-
-def _unique_json_object(pairs):
-    result = {}
-    for key, value in pairs:
-        if key in result:
-            raise ValueError(f"Duplicate JSON key: {key!r}")
-        result[key] = value
-    return result
-
-
-def _load_json_object(path: Path) -> dict[str, object]:
-    """Load a JSON object and reject duplicate keys or unexpected top-level types."""
-    try:
-        value = json.loads(path.read_text(), object_pairs_hook=_unique_json_object)
-    except json.JSONDecodeError as error:
-        raise ValueError(f"Invalid JSON: {error.msg}") from error
-    if not isinstance(value, dict):
-        raise ValueError("Expected a JSON object")
-    return value
+ROOT = sync_skills.ROOT
+CONTRACT_FIELDS = sync_skills.CONTRACT_FIELDS
 
 
 def check(root: Path = ROOT) -> list[str]:
     errors = []
-    skills = root / ".agents/skills"
-    catalog_path = root / ".agents/local-skill-contracts.json"
+    skills = root / sync_skills.SKILLS
+    catalog_path = root / sync_skills.CONTRACTS
     try:
-        catalog = _load_json_object(catalog_path)
+        catalog = sync_skills.load_json_object(catalog_path)
     except (OSError, ValueError) as error:
         errors.append(f"{catalog_path}: {error}")
         catalog = {}
 
     names = set()
+    dependencies = {}
     entries = sorted(skills.glob("*/SKILL.md"))
     if not entries:
         errors.append("No skills discovered")
     index = (root / ".agents/README.md").read_text()
     indexed = re.findall(r"\]\(skills/([^/]+)/SKILL\.md\)", index)
-    generated_index = root / OUTPUT
+    generated_index = root / sync_skills.OUTPUT
     if generated_index.exists():
         indexed += re.findall(
             r"\]\(\.\./\.agents/skills/([^/]+)/SKILL\.md\)",
@@ -100,12 +42,7 @@ def check(root: Path = ROOT) -> list[str]:
     for entry in entries:
         try:
             text = entry.read_text()
-            match = re.match(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", text, re.S)
-            if not match:
-                raise ValueError("Missing frontmatter")
-            metadata = yaml.load(match[1], Loader=_UniqueKeyLoader)
-            if not isinstance(metadata, dict):
-                raise ValueError("Frontmatter must be a mapping")
+            metadata = sync_skills.parse_metadata(text)
             name = metadata.get("name")
             if not isinstance(name, str) or not re.fullmatch(
                 r"[a-z0-9]+(?:-[a-z0-9]+)*", name
@@ -145,12 +82,11 @@ def check(root: Path = ROOT) -> list[str]:
                 raise ValueError("Invalid requires_skills")
             if kind == "atomic" and requires:
                 raise ValueError("Atomic skills cannot declare workflow dependencies")
+            dependencies[name] = requires
         except (ValueError, yaml.YAMLError) as error:
             errors.append(f"{entry}: {error}")
-    for name, contract in catalog.items():
-        if not isinstance(contract, dict):
-            continue
-        for required in contract.get("requires_skills", []):
+    for name, requires in dependencies.items():
+        for required in requires:
             if required not in names:
                 errors.append(f"{name}: unknown required Skill {required}")
     visiting = set()
@@ -163,7 +99,7 @@ def check(root: Path = ROOT) -> list[str]:
         if name in visited:
             return
         visiting.add(name)
-        for required in catalog.get(name, {}).get("requires_skills", []):
+        for required in dependencies.get(name, []):
             if required in names:
                 visit(required, (*path, name))
         visiting.remove(name)
@@ -179,7 +115,7 @@ def check(root: Path = ROOT) -> list[str]:
         ]
         if provenance.exists():
             try:
-                data = _load_json_object(provenance)
+                data = sync_skills.load_json_object(provenance)
                 repository = data.get("repository")
                 parsed_repository = (
                     urlsplit(repository) if isinstance(repository, str) else None
@@ -252,16 +188,15 @@ def check(root: Path = ROOT) -> list[str]:
                 )
             if not resource.is_relative_to(root.resolve()) or not resource.exists():
                 errors.append(f"{doc}: Missing or escaping resource {target}")
-    catalog_document = root / OUTPUT
-    if catalog_document.exists():
+    if generated_index.exists() and not errors:
         try:
-            if catalog_document.read_text() != render_catalog(root):
-                errors.append(f"{catalog_document}: stale generated Skill catalog")
-            for entry in synchronize_blocks(root, check=True):
+            if generated_index.read_text() != sync_skills.render_catalog(root):
+                errors.append(f"{generated_index}: stale generated Skill catalog")
+            for entry in sync_skills.synchronize_blocks(root, check=True):
                 errors.append(f"{entry}: stale local contract block")
         except (KeyError, TypeError, ValueError, yaml.YAMLError) as error:
             errors.append(
-                f"{catalog_document}: cannot validate generated catalog: {error}"
+                f"{generated_index}: cannot validate generated catalog: {error}"
             )
     return errors
 

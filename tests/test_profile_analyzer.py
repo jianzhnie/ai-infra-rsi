@@ -194,3 +194,19 @@ def test_macos_peak_rss_uses_bytes(trace_path) -> None:
     ):
         run = cli.load_run(str(trace_path), {"no_cache": True, "jobs": 1})
     assert run["timing"]["peak_worker_rss_gib"] == 1.0
+
+
+def test_invalid_npz_metadata_rebuilds_cache(trace_path, tmp_path):
+    cache = str(tmp_path / "cache")
+    parse.load_rank(str(trace_path), cache_dir=cache)
+    target = next(Path(cache).glob("*.npz"))
+    np.savez(target, meta=np.array("[]"))
+    _, _, cached = parse.load_rank(str(trace_path), cache_dir=cache)
+    assert not cached
+
+
+def test_failed_analysis_write_cleans_temporary_file(trace_path, tmp_path):
+    cache = tmp_path / "cache"
+    with patch.object(os, "replace", side_effect=OSError("write failed")):
+        cli.save_analysis(str(trace_path), {}, {"cache_dir": str(cache)})
+    assert not list(cache.iterdir())

@@ -2,7 +2,7 @@
 
 import math
 
-from autoresearch.performance.metrics import finite_number, linear_percentile
+from autoresearch.performance.metrics import finite_number, sorted_percentile
 
 REQUEST_FIELDS = {"request_id", "status", "ttft_ms", "latency_ms", "output_tokens"}
 SLO_FIELDS = {"max_ttft_ms", "max_tpot_ms", "max_latency_ms"}
@@ -46,11 +46,12 @@ SPECULATIVE_RECORD_FIELDS = {
 
 
 def _latency_summary(values: list[float]) -> dict:
+    ordered = sorted(values)
     return {
         "count": len(values),
-        "p50": linear_percentile(values, 0.50),
-        "p95": linear_percentile(values, 0.95),
-        "p99": linear_percentile(values, 0.99),
+        "p50": sorted_percentile(ordered, 0.50),
+        "p95": sorted_percentile(ordered, 0.95),
+        "p99": sorted_percentile(ordered, 0.99),
     }
 
 

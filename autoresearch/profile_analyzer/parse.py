@@ -15,8 +15,10 @@ import json
 import logging
 import os
 import re
-from contextlib import suppress
+from contextlib import contextmanager, suppress
 from json import scanner as _json_scanner
+from tempfile import NamedTemporaryFile
+from zipfile import BadZipFile
 
 import numpy as np
 
@@ -534,25 +536,35 @@ def extract_events(events, data, path=""):
     return meta, arr
 
 
-def _cache_candidates(path: str, cache_dir: str | None = None) -> list[str]:
-    base = os.path.basename(path)
-    out = []
-    if cache_dir:
-        h = hashlib.sha1(os.path.abspath(path).encode()).hexdigest()[:12]
-        out.append(os.path.join(cache_dir, h + "." + base))
-    else:
-        out.append(path)
-        h = hashlib.sha1(os.path.abspath(path).encode()).hexdigest()[:12]
-        out.append(
-            os.path.join(
-                os.path.expanduser("~/.cache/profile_analyzer"), h + "." + base
-            )
-        )
-    return out
-
-
 def cache_paths(path: str, suffix: str, cache_dir: str | None = None) -> list[str]:
-    return [c + suffix for c in _cache_candidates(path, cache_dir)]
+    digest = hashlib.sha1(os.path.abspath(path).encode()).hexdigest()[:12]
+    filename = f"{digest}.{os.path.basename(path)}{suffix}"
+    if cache_dir:
+        return [os.path.join(cache_dir, filename)]
+    fallback = os.path.expanduser("~/.cache/profile_analyzer")
+    return [os.fspath(path) + suffix, os.path.join(fallback, filename)]
+
+
+@contextmanager
+def atomic_cache_file(target, *, binary=False):
+    """Publish a complete cache only after the writer closes successfully."""
+    directory = os.path.dirname(target) or "."
+    os.makedirs(directory, exist_ok=True)
+    temporary_path = None
+    try:
+        with NamedTemporaryFile(
+            dir=directory,
+            mode="wb" if binary else "w",
+            encoding=None if binary else "utf-8",
+            delete=False,
+        ) as output:
+            temporary_path = output.name
+            yield output
+        os.replace(temporary_path, target)
+    finally:
+        if temporary_path is not None:
+            with suppress(FileNotFoundError):
+                os.unlink(temporary_path)
 
 
 def _stat_key(path: str) -> list[int]:
@@ -564,17 +576,12 @@ def save_npz(path, meta, arr, cache_dir=None):
     meta = dict(meta)
     meta["source_stat"] = _stat_key(path)
     for target in cache_paths(path, CACHE_TAG + ".npz", cache_dir):
-        temporary_path = f"{target}.tmp{os.getpid()}.npz"
         try:
-            os.makedirs(os.path.dirname(target) or ".", exist_ok=True)
-            np.savez_compressed(temporary_path, meta=np.array(json.dumps(meta)), **arr)
-            os.replace(temporary_path, target)
+            with atomic_cache_file(target, binary=True) as output:
+                np.savez_compressed(output, meta=np.array(json.dumps(meta)), **arr)
             return target
         except OSError as error:
             logger.debug(f"Cannot write parse cache {target}: {error}")
-        finally:
-            with suppress(OSError):
-                os.remove(temporary_path)
     return None
 
 
@@ -583,6 +590,8 @@ def load_npz(path, cache_dir=None):
         try:
             with np.load(target, allow_pickle=False) as archive:
                 meta = json.loads(str(archive["meta"]))
+                if not isinstance(meta, dict):
+                    continue
                 if meta.get("parser_version") != PARSER_VERSION or meta.get(
                     "source_stat"
                 ) != _stat_key(path):
@@ -591,7 +600,7 @@ def load_npz(path, cache_dir=None):
                     name: archive[name] for name in archive.files if name != "meta"
                 }
                 return meta, arrays
-        except (OSError, ValueError, KeyError, EOFError) as error:
+        except (OSError, ValueError, KeyError, EOFError, BadZipFile) as error:
             logger.debug(f"Ignoring unusable parse cache {target}: {error}")
     return None
 

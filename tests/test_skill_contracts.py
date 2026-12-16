@@ -193,3 +193,13 @@ def test_generated_skill_catalog_detects_stale_content(tmp_path) -> None:
 
     document.write_text(document.read_text() + "stale\n")
     assert any("stale generated Skill catalog" in error for error in check(tmp_path))
+
+
+@pytest.mark.parametrize("dependencies", [None, 1, [{}]])
+def test_invalid_dependencies_are_reported_before_traversal(tmp_path, dependencies):
+    fixture(tmp_path)
+    contract = dict.fromkeys(CONTRACT_FIELDS, "Local policy")
+    contract.update(kind="workflow", requires_skills=dependencies)
+    path = tmp_path / ".agents/local-skill-contracts.json"
+    path.write_text(json.dumps({"example": contract}))
+    assert any("Invalid requires_skills" in error for error in check(tmp_path))
