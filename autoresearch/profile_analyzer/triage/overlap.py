@@ -9,7 +9,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from autoresearch.stats import ratio
+from autoresearch.common.stats import ratio
 
 from ..formatting import trunc
 from . import kernels as kernel_helpers

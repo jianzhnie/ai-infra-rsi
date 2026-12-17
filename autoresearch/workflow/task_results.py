@@ -4,8 +4,8 @@ import argparse
 from pathlib import Path
 from typing import Literal, TypedDict
 
-from autoresearch.json_io import print_json, read_json
-from autoresearch.validation import required_text
+from autoresearch.common.json_io import print_json, read_json
+from autoresearch.common.validation import required_text
 
 
 class TaskEvidence(TypedDict):

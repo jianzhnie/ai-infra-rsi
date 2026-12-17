@@ -12,7 +12,7 @@ the target device. See the kernel-microbenchmark Skill for measurement guidance.
 
 import torch
 
-from autoresearch.validation import nonnegative_integer
+from autoresearch.common.validation import nonnegative_integer
 
 from .single_gpu import run_cases
 

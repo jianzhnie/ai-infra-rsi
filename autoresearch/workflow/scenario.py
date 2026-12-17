@@ -3,8 +3,8 @@
 import argparse
 from pathlib import Path
 
-from autoresearch.json_io import print_json, read_json
-from autoresearch.validation import exact_fields, required_text
+from autoresearch.common.json_io import print_json, read_json
+from autoresearch.common.validation import exact_fields, required_text
 
 from .budget import validate_budget
 

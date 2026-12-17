@@ -1,6 +1,6 @@
 """Shared limits for scenario planning and experiment accounting."""
 
-from autoresearch.validation import finite_number, nonnegative_integer
+from autoresearch.common.validation import finite_number, nonnegative_integer
 
 
 def validate_budget(budget: dict, *, allow_zero: bool) -> None:

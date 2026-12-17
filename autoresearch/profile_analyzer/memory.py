@@ -4,8 +4,8 @@
 
 import numpy as np
 
+from autoresearch.common.stats import linear_percentile, pct
 from autoresearch.profile_analyzer import intervals, taxonomy
-from autoresearch.stats import linear_percentile, pct
 
 GIB = 1024.0**3
 UNRESERVED_NOTE = (

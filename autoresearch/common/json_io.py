@@ -1,8 +1,9 @@
 """Strict UTF-8 JSON for offline workflow and performance commands."""
 
 import json
-import math
 from pathlib import Path
+
+from .validation import finite_value
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:
@@ -15,10 +16,7 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict:
 
 
 def _finite_float(token: str) -> float:
-    value = float(token)
-    if not math.isfinite(value):
-        raise ValueError(f"Nonfinite JSON number: {token}")
-    return value
+    return finite_value(float(token), "JSON number")
 
 
 def _decode(text: str, source: str):

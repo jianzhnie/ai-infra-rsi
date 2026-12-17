@@ -15,6 +15,17 @@
 | `tools/` | Shell 检查 | `bash autoresearch/tools/check-shell-scripts.sh` · [检查范围](../.agents/skills/shell-check/SKILL.md) |
 | `tools/` | 读取 vLLM 配方 | `bash autoresearch/tools/read-vllm-recipe.sh recipe.json` · [查询流程](../.agents/skills/vllm-model-recipes/SKILL.md) |
 
+## 公共模块
+
+`common/` 仅依赖 Python 标准库。直接从对应模块导入，例如 `from autoresearch.common.stats import ratio`。原来位于 `autoresearch/` 根目录的四个模块已迁移，命令行入口不变。
+
+| 模块 | 维护内容 |
+| --- | --- |
+| [json_io.py](common/json_io.py) | 工作流与离线指标的 JSON、JSONL 读写 |
+| [validation.py](common/validation.py) | 数值范围、文本、字段集合、记录数量和唯一性 |
+| [stats.py](common/stats.py) | 比率、百分比、线性分位数与样本摘要 |
+| [decisions.py](common/decisions.py) | 候选比较与输出一致性判定 |
+
 ## 离线数值诊断
 
 ```bash
@@ -38,7 +49,7 @@ torchrun --standalone --nproc-per-node=8 --module autoresearch.benchmarks.multi_
 - [single_gpu.py](benchmarks/single_gpu.py) 管理 BF16 用例、权重和计时前自检。CUPTI 使用单组权重，Graph Replay 轮换权重，每轮按调用次数折算平均耗时。自检只检查模板执行路径，缓存命中率需在目标设备确认。
 - [gemm.py](benchmarks/gemm.py) 将毫秒样本的中位数换算为微秒。TFLOPS 按 `2 × M × N × K` 计算，多卡使用全局 K 和未填充的 M。单卡 GB/s 按两个输入各读一次、输出写一次估算。
 - 多卡每次回放先取各 rank 耗时的最大值，再跨样本取中位数。多卡耗时含 reduce-scatter，TFLOPS 只统计矩阵乘的工作量。
-- 微基准与 [workflow/benchmark.py](workflow/benchmark.py) 共用 [stats.py](stats.py) 的样本汇总。计时器至少返回 1 个正样本，离线 v1 至少需要 2 个样本，v2 至少需要 3 个且数量须符合声明。微基准表格未包含离线验收所需的全部原始样本和环境信息。
+- 微基准与 [workflow/benchmark.py](workflow/benchmark.py) 共用 [stats.py](common/stats.py) 的样本汇总。计时器至少返回 1 个正样本，离线 v1 至少需要 2 个样本，v2 至少需要 3 个且数量须符合声明。微基准表格未包含离线验收所需的全部原始样本和环境信息。
 
 ## 场景与实验流程
 
@@ -52,21 +63,20 @@ python3 -m autoresearch.workflow.task_results validate result.json --contract co
 python3 -m autoresearch.workflow.task_results compare contract.json baseline.json candidate.json
 ```
 
-场景和账本共用 [budget.py](workflow/budget.py)。实验次数上限必须是正整数。设备时长和墙钟时间在规划时必须为正，检查账本时可以为零，表示预算耗尽。工作流与性能分析共用 [validation.py](validation.py) 校验数值、非空文本和字段集合。
+场景和账本共用 [budget.py](workflow/budget.py)。实验次数上限必须是正整数。设备时长和墙钟时间在规划时必须为正，检查账本时可以为零，表示预算耗尽。工作流与性能分析共用 [validation.py](common/validation.py) 校验数值、非空文本和字段集合。
 
-[decisions.py](decisions.py) 汇总离线比较的判定规则。Benchmark v2、Kernel 融合和量化在已知失败时优先判为 `rejected`。Graph Replay 和推测解码缺少输出一致性证据时返回 `inconclusive`。任务报告比较始终保留人工审核。
+[decisions.py](common/decisions.py) 汇总离线比较的判定规则。Benchmark v2、Kernel 融合和量化在已知失败时优先判为 `rejected`。Graph Replay 和推测解码缺少输出一致性证据时返回 `inconclusive`。任务报告比较始终保留人工审核。
 
 ## 离线性能分析
 
-工作流与性能分析命令通过 [json_io.py](json_io.py) 读写 UTF-8 JSON。输入拒绝重复键和非有限数值，JSONL 解析错误包含文件路径与行号。计算结果含非有限数值时，命令返回失败，避免输出无效 JSON。
+工作流与性能分析命令通过 [json_io.py](common/json_io.py) 读写 UTF-8 JSON。输入拒绝重复键和非有限数值，JSONL 解析错误包含文件路径与行号。计算结果含非有限数值时，命令返回失败，避免输出无效 JSON。
 
 Serving 分析按职责拆分为[请求与负载曲线](performance/serving/requests.py)、[容量与成本](performance/serving/capacity.py)、[KV 缓存与推测解码](performance/serving/decoding.py)。原有 `autoresearch.performance.serving` 函数导入路径保持可用。
 
-[stats.py](stats.py) 为离线记录和 PyTorch trace 提供纯 Python 的比例、百分比与线性分位数计算。空样本的分位数为 `None`。分母为零时，离线记录中的未知比率保留为 `None`，Profiler 的空窗口占比显示为 0。
+[stats.py](common/stats.py) 为离线记录和 PyTorch trace 提供纯 Python 的比例、百分比与线性分位数计算。空样本的分位数为 `None`。分母为零时，离线记录中的未知比率保留为 `None`，Profiler 的空窗口占比显示为 0。
 
 | 维护内容 | 代码位置 |
 | --- | --- |
-| 数值范围、字段集合和标识唯一性 | [validation.py](validation.py) |
 | CP 与 MoE 负载分布、时间区间并集 | [metrics.py](performance/metrics.py) |
 | 训练与并行、推理、Kernel、RL 记录 | [training.py](performance/training.py)、[serving/](performance/serving/__init__.py)、[kernels.py](performance/kernels.py)、[rl.py](performance/rl.py) |
 | 诊断结果与集合通信时间 | [findings.py](performance/findings.py) |

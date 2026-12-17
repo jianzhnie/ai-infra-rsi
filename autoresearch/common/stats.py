@@ -5,7 +5,7 @@
 import math
 from typing import TypedDict
 
-from autoresearch.validation import finite_number
+from .validation import finite_number, finite_value, require_list_size
 
 
 def ratio(part: float, whole: float, *, zero: float | None = None) -> float | None:
@@ -15,7 +15,7 @@ def ratio(part: float, whole: float, *, zero: float | None = None) -> float | No
 
 def pct(part: float, whole: float) -> float:
     """Profiler percentages use zero for empty measurement windows."""
-    return 100.0 * part / whole if whole else 0.0
+    return part / whole * 100.0 if whole else 0.0
 
 
 def linear_percentile(values: list[float], percentile: float) -> float | None:
@@ -24,6 +24,9 @@ def linear_percentile(values: list[float], percentile: float) -> float | None:
 
 def sorted_percentile(ordered: list[float], percentile: float) -> float | None:
     """Interpolate a quantile from ascending samples, including an empty series."""
+    percentile = finite_value(percentile, "percentile")
+    if not 0 <= percentile <= 1:
+        raise ValueError("percentile must be between 0 and 1")
     if not ordered:
         return None
     position = (len(ordered) - 1) * percentile
@@ -44,8 +47,7 @@ def summarize_samples(
     samples: list, label: str, allow_zero: bool, *, minimum: int = 3
 ) -> SampleStatistics:
     """Summarize nonnegative measurements in their original units."""
-    if not isinstance(samples, list) or len(samples) < minimum or not samples:
-        raise ValueError(f"{label} requires at least {minimum} samples")
+    require_list_size(samples, f"{label} samples", minimum)
     for sample in samples:
         finite_number(sample, f"{label} sample", allow_zero=allow_zero)
     ordered = sorted(samples)

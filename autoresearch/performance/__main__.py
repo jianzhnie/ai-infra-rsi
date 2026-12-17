@@ -3,7 +3,7 @@
 import argparse
 from pathlib import Path
 
-from autoresearch.json_io import print_json, read_json
+from autoresearch.common.json_io import print_json, read_json
 from autoresearch.performance import kernels, rl, serving, training
 
 COMMANDS = {

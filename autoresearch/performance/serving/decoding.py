@@ -1,8 +1,12 @@
 """KV cache allocation and speculative decoding."""
 
-from autoresearch.decisions import speedup_decision
-from autoresearch.stats import ratio
-from autoresearch.validation import finite_number, nonnegative_integer, unique_records
+from autoresearch.common.decisions import speedup_decision
+from autoresearch.common.stats import ratio
+from autoresearch.common.validation import (
+    finite_number,
+    nonnegative_integer,
+    unique_records,
+)
 
 KV_REQUEST_FIELDS = {
     "request_id",

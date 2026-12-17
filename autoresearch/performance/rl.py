@@ -1,7 +1,7 @@
 """RL rollout and complete-iteration summaries from offline records."""
 
-from autoresearch.stats import ratio
-from autoresearch.validation import (
+from autoresearch.common.stats import ratio
+from autoresearch.common.validation import (
     finite_number,
     nonnegative_integer,
     required_text,

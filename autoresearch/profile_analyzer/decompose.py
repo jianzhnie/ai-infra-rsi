@@ -7,9 +7,9 @@ wall = compute + comm_exposed + memcpy_exposed + sum(host idle classes) + unattr
 
 import numpy as np
 
+from autoresearch.common.stats import pct
 from autoresearch.profile_analyzer import comm as communication
 from autoresearch.profile_analyzer import intervals, memory, taxonomy
-from autoresearch.stats import pct
 
 ANALYSIS_VERSION = 11
 MIN_GAP_US = 1000.0  # idle intervals shorter than this are "fine-grained idle"

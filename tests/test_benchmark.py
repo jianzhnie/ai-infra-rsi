@@ -272,3 +272,19 @@ def test_bf16_gemm_reports_logical_work_and_single_pass_bytes() -> None:
     }
     assert bf16_row("example", 10, 20, 30, 2, slots=4) == {**row, "slots": 4}
     assert gemm_tflops(10, 20, 30 * 8, 2) == 8 * row["tflops"]
+
+
+def test_common_stats_preserve_large_ratios_and_empty_windows():
+    from autoresearch.common.stats import pct, ratio
+
+    assert pct(1e308, 1e308) == 100
+    assert pct(1, 0) == 0
+    assert ratio(1, 0) is None
+
+
+@pytest.mark.parametrize("quantile", [-0.1, 1.1, float("nan"), True])
+def test_invalid_quantiles_are_rejected(quantile):
+    from autoresearch.common.stats import linear_percentile
+
+    with pytest.raises(ValueError, match="percentile"):
+        linear_percentile([1, 2], quantile)

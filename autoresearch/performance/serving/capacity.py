@@ -1,6 +1,10 @@
 """Compare hourly costs at measured serving points."""
 
-from autoresearch.validation import finite_number, nonnegative_integer, unique_records
+from autoresearch.common.validation import (
+    finite_number,
+    nonnegative_integer,
+    unique_records,
+)
 
 CAPACITY_POINT_FIELDS = {
     "label",

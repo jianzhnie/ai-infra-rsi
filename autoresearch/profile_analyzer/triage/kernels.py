@@ -9,7 +9,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 
-from autoresearch.stats import pct
+from autoresearch.common.stats import pct
 
 from .common import (
     coerce_optional_int,

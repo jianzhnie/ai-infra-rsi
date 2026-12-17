@@ -7,10 +7,10 @@ import re
 from pathlib import Path
 from typing import Literal, TypedDict
 
-from autoresearch.decisions import comparison_decision
-from autoresearch.json_io import print_json, read_json
-from autoresearch.stats import SampleStatistics, ratio, summarize_samples
-from autoresearch.validation import (
+from autoresearch.common.decisions import comparison_decision
+from autoresearch.common.json_io import print_json, read_json
+from autoresearch.common.stats import SampleStatistics, ratio, summarize_samples
+from autoresearch.common.validation import (
     exact_fields,
     finite_number,
     nonnegative_integer,

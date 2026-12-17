@@ -45,12 +45,18 @@ def nonnegative_integer(value, label: str, *, positive: bool = False) -> int:
     return value
 
 
+def require_list_size(values: object, label: str, minimum: int) -> None:
+    """Check the collection before computing statistics or iterating records."""
+    nonnegative_integer(minimum, "minimum", positive=True)
+    if not isinstance(values, list) or len(values) < minimum:
+        raise ValueError(f"{label} requires at least {minimum} entries")
+
+
 def unique_records(
     records: list[dict], fields: set[str], label: str, key: str, *, minimum: int = 1
 ) -> Iterator[dict]:
     """Validate records in input order before each domain-specific calculation."""
-    if not isinstance(records, list) or len(records) < minimum:
-        raise ValueError(f"{label} list requires at least {minimum} entries")
+    require_list_size(records, f"{label} list", minimum)
     seen = set()
     for record in records:
         exact_fields(record, fields, label)

@@ -12,8 +12,9 @@
 - `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`：客户端入口，不复制通用规范正文。
 - `scripts/check.py`：本地与 CI 共用的检查入口；`scripts/sync_skills.py` 统一生成各 Skill 的本仓契约区块和 `docs/skill-catalog.md`。
 - `autoresearch/`：集中维护本仓 Skill 的可执行代码，目录和命令见 [工具索引](autoresearch/README.md)。
-- `autoresearch/workflow/`：场景路由、实验账本、基准和任务报告，与性能分析共用 `autoresearch/json_io.py`、`autoresearch/validation.py` 和 `autoresearch/decisions.py`。
-- `autoresearch/performance/`：按 training、serving、kernels、RL 分域的离线记录汇总，以及记录校验和 findings。`autoresearch/profile_analyzer/` 负责 PyTorch trace 分析。两者共享的标量统计放在 `autoresearch/stats.py`。
+- `autoresearch/common/`：跨工具共享的 JSON 读写、输入校验、统计与判定规则，只依赖 Python 标准库。领域专用逻辑留在各自模块。
+- `autoresearch/workflow/`：场景路由、实验账本、基准和任务报告。
+- `autoresearch/performance/`：按 training、serving、kernels、RL 分域的离线记录汇总，以及记录校验和 findings。`autoresearch/profile_analyzer/` 负责 PyTorch trace 分析。
 - `tests/`：布局、技能发现与隔离运行回归。
 - `docs/`：规划、部署和调研资料。
 

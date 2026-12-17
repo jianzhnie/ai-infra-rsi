@@ -2,8 +2,8 @@
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 """GEMM measurement units and theoretical work, independent of GPU libraries."""
 
-from autoresearch.stats import summarize_samples
-from autoresearch.validation import finite_number, nonnegative_integer
+from autoresearch.common.stats import summarize_samples
+from autoresearch.common.validation import finite_number, nonnegative_integer
 
 
 def median_latency_us(samples_ms: list[float]) -> float:

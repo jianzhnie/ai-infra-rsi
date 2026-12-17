@@ -8,7 +8,7 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from autoresearch.stats import pct
+from autoresearch.common.stats import pct
 
 from . import kernels as kernel_helpers
 from . import overlap as overlap_helpers

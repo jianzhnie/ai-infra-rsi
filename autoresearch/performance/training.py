@@ -1,7 +1,11 @@
 """Training throughput, parallelism, and MoE summaries from offline records."""
 
-from autoresearch.stats import linear_percentile
-from autoresearch.validation import finite_number, nonnegative_integer, required_text
+from autoresearch.common.stats import linear_percentile
+from autoresearch.common.validation import (
+    finite_number,
+    nonnegative_integer,
+    required_text,
+)
 
 from .metrics import load_distribution
 

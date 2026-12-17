@@ -2,9 +2,9 @@
 # SPDX-License-Identifier: Apache-2.0
 """Text rendering: overview and drill-down subcommands. Measurements only; no verdicts."""
 
+from autoresearch.common.stats import pct
 from autoresearch.profile_analyzer import memory, pipeline, taxonomy
 from autoresearch.profile_analyzer import overview as run_overview
-from autoresearch.stats import pct
 
 from .formatting import HOST_LABELS, trunc
 

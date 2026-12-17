@@ -1,7 +1,11 @@
 """Summarize request latency and compare load points under one SLO."""
 
-from autoresearch.stats import sorted_percentile
-from autoresearch.validation import finite_number, nonnegative_integer, unique_records
+from autoresearch.common.stats import sorted_percentile
+from autoresearch.common.validation import (
+    finite_number,
+    nonnegative_integer,
+    unique_records,
+)
 
 REQUEST_FIELDS = {"request_id", "status", "ttft_ms", "latency_ms", "output_tokens"}
 SLO_FIELDS = {"max_ttft_ms", "max_tpot_ms", "max_latency_ms"}

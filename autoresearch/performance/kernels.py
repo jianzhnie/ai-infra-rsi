@@ -1,7 +1,7 @@
 """Kernel, graph-replay, and precision comparisons from offline measurements."""
 
-from autoresearch.decisions import comparison_decision, speedup_decision
-from autoresearch.validation import (
+from autoresearch.common.decisions import comparison_decision, speedup_decision
+from autoresearch.common.validation import (
     finite_number,
     finite_value,
     nonnegative_integer,

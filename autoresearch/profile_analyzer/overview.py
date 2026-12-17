@@ -5,8 +5,8 @@
 Measurements only. The "largest bucket" line names the biggest conserved bucket; it is not a diagnosis.
 """
 
+from autoresearch.common.stats import pct
 from autoresearch.profile_analyzer import memory, taxonomy
-from autoresearch.stats import pct
 
 from .formatting import HOST_LABELS, trunc
 

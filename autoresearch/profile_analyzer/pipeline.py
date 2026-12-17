@@ -4,7 +4,7 @@
 
 import numpy as np
 
-from autoresearch.stats import linear_percentile
+from autoresearch.common.stats import linear_percentile
 
 COORD_GROUPS = (
     ("pp", ("PIPELINE_MODEL_PARALLEL_GROUP",)),
