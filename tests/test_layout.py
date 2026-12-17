@@ -13,6 +13,42 @@ AGENT = ROOT / ".claude"
 
 
 class LayoutTests(unittest.TestCase):
+    def test_shared_agent_resources_exclude_implementation_code(self) -> None:
+        sources = {
+            ".py",
+            ".pyc",
+            ".sh",
+            ".bash",
+            ".zsh",
+            ".fish",
+            ".ps1",
+            ".bat",
+            ".cmd",
+            ".js",
+            ".ts",
+            ".mjs",
+            ".cjs",
+            ".rb",
+            ".pl",
+            ".go",
+            ".rs",
+            ".java",
+            ".c",
+            ".cc",
+            ".cpp",
+            ".h",
+            ".hpp",
+            ".cu",
+            ".cuh",
+            ".ipynb",
+        }
+        for path in (ROOT / ".agents").rglob("*"):
+            if path.is_file() or path.is_symlink():
+                self.assertNotIn(path.resolve().suffix.lower(), sources, path)
+                if path.is_file():
+                    with path.open("rb") as stream:
+                        self.assertNotEqual(stream.read(2), b"#!", path)
+
     def test_registered_runtime_paths_exist(self) -> None:
         settings = json.loads((AGENT / "settings.example.json").read_text())
         commands = [

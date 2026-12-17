@@ -21,6 +21,12 @@ def load_trace_json(path: str | os.PathLike[str]) -> dict | list:
         return json.load(stream)
 
 
+def extract_trace_events(trace: object) -> list[dict]:
+    """Triage also accepts bare event lists and probes unknown JSON files."""
+    events = trace.get("traceEvents") if isinstance(trace, dict) else trace
+    return events if isinstance(events, list) else []
+
+
 def require_trace_events(trace: object) -> list[dict]:
     """Rank analysis and compaction require a trace object with metadata."""
     events = trace.get("traceEvents") if isinstance(trace, dict) else None

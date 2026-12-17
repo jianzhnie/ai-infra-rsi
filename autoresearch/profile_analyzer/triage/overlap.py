@@ -12,16 +12,8 @@ from pathlib import Path
 from autoresearch.common.stats import ratio
 
 from ..formatting import trunc
+from ..trace_io import extract_trace_events
 from . import kernels as kernel_helpers
-from .common import (
-    coerce_optional_int,
-    contains_any_keyword,
-    extract_trace_events,
-    is_complete_duration_event,
-    normalize_repo_relative_path,
-    normalize_text,
-    select_heaviest_pid,
-)
 from .events import (
     COMMUNICATION_WEAK_KEYWORDS,
     MEMORY_STRONG_KEYWORDS,
@@ -29,10 +21,18 @@ from .events import (
     build_correlation_external_lookup,
     build_stage_annotations,
     canonicalize_name,
+    coerce_optional_int,
+    is_complete_duration_event,
     is_cuda_launch_event,
     is_gpu_kernel_event,
     resolve_kernel_stage,
     sample_by_name,
+    select_heaviest_pid,
+)
+from .normalization import (
+    contains_any_keyword,
+    normalize_repo_relative_path,
+    normalize_text,
 )
 
 COMMUNICATION_STRONG_KEYWORDS = (

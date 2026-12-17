@@ -97,12 +97,14 @@ python3 -m autoresearch.performance rl-iteration iterations.json
 | 维护内容 | 代码位置 |
 | --- | --- |
 | Trace 读取、事件列表校验 | [trace_io.py](profile_analyzer/trace_io.py) |
+| Trace 文件、TP rank、阶段和服务配置发现 | [triage/discovery.py](profile_analyzer/triage/discovery.py) |
+| 服务框架识别与名称、源码路径归一化 | [triage/frameworks.py](profile_analyzer/triage/frameworks.py)、[triage/normalization.py](profile_analyzer/triage/normalization.py) |
 | 阶段识别、CUDA 启动事件、Kernel 名称归一化与采样 | [triage/events.py](profile_analyzer/triage/events.py) |
 | Kernel 调用位置与重叠分析 | [triage/kernels.py](profile_analyzer/triage/kernels.py)、[triage/overlap.py](profile_analyzer/triage/overlap.py) |
 | 融合规则及其匹配、排序 | [triage/fusion_patterns.py](profile_analyzer/triage/fusion_patterns.py)、[triage/fusion.py](profile_analyzer/triage/fusion.py) |
 | 报告标签与文本截断 | [formatting.py](profile_analyzer/formatting.py) |
 
-Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JSON 和 gzip。按问题选择入口。
+Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JSON 和 gzip。自动识别框架时优先使用服务配置和路径提示，再检查选中的 trace。`server_args.json` 使用公共 JSON 读取器，要求为没有重复键和非有限数值的对象。Triage 支持裸事件列表，跳过时间戳无效或时长非正、非有限的事件。
 
 - 查看 Kernel 的调用位置、重叠与融合机会时，使用 `triage`。它只依赖 Python 标准库，默认按阶段选择 trace。双文件模式用 mapping 还原调用位置，用 formal 计算重叠。
 - 查看完整 step 中的计算、通信、空闲和跨 rank 差异时，使用默认的 overview 或 rank 子命令。这里按时间区间归并，多个并发 Kernel 的耗时之和可能超过实际经过时间。

@@ -3,23 +3,104 @@
 from __future__ import annotations
 
 import re
-from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from typing import Protocol, TypeVar
 
-from .common import (
-    coerce_optional_int,
-    contains_any_keyword,
-    has_stream_marker,
-    is_annotation_event,
-    is_complete_duration_event,
-    is_non_kernel_trace_category,
-    is_trace_metadata_name,
-    looks_like_python_scope_name,
-    normalize_text,
-)
+from autoresearch.common.validation import finite_value
+
+from .normalization import contains_any_keyword, normalize_text
+
+TRACE_METADATA_NAMES = {
+    "process_name",
+    "thread_name",
+    "process_sort_index",
+    "thread_sort_index",
+}
+NON_KERNEL_TRACE_CATEGORIES = ("python_function", "cpu_op", "trace")
+PYTHON_SCOPE_NAME_PREFIXES = ("python/", "nn.module:")
+
+
+def coerce_optional_int(value: object) -> int | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else None
+    try:
+        return int(str(value))
+    except (TypeError, ValueError):
+        return None
+
+
+def is_trace_metadata_name(name: object) -> bool:
+    return str(name) in TRACE_METADATA_NAMES
+
+
+def is_complete_duration_event(event: dict) -> bool:
+    if event.get("ph") != "X":
+        return False
+    # Some exporters serialize numeric timestamps as strings.
+    ts, duration = event.get("ts"), event.get("dur")
+    try:
+        finite_value(float(ts) if isinstance(ts, str) else ts, "ts")
+        return (
+            finite_value(
+                float(duration) if isinstance(duration, str) else duration, "dur"
+            )
+            > 0
+        )
+    except ValueError:
+        return False
+
+
+def is_annotation_event(name: object, category: object) -> bool:
+    lowered_name = normalize_text(name).lower()
+    lowered_category = normalize_text(category).lower()
+    return "annotation" in lowered_category or lowered_name.startswith("## call ")
+
+
+def is_non_kernel_trace_category(category: object) -> bool:
+    lowered_category = normalize_text(category).lower()
+    return any(token in lowered_category for token in NON_KERNEL_TRACE_CATEGORIES)
+
+
+def looks_like_python_scope_name(name: object) -> bool:
+    lowered_name = normalize_text(name).lower()
+    return ".py(" in lowered_name or lowered_name.startswith(PYTHON_SCOPE_NAME_PREFIXES)
+
+
+def has_stream_marker(args: dict | None) -> bool:
+    trace_args = args or {}
+    return "stream" in trace_args or "cuda_stream" in trace_args
+
+
+def select_heaviest_pid(
+    events: Sequence[dict],
+    event_filter: Callable[[dict], bool],
+    pid_substring: str | None = None,
+    preferred_substrings: Iterable[str] = (),
+) -> str | None:
+    durations: Counter = Counter()
+    for event in events:
+        if not event_filter(event):
+            continue
+        pid = str(event.get("pid"))
+        if pid_substring and pid_substring not in pid:
+            continue
+        durations[pid] += float(event["dur"])
+    if not durations:
+        return None
+
+    for substring in preferred_substrings:
+        preferred = [pid for pid in durations if substring in pid]
+        if preferred:
+            return max(preferred, key=lambda pid: durations[pid])
+    return max(durations, key=lambda pid: durations[pid])
+
 
 COMMUNICATION_WEAK_KEYWORDS = (
     "broadcast",

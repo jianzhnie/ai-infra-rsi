@@ -9,22 +9,30 @@ from unittest.mock import patch
 
 import pytest
 
-from autoresearch.profile_analyzer.triage import common as helpers
+from autoresearch.profile_analyzer import trace_io
+from autoresearch.profile_analyzer.triage import cli, discovery, frameworks
 
 
 def test_trace_discovery_does_not_hide_programming_errors(tmp_path: Path) -> None:
     """Malformed files may be skipped, but implementation errors must remain visible."""
     trace_path = tmp_path / "capture.json"
     trace_path.write_text("invalid JSON")
-    assert not helpers.file_looks_like_trace(trace_path)
-    assert helpers.detect_framework_from_path(trace_path) is None
+    assert not discovery.file_looks_like_trace(trace_path)
+    assert (
+        frameworks.resolve_framework(
+            "auto", input_path=trace_path, server_args=None, traces=[trace_path]
+        )
+        == "sglang"
+    )
     with patch.object(
-        helpers, "load_trace_json", side_effect=RuntimeError("parser defect")
+        trace_io, "load_trace_json", side_effect=RuntimeError("parser defect")
     ):
         with pytest.raises(RuntimeError, match="parser defect"):
-            helpers.file_looks_like_trace(trace_path)
+            discovery.file_looks_like_trace(trace_path)
         with pytest.raises(RuntimeError, match="parser defect"):
-            helpers.detect_framework_from_path(trace_path)
+            frameworks.resolve_framework(
+                "auto", input_path=trace_path, server_args=None, traces=[trace_path]
+            )
 
 
 @pytest.mark.parametrize(
@@ -98,8 +106,14 @@ def test_local_framework_detection_never_contacts_server(tmp_path: Path) -> None
     (tmp_path / "server_args.json").write_text(
         json.dumps({"model_path": "test", "tp_size": 2})
     )
-    assert helpers.resolve_framework("vllm", input_path=trace_path) == "vllm"
-    assert helpers.resolve_framework("auto", input_path=trace_path) == "sglang"
+    assert (
+        cli.resolve_profile_targets(framework="vllm", input_path=str(trace_path))[2]
+        == "vllm"
+    )
+    assert (
+        cli.resolve_profile_targets(framework="auto", input_path=str(trace_path))[2]
+        == "sglang"
+    )
 
 
 def test_dual_trace_accepts_gzipped_event_lists(tmp_path: Path) -> None:
@@ -209,3 +223,69 @@ def test_overlap_preserves_stream_zero():
     }
     events, _ = overlap.extract_kernel_events({"traceEvents": [event]}, None)
     assert events[0].stream == "0"
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [("ts", "bad"), ("dur", float("inf")), ("ts", True), ("dur", 10**400)],
+)
+def test_invalid_kernel_times_are_skipped(field, value):
+    from autoresearch.profile_analyzer.triage import overlap
+
+    valid = {
+        "ph": "X",
+        "cat": "kernel",
+        "name": "matmul",
+        "ts": "1",
+        "dur": "2",
+        "pid": 3,
+        "tid": 4,
+        "args": {"stream": 0},
+    }
+    invalid = {**valid, field: value, "name": "invalid"}
+    events, _ = overlap.extract_kernel_events([valid, invalid], None)
+    assert len(events) == 1
+    from autoresearch.profile_analyzer.triage import kernels
+
+    assert len(kernels.extract_trace_data({"traceEvents": [valid, invalid]})[0]) == 1
+
+
+@pytest.mark.parametrize("payload", ['{"model":"a","model":"b"}', '["bad"]'])
+def test_invalid_server_metadata_reports_path(tmp_path, payload):
+    trace = tmp_path / "profile.trace.json"
+    trace.write_text('{"traceEvents":[]}')
+    config = tmp_path / "server_args.json"
+    config.write_text(payload)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.profile_analyzer",
+            "triage",
+            "--input",
+            str(trace),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0
+    assert str(config) in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_discovery_uses_selected_rank_for_framework_and_stage_order(tmp_path):
+    for name, hint in (
+        ("tp1_decode", "tokenspeed"),
+        ("tp0_prefill", "vllm"),
+        ("tp0_decode", "vllm"),
+    ):
+        (tmp_path / f"{name}.trace.json").write_text(json.dumps([{"name": hint}]))
+    paths, _, framework = cli.resolve_profile_targets(
+        input_path=str(tmp_path), framework="auto"
+    )
+    assert [path.name for path in paths] == [
+        "tp0_prefill.trace.json",
+        "tp0_decode.trace.json",
+    ]
+    assert framework == "vllm"

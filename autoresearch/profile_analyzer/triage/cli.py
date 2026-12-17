@@ -10,19 +10,12 @@ from pathlib import Path
 
 from autoresearch.common.stats import pct
 
+from ..trace_io import extract_trace_events, load_trace_json
 from . import kernels as kernel_helpers
 from . import overlap as overlap_helpers
-from .common import (
-    STAGE_ORDER,
-    discover_trace_targets,
-    extract_trace_events,
-    framework_display_name,
-    load_server_args,
-    load_trace_json,
-    parse_stage,
-    resolve_framework,
-)
+from .discovery import discover_trace_targets, parse_stage, stage_index
 from .events import group_by_stage, sample_by_name
+from .frameworks import framework_display_name, resolve_framework
 from .fusion import detect_fusion_opportunities
 
 MIN_RENDER_SHARE_PCT = 1.0
@@ -115,11 +108,9 @@ def resolve_profile_targets(
     *, input_path: str, framework: str
 ) -> tuple[list[Path], dict | None, str]:
     resolved = Path(input_path).resolve()
-    traces, server_args = discover_trace_targets(resolved, all_traces=False)
-    if server_args is None:
-        server_args = load_server_args(resolved)
+    traces, server_args = discover_trace_targets(resolved)
     resolved_framework = resolve_framework(
-        framework, input_path=resolved, server_args=server_args
+        framework, input_path=resolved, server_args=server_args, traces=traces
     )
     return traces, server_args, resolved_framework
 
@@ -194,14 +185,6 @@ def build_mapping_kernel_map(traces: Iterable[KernelTrace], framework: str) -> d
         dict(global_site_stats), global_kernel_categories
     )
     return {"stages": stage_payloads, "global": global_payload}
-
-
-def stage_index(stage: str) -> int:
-    return STAGE_ORDER.get(stage, 99)
-
-
-def stage_display(stage: str) -> str:
-    return kernel_helpers.stage_label(stage)
 
 
 def pick_stage_value(stage_to_value: dict[str, object], stage: str) -> object | None:
@@ -310,7 +293,7 @@ def render_stage_section_tables(
 
     lines: list[str] = []
     for index, (stage, stage_rows) in enumerate(stage_groups):
-        lines.append(f"{stage_label_prefix} {stage_display(stage)}")
+        lines.append(f"{stage_label_prefix} {kernel_helpers.stage_label(stage)}")
         lines.extend(render_stage_fn(stage_rows))
         if index != len(stage_groups) - 1:
             lines.append("")
@@ -617,4 +600,8 @@ def run_triage(args: argparse.Namespace) -> int:
 
 
 def main(argv: Sequence[str]) -> int:
-    return run_triage(parse_triage_args(argv))
+    args = parse_triage_args(argv)
+    try:
+        return run_triage(args)
+    except (OSError, ValueError, EOFError) as error:
+        build_triage_parser().error(str(error))

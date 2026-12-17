@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
-from .common import FRAMEWORK_LABELS
+from .frameworks import FRAMEWORK_LABELS
 
 FRAMEWORK_ORDER = {
     name: index for index, name in enumerate(FRAMEWORK_LABELS) if name != "auto"

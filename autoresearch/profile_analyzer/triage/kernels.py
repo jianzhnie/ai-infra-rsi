@@ -11,14 +11,7 @@ from functools import lru_cache
 
 from autoresearch.common.stats import pct
 
-from .common import (
-    coerce_optional_int,
-    contains_any_keyword,
-    extract_trace_events,
-    normalize_repo_relative_path,
-    normalize_text,
-    select_heaviest_pid,
-)
+from ..trace_io import extract_trace_events
 from .events import (
     COMMUNICATION_WEAK_KEYWORDS,
     MEMORY_STRONG_KEYWORDS,
@@ -26,9 +19,17 @@ from .events import (
     build_correlation_external_lookup,
     build_stage_annotations,
     canonicalize_name,
+    coerce_optional_int,
+    is_complete_duration_event,
     is_cuda_launch_event,
     is_gpu_kernel_event,
     resolve_kernel_stage,
+    select_heaviest_pid,
+)
+from .normalization import (
+    contains_any_keyword,
+    normalize_repo_relative_path,
+    normalize_text,
 )
 
 CATEGORY_PATTERNS: list[tuple[str, tuple[str, ...]]] = [
@@ -542,7 +543,7 @@ def extract_trace_data(
     max_end = None
 
     for event in raw_events:
-        if event.get("ph") != "X":
+        if not is_complete_duration_event(event):
             continue
 
         pid = str(event.get("pid"))
