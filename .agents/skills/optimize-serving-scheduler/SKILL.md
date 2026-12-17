@@ -22,7 +22,7 @@ license: Apache-2.0
 
 ## 工作流程
 
-1. 固定候选 scheduler 配置，逐点保存 `analyze_serving.py` 输出和实际 arrival rate。
+1. 固定候选 scheduler 配置和 SLO，逐点保存 `python3 -m autoresearch.performance serving` 输出和实际 arrival rate。
 2. 用 `python3 -m autoresearch.performance serving-curve curve.json` 比较 goodput、goodput/arrival、失败率、输出吞吐和 p99；输出仅为最佳观测点，不是容量估计。
 3. 分别评估 continuous batching、chunked prefill、max batch/token、preemption 和 admission；不同框架参数按安装版本核实。
 4. 全曲线检查高到达率退化、长尾、失败/超时和质量，不只选择低负载或最佳点。

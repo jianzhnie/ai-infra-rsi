@@ -46,8 +46,6 @@ def _sample_counts(record: dict) -> tuple[int, int, int]:
 
 
 def summarize_rollout(records: list[dict]) -> dict:
-    if not isinstance(records, list) or not records:
-        raise ValueError("Rollout analysis requires a nonempty record list")
     results = []
     for record in unique_records(
         records, ROLLOUT_RECORD_FIELDS, "Rollout record", "workload_key"
@@ -77,8 +75,6 @@ def summarize_rollout(records: list[dict]) -> dict:
 
 
 def summarize_iterations(iterations: list[dict]) -> dict:
-    if not isinstance(iterations, list) or not iterations:
-        raise ValueError("RL analysis requires a nonempty iteration list")
     results = []
     for iteration in unique_records(
         iterations, ITERATION_FIELDS, "RL iteration", "iteration_id"

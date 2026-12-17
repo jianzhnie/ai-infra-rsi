@@ -79,3 +79,34 @@ def test_graph_missing_output_check_remains_inconclusive_even_if_slower() -> Non
     case = record()
     case.update(replay_ms=12, outputs_match=None)
     assert summarize_graph([case])["records"][0]["decision"] == "inconclusive"
+
+
+@pytest.mark.parametrize("case", ["duplicate", "overflow"])
+def test_graph_cli_rejects_ambiguous_or_nonfinite_results(tmp_path, case):
+    sample = record()
+    if case == "overflow":
+        sample.update(eager_ms=1e308, replay_ms=1e-308)
+    payload = json.dumps([sample])
+    if case == "duplicate":
+        payload = payload.replace(
+            '"outputs_match": true', '"outputs_match": false, "outputs_match": true'
+        )
+    path = tmp_path / "graph.json"
+    path.write_text(payload)
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.performance",
+            "graph-execution",
+            str(path),
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert not result.stdout
+    assert "Traceback" not in result.stderr
+    assert ("outputs_match" if case == "duplicate" else "JSON") in result.stderr

@@ -46,9 +46,11 @@ def nonnegative_integer(value, label: str, *, positive: bool = False) -> int:
 
 
 def unique_records(
-    records: list[dict], fields: set[str], label: str, key: str
+    records: list[dict], fields: set[str], label: str, key: str, *, minimum: int = 1
 ) -> Iterator[dict]:
     """Validate records in input order before each domain-specific calculation."""
+    if not isinstance(records, list) or len(records) < minimum:
+        raise ValueError(f"{label} list requires at least {minimum} entries")
     seen = set()
     for record in records:
         exact_fields(record, fields, label)

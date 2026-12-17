@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Literal, TypedDict
 
 from autoresearch.decisions import comparison_decision
+from autoresearch.json_io import print_json, read_json
 from autoresearch.stats import SampleStatistics, ratio, summarize_samples
 from autoresearch.validation import (
     exact_fields,
@@ -337,10 +338,10 @@ def main() -> None:
     parser.add_argument("report", type=Path)
     args = parser.parse_args()
     try:
-        result = validate(json.loads(args.report.read_text()))
-    except (OSError, ValueError) as error:
+        result = validate(read_json(args.report))
+        print_json(result)
+    except (OSError, ValueError, OverflowError) as error:
         parser.exit(1, f"Invalid benchmark: {error}\n")
-    print(json.dumps(result, indent=2))
 
 
 if __name__ == "__main__":

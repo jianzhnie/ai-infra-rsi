@@ -1,9 +1,9 @@
 """Validate an experiment JSONL ledger and report budget stop conditions."""
 
 import argparse
-import json
 from pathlib import Path
 
+from autoresearch.json_io import print_json, read_json, read_jsonl
 from autoresearch.validation import exact_fields, finite_number, required_text
 
 from .budget import validate_budget
@@ -117,21 +117,15 @@ def main() -> None:
     parser.add_argument("--budget", type=Path)
     args = parser.parse_args()
     try:
-        records = [
-            json.loads(line)
-            for line in args.ledger.read_text().splitlines()
-            if line.strip()
-        ]
+        records = read_jsonl(args.ledger)
         result = {"valid": True, "experiments": len(records)}
         if args.budget:
-            result["budget"] = budget_status(
-                records, json.loads(args.budget.read_text())
-            )
+            result["budget"] = budget_status(records, read_json(args.budget))
         else:
             validate_records(records)
-    except (OSError, ValueError) as error:
+        print_json(result)
+    except (OSError, ValueError, OverflowError) as error:
         parser.exit(1, f"Invalid experiment ledger: {error}\n")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

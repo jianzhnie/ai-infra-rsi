@@ -2,6 +2,8 @@
 
 先固定任务目标、目标 revision、允许操作、验收条目和资源预算，再执行并逐项记录结果。报告不授权运行命令，也不代替人工审查。训练任务可使用[任务模板](templates/training-optimization-task.md)。
 
+离线 `workflow` 和 `performance` 命令读取 UTF-8 JSON 或 JSONL。对象内字段名必须唯一，数值须为有限值。实验账本解析错误的行号从 1 开始，包含空行。
+
 ## 任务契约与报告
 
 JSON version 1 的根字段为 `task_id`、`objective`、`revision`、`criteria`。每项 criterion 包含唯一 `id`、`expected`、`status`：
@@ -40,7 +42,7 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 | 领域 | 命令 | 关键契约 |
 | --- | --- | --- |
 | Serving | `python3 -m autoresearch.performance serving requests.json --window-seconds 60 --slo slo.json` | 原始请求计算 TTFT/TPOT/latency 和 SLO goodput；失败请求测量为 null |
-| Serving 曲线 | `... serving-curve curve.json` | 比较多个实测到达率，不拟合未测容量 |
+| Serving 曲线 | `... serving-curve curve.json` | 同一 SLO 下比较多个实测到达率，TPOT 样本数与单 token 排除数之和必须等于成功请求数，不拟合未测容量 |
 | Serving 容量 | `... serving-capacity capacity.json` | 仅从满足目标的实测点选择最低成本 |
 | KV cache | `... kv-cache kv.json` | prefix hit 与 block utilization；不证明输出正确或请求隔离 |
 | Speculative | `... speculative-decoding speculative.json` | 包含 draft、verification 和回退全成本；输出未知为 inconclusive |

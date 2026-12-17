@@ -1,10 +1,10 @@
 """Validate and compare contract-matched task evidence without executing it."""
 
 import argparse
-import json
 from pathlib import Path
 from typing import Literal, TypedDict
 
+from autoresearch.json_io import print_json, read_json
 from autoresearch.validation import required_text
 
 
@@ -151,10 +151,6 @@ def compare(
     }
 
 
-def _read_json(path: Path):
-    return json.loads(path.read_text(encoding="utf-8"))
-
-
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(
         prog="python3 -m autoresearch.workflow.task_results", description=__doc__
@@ -171,25 +167,24 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         if args.command == "validate":
-            report = _read_json(args.report)
+            report = read_json(args.report)
             if args.contract:
-                validate_contract(report, _read_json(args.contract))
+                validate_contract(report, read_json(args.contract))
             else:
                 validate(report)
         else:
             result = compare(
                 *(
-                    _read_json(path)
+                    read_json(path)
                     for path in (args.contract, args.baseline, args.candidate)
                 )
             )
-    except (OSError, ValueError) as error:
+            print_json(result)
+    except (OSError, ValueError, OverflowError) as error:
         label = "report" if args.command == "validate" else "comparison"
         parser.exit(1, f"Invalid {label}: {error}\n")
     if args.command == "validate":
         print("Report structure valid; evidence authenticity was not verified.")
-    else:
-        print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

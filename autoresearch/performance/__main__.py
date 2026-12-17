@@ -1,9 +1,9 @@
 """Command-line dispatch for offline performance summaries."""
 
 import argparse
-import json
 from pathlib import Path
 
+from autoresearch.json_io import print_json, read_json
 from autoresearch.performance import kernels, rl, serving, training
 
 COMMANDS = {
@@ -97,15 +97,15 @@ def main(argv: list[str] | None = None) -> None:
     parser = make_parser()
     args = parser.parse_args(argv)
     try:
-        record = json.loads(args.input.read_text(encoding="utf-8"))
+        record = read_json(args.input)
         if args.command == "serving":
-            slo = json.loads(args.slo.read_text(encoding="utf-8"))
+            slo = read_json(args.slo)
             result = args.handler(record, args.window_seconds, slo)
         else:
             result = args.handler(record)
-    except (OSError, ValueError) as error:
+        print_json(result)
+    except (OSError, ValueError, OverflowError) as error:
         parser.exit(1, f"Invalid {args.label}: {error}\n")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

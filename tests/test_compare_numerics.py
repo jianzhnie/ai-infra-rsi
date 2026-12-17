@@ -6,9 +6,9 @@ from pathlib import Path
 
 import pytest
 
-from autoresearch.numerics import compare_numerics as compare
+from autoresearch import numerics as compare
 
-SCRIPT = Path(compare.__file__)
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def log(key="layers.0/op_0_mul", *, mean="0.0", phase="forward", output_hash="4.0"):
@@ -111,7 +111,8 @@ def test_report_escapes_log_fields_and_explains_limits(tmp_path) -> None:
 
 def run(*args):
     return subprocess.run(
-        [sys.executable, str(SCRIPT), *map(str, args)],
+        [sys.executable, "-S", "-m", "autoresearch.numerics", *map(str, args)],
+        cwd=ROOT,
         capture_output=True,
         text=True,
         timeout=10,
@@ -160,3 +161,44 @@ def test_cli_rejects_unusable_logs_without_report(tmp_path, bad) -> None:
     result = run(a, b, "-o", output)
     assert result.returncode != 0
     assert not output.exists()
+
+
+def test_opposite_extremes_have_bounded_symmetric_error(tmp_path) -> None:
+    left, right = entries(tmp_path, log(mean="1e308"), log(mean="-1e308"))
+    assert compare.match_entries(left, right)[0][3]["Mean"] == 2.0
+
+
+def test_missing_stat_has_visible_difference(tmp_path) -> None:
+    left, right = entries(tmp_path, log(), log().replace("  Mean: 0.0\n", ""))
+    row = compare.match_entries(left, right)[0]
+    assert row[2] == "diff"
+    assert row[3]["Mean"] == 1.0
+
+
+def test_legacy_l1_difference_is_rendered(tmp_path) -> None:
+    left, right = entries(tmp_path, log() + "  L1 norm: 123.5\n", log())
+    report = compare.generate_html(compare.match_entries(left, right), "a", "b")
+    assert "123.5" in report
+    assert "Logged L1 norm" in report
+
+
+def test_empty_hash_is_not_parsed_as_a_field_name(tmp_path) -> None:
+    left, _ = entries(tmp_path, log(output_hash=""), log())
+    assert left[0].output_hash == ""
+
+
+def test_repeated_keys_pair_in_dispatch_order(tmp_path) -> None:
+    left, right = entries(
+        tmp_path, log() + log(mean="1"), log() + log(mean="1") + log()
+    )
+    rows = compare.match_entries(left, right)
+    assert [row[1] for row in rows] == right
+    assert [row[2] for row in rows] == ["match", "match", "traced_only"]
+
+
+def test_hash_diffs_are_shared_by_classification_and_report(tmp_path) -> None:
+    left, right = entries(tmp_path, log(output_hash="4, 2"), log(output_hash="4, 1"))
+    rows = compare.match_entries(left, right)
+    assert rows[0][2:4] == ("diff", {"Output hash": 0.5})
+    report = compare.generate_html(rows, "a", "b")
+    assert report.count("color: rgb(248,80,80)") == 2

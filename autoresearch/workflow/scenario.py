@@ -1,9 +1,9 @@
 """Route a structured performance scenario to existing Skills and evidence gates."""
 
 import argparse
-import json
 from pathlib import Path
 
+from autoresearch.json_io import print_json, read_json
 from autoresearch.validation import exact_fields, required_text
 
 from .budget import validate_budget
@@ -175,10 +175,10 @@ def main() -> None:
     parser.add_argument("scenario", type=Path)
     args = parser.parse_args()
     try:
-        result = route_scenario(json.loads(args.scenario.read_text()))
-    except (OSError, ValueError) as error:
+        result = route_scenario(read_json(args.scenario))
+        print_json(result)
+    except (OSError, ValueError, OverflowError) as error:
         parser.exit(1, f"Invalid scenario: {error}\n")
-    print(json.dumps(result, indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

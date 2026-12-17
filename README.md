@@ -47,7 +47,7 @@
 
 ## 资源与设计
 
-- [工具索引](autoresearch/README.md) 汇总 Skill 调用的 Python 模块、Shell 工具、[微基准模块命令](autoresearch/README.md#gpu-微基准)和离线分析命令。
+- [工具索引](autoresearch/README.md) 汇总 Skill 调用的 Python 模块、Shell 工具、[微基准模块命令](autoresearch/README.md#gpu-微基准)、[离线数值诊断](autoresearch/README.md#离线数值诊断)和性能分析命令。
 - [资源索引](.agents/README.md)：角色、Skills、[本仓 Skill 契约](.agents/local-skill-contracts.json)及同步命令。
 - [RSI 设计](docs/rsi-design.md)：架构边界与改进闭环。
 - [文档索引](docs/README.md)：工程标准、领域实践、调研与部署。

@@ -9,11 +9,21 @@
 | `profile_analyzer/triage/` | Kernel 归因、重叠与融合 | `python3 -m autoresearch.profile_analyzer triage --help` · [分析流程](../.agents/skills/llm-torch-profiler-analysis/SKILL.md) |
 | `profile_analyzer/triage/` | 汇总 Markdown 报告 | `python3 -m autoresearch.profile_analyzer bundle --help` · [汇总流程](../.agents/skills/llm-torch-profiler-analysis/references/offline-analysis-workflow.md) |
 | `profile_analyzer/` | 整理 CUDA Graph 显示副本 | `python3 -m autoresearch.profile_analyzer compact --help` · [显示副本](../.agents/skills/llm-torch-profiler-analysis/references/cuda-graph-trace.md) |
-| `numerics/` | 逐算子对比两次运行的数值日志 | `python3 autoresearch/numerics/compare_numerics.py --help` · [输入格式](../.agents/skills/training-inference-change/references/offline-numerics.md) |
+| `numerics/` | 逐算子对比两次运行的数值日志 | `python3 -m autoresearch.numerics --help` · [输入格式](../.agents/skills/training-inference-change/references/offline-numerics.md) |
 | `benchmarks/` | CUPTI、Graph Replay、多卡 GEMM 微基准模板 | [设备和框架要求](../.agents/skills/kernel-microbenchmark/SKILL.md) |
 | `skill_installer/` | 从 GitHub 安装完整 Skill 到 `.agents/skills/` | `python3 -m autoresearch.skill_installer.install --help` · [安装说明](../.agents/skills/install-skill-from-github/SKILL.md) |
 | `tools/` | Shell 检查 | `bash autoresearch/tools/check-shell-scripts.sh` · [检查范围](../.agents/skills/shell-check/SKILL.md) |
 | `tools/` | 读取 vLLM 配方 | `bash autoresearch/tools/read-vllm-recipe.sh recipe.json` · [查询流程](../.agents/skills/vllm-model-recipes/SKILL.md) |
+
+## 离线数值诊断
+
+```bash
+python3 -m autoresearch.numerics baseline.log candidate.log -o comparison.html
+```
+
+[logs.py](numerics/logs.py) 读取逐算子日志，[matching.py](numerics/matching.py) 按人工指定、精确键、模糊键、统计签名依次配对并计算误差，[report.py](numerics/report.py) 生成自包含 HTML。Python 调用方可从 `autoresearch.numerics` 导入 `parse_log`、`match_entries` 和 `generate_html`。
+
+逐算子比较使用对称相对误差。交换两次运行的顺序不改变同一对数值的误差。Benchmark 的相对改善率以基线为分母，保留方向。两者分别计算。
 
 ## GPU 微基准
 
@@ -48,13 +58,17 @@ python3 -m autoresearch.workflow.task_results compare contract.json baseline.jso
 
 ## 离线性能分析
 
+工作流与性能分析命令通过 [json_io.py](json_io.py) 读写 UTF-8 JSON。输入拒绝重复键和非有限数值，JSONL 解析错误包含文件路径与行号。计算结果含非有限数值时，命令返回失败，避免输出无效 JSON。
+
+Serving 分析按职责拆分为[请求与负载曲线](performance/serving/requests.py)、[容量与成本](performance/serving/capacity.py)、[KV 缓存与推测解码](performance/serving/decoding.py)。原有 `autoresearch.performance.serving` 函数导入路径保持可用。
+
 [stats.py](stats.py) 为离线记录和 PyTorch trace 提供纯 Python 的比例、百分比与线性分位数计算。空样本的分位数为 `None`。分母为零时，离线记录中的未知比率保留为 `None`，Profiler 的空窗口占比显示为 0。
 
 | 维护内容 | 代码位置 |
 | --- | --- |
 | 数值范围、字段集合和标识唯一性 | [validation.py](validation.py) |
 | CP 与 MoE 负载分布、时间区间并集 | [metrics.py](performance/metrics.py) |
-| 训练与并行、推理、Kernel、RL 记录 | [training.py](performance/training.py)、[serving.py](performance/serving.py)、[kernels.py](performance/kernels.py)、[rl.py](performance/rl.py) |
+| 训练与并行、推理、Kernel、RL 记录 | [training.py](performance/training.py)、[serving/](performance/serving/__init__.py)、[kernels.py](performance/kernels.py)、[rl.py](performance/rl.py) |
 | 诊断结果与集合通信时间 | [findings.py](performance/findings.py) |
 
 离线记录用标准库合并时间区间。Profiler 的 [intervals.py](profile_analyzer/intervals.py) 在 NumPy 数组上计算并集、交集与补集。两个实现都只计算一次重叠区间的占用时间。

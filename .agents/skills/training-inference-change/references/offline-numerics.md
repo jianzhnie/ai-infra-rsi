@@ -1,9 +1,9 @@
 # 离线训练数值诊断
 
-用于已有的两份逐算子 activation 文本日志；不自动修改训练代码或在线采集。使用 [compare_numerics.py](../../../../autoresearch/numerics/compare_numerics.py)，只依赖 Python 标准库：
+用于已有的两份逐算子 activation 文本日志；不自动修改训练代码或在线采集。使用 [数值诊断模块](../../../../autoresearch/README.md#离线数值诊断)，只依赖 Python 标准库：
 
 ```bash
-python3 autoresearch/numerics/compare_numerics.py run_A.log run_B.log \
+python3 -m autoresearch.numerics run_A.log run_B.log \
   --name1 baseline --name2 candidate -o comparison.html
 ```
 
@@ -26,6 +26,8 @@ Excluded ops dispatched: (none)
 此例仅展示格式，不是实测数据。同 dtype、seed、输入、逻辑 rank 和捕获时点是有意义对照的前提；同时固定或记录编译模式、并行配置、重计算与依赖版本。可先比较 FP32 路径定位，再回到生产 dtype 验证，不用 FP32 成功替代低精度正确性。
 
 ## 解读报告
+
+同一对有限数值的误差为 `abs(a-b) / max(abs(a), abs(b), 1e-30)`，范围为 0 到 2。超过 `1e-8` 标记为差异。单侧缺失值按差异显示，旧日志中独立记录的 L1 norm 在 Logged L1 norm 列显示。
 
 工具依次尝试人工 override、归一化 key、忽略计数器的 fuzzy key、统计签名匹配，并显示各行匹配方式、forward/backward、单侧出现和排除操作。自动匹配是启发式，不同操作可能具有相同统计量；应按依赖路径核对首个可疑分歧，而非把第一个红色显示行直接认作根因。
 

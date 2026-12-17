@@ -47,8 +47,6 @@ QUANTIZATION_RECORD_FIELDS = {
 
 
 def summarize_graph(records: list[dict]) -> dict:
-    if not isinstance(records, list) or not records:
-        raise ValueError("Graph analysis requires a nonempty record list")
     results = []
     for record in unique_records(
         records, GRAPH_RECORD_FIELDS, "Graph record", "shape_key"
@@ -80,8 +78,6 @@ def summarize_graph(records: list[dict]) -> dict:
 
 
 def summarize_fusion(records: list[dict]) -> dict:
-    if not isinstance(records, list) or not records:
-        raise ValueError("Fusion analysis requires a nonempty record list")
     results = []
     for record in unique_records(
         records, FUSION_RECORD_FIELDS, "Fusion record", "workload_key"
@@ -130,8 +126,6 @@ def _quality(value, label: str, *, nullable: bool = False) -> float | None:
 
 
 def summarize_quantization(records: list[dict]) -> dict:
-    if not isinstance(records, list) or not records:
-        raise ValueError("Quantization analysis requires a nonempty record list")
     results = []
     for record in unique_records(
         records, QUANTIZATION_RECORD_FIELDS, "Quantization record", "workload_key"

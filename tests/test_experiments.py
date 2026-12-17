@@ -1,5 +1,9 @@
 """Experiment ledgers preserve failures, lineage, costs, and stop conditions."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
 from autoresearch.workflow.experiments import budget_status, validate_records
@@ -115,3 +119,17 @@ def test_ledger_rejects_non_text_states(field) -> None:
     record[field] = {}
     with pytest.raises(ValueError, match=field):
         validate_records([record])
+
+
+def test_ledger_cli_identifies_duplicate_key_on_physical_line(tmp_path):
+    path = tmp_path / "run.jsonl"
+    path.write_text('\n{"status":"failed","status":"passed"}\n')
+    result = subprocess.run(
+        [sys.executable, "-S", "-m", "autoresearch.workflow.experiments", str(path)],
+        cwd=Path(__file__).resolve().parents[1],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert f"{path}:2" in result.stderr
+    assert "status" in result.stderr

@@ -1,0 +1,52 @@
+"""Strict UTF-8 JSON for offline workflow and performance commands."""
+
+import json
+import math
+from pathlib import Path
+
+
+def _unique_object(pairs: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"Duplicate JSON key: {key!r}")
+        result[key] = value
+    return result
+
+
+def _finite_float(token: str) -> float:
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError(f"Nonfinite JSON number: {token}")
+    return value
+
+
+def _decode(text: str, source: str):
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_unique_object,
+            parse_constant=_finite_float,
+            parse_float=_finite_float,
+        )
+    except ValueError as error:
+        raise ValueError(f"{source}: {error}") from error
+
+
+def read_json(path: Path):
+    return _decode(path.read_text(encoding="utf-8"), str(path))
+
+
+def read_jsonl(path: Path) -> list:
+    """Keep physical line numbers even when the ledger contains blank lines."""
+    with path.open(encoding="utf-8") as stream:
+        return [
+            _decode(line, f"{path}:{number}")
+            for number, line in enumerate(stream, 1)
+            if line.strip()
+        ]
+
+
+def print_json(result: object) -> None:
+    # Finish serialization before writing stdout so failures leave no partial report.
+    print(json.dumps(result, indent=2, ensure_ascii=False, allow_nan=False))

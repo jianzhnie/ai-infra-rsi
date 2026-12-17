@@ -10,6 +10,8 @@
 - 迁移时保留隐藏目录和符号链接；不支持链接的环境需使用客户端支持的导入或副本同步方案。
 - 目标项目的模型、GPU、框架依赖和权限由目标环境管理，本仓库不自动安装或启动它们。
 
+离线数值诊断已从单文件脚本迁移到 `python3 -m autoresearch.numerics`。部署时保留整个 `autoresearch/numerics/` 包，使用方法见[离线数值诊断](../autoresearch/README.md#离线数值诊断)。
+
 微基准模板共用矩阵用例和统计模块，请保留完整的 `autoresearch/`，按[微基准命令](../autoresearch/README.md#gpu-微基准)使用 `python3 -m` 或 `torchrun --module`。
 
 场景、实验、基准和任务报告从 `autoresearch.workflow` 下的模块运行，离线指标使用 `python3 -m autoresearch.performance`。两者共享 `autoresearch/validation.py` 和 `autoresearch/decisions.py`，运行这些工具无需部署仓库根目录的 `scripts/`。

@@ -122,3 +122,22 @@ def test_curve_rejects_malformed_nested_latency_summary() -> None:
                 {"label": "ok", "arrival_rate_rps": 2, "summary": summary(10)},
             ]
         )
+
+
+@pytest.mark.parametrize("case", ["mixed_slo", "excluded_count", "empty_percentiles"])
+def test_curve_requires_comparable_summaries(case):
+    bad = summary(10)
+    if case == "mixed_slo":
+        bad["slo"]["max_ttft_ms"] = 999
+    elif case == "excluded_count":
+        bad["tpot_excluded_single_token_requests"] = 1
+    else:
+        bad["tpot_ms"]["count"] = 0
+        bad["tpot_excluded_single_token_requests"] = 1
+    with pytest.raises(ValueError, match="SLO|tpot"):
+        summarize_curve(
+            [
+                {"label": "ok", "arrival_rate_rps": 1, "summary": summary(10)},
+                {"label": "bad", "arrival_rate_rps": 2, "summary": bad},
+            ]
+        )
