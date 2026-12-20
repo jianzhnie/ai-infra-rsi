@@ -524,6 +524,53 @@ def test_multinode_report_replays_probe(tmp_path):
     assert "soak output mismatch" in failed["markdown"]
 
 
+def test_moe_trace_preserves_local_waits_and_rejects_missing_events():
+    from autoresearch.ascend_moe_profile import trace_steps
+
+    # Level1 rank 1, step 187. Only the relevant X events, in export order.
+    events = [
+        {"ph": "X", "ts": ts, "name": name, "dur": dur}
+        for ts, name, dur in [
+            ("1797769599208919.800", "c10d::alltoall_base_", 6414.21),
+            ("1797769599215454.800", "c10d::alltoall_base_", 260.1),
+            ("1797769599215856.800", "end_sync", 221.98),
+            ("1797769599208682.350", "moe_step_0", 7405.57),
+            ("1797769599215868.395", "hcom_alltoallv__612_563_1", 22.68),
+            ("1797769599209313.575", "hcom_alltoallv__612_562_1", 14.98),
+            ("1797769599215452.295", "aclnnMatmul_MatMulCommon_MatMulV2", 4.32),
+            ("1797769599216000.915", "aclnnAdd_AddAiCore_Add", 5.1),
+            ("1797769599207552.855", "hcom_allReduce__612_561_1", 518.34),
+        ]
+    ]
+    (step,) = trace_steps(events, 1)
+    assert step["dispatch_us"] == 14.98
+    assert step["return_us"] == 22.68
+    assert step["between_us"] == pytest.approx(6539.84)
+    assert step["host_after_add_us"] == pytest.approx(81.905)
+    assert step["max_host_alltoall_us"] == 6414.21
+    assert step["barrier_to_step_us"] == pytest.approx(611.155)
+    assert step["runtime_after_add_us"] is None
+    api = {
+        "ph": "X",
+        "ts": "1797769599215900.000",
+        "name": "AscendCL@aclrtSynchronizeDeviceWithTimeout",
+        "dur": 150,
+    }
+    nested = trace_steps(events + [api, api], 1)[0]
+    assert nested["runtime_after_add_us"] == pytest.approx(43.985)
+    assert nested["after_sync_us"] == pytest.approx(9.14)
+    for bad in [
+        events[:-1],
+        events[:-2] + events[-1:],
+        events + [events[4]],
+        events[0:4] + events[5:],
+    ]:
+        with pytest.raises(ValueError):
+            trace_steps(bad, 1)
+    with pytest.raises(ValueError):
+        trace_steps(events, 2)
+
+
 def test_graph_evidence_requires_capture_and_memory_per_rank():
     from autoresearch.ascend_moe import validate_measurements
 
@@ -533,6 +580,26 @@ def test_graph_evidence_requires_capture_and_memory_per_rank():
     # A relabelled eager run cannot be accepted as a graph measurement.
     with pytest.raises(ValueError, match="execution"):
         validate_measurements(result, result | {"moe": opts}, opts)
+
+
+def test_profile_is_separate_from_timing(tmp_path, monkeypatch):
+    from autoresearch.ascend_moe_profile import run
+
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    data = json.loads((SKILLS / "nccl-to-hccl/templates/multinode.json").read_text())
+    with pytest.raises(ValueError, match="soak_seconds"):
+        run("collect", data, tmp_path)
+    data["moe"]["soak_seconds"] = 0
+    assert run("collect", data, tmp_path)["status"] == "not_run"
+    with pytest.raises(FileNotFoundError):
+        run("analyze", data, tmp_path)
+    rank = tmp_path / "rank0"
+    rank.mkdir()
+    (rank / "metadata.json").write_text(
+        json.dumps({"rank": 0, "input_sha256": "other"})
+    )
+    with pytest.raises(ValueError, match="metadata"):
+        run("analyze", data, tmp_path)
 
 
 def test_moe_windows_recompute_percentiles_and_validate_resources():
@@ -576,6 +643,20 @@ def test_moe_windows_recompute_percentiles_and_validate_resources():
         validate_measurements(plan, row, opts)
     with pytest.raises(ValueError, match="timing"):
         validate_measurements(plan, row | {"performance": first}, opts)
+
+
+def test_moe_windows_do_not_repeat_soak_or_profile(tmp_path, monkeypatch):
+    from autoresearch.ascend_moe_profile import run
+
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    data = json.loads((SKILLS / "nccl-to-hccl/templates/hotspot16.json").read_text())
+    data["moe"].update(windows=6, steps=10000)
+    assert m.run("nccl-to-hccl", data)["status"] == "not_run"
+    with pytest.raises(ValueError, match="window"):
+        run("collect", data, tmp_path)
+    data["moe"]["soak_seconds"] = 3600
+    with pytest.raises(ValueError, match="window"):
+        m.run("nccl-to-hccl", data)
 
 
 def test_rotating_hotspot(monkeypatch):
