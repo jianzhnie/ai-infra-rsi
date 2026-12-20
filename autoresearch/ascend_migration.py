@@ -13,10 +13,17 @@ import re
 import sys
 import time
 from collections import Counter
+from itertools import accumulate
 from pathlib import Path
 from statistics import median
 
-from autoresearch.common.validation import finite_number, finite_value, required_text
+from autoresearch.common.json_io import read_json
+from autoresearch.common.validation import (
+    exact_fields,
+    finite_number,
+    finite_value,
+    required_text,
+)
 
 
 def count(x, zero=False):
@@ -246,14 +253,46 @@ def transpose(send):
     return [[count(v, True) for v in row] for row in zip(*send, strict=True)]
 
 
-def splits(send, hidden):
+def splits(send, hidden, mode="plan", nodes=1, moe=None):
+    if mode not in ("plan", "hccl"):
+        raise ValueError("invalid exchange mode")
+    count(hidden)
     recv = transpose(send)
-    counts = [[v * count(hidden) for v in row] for row in recv]
-    return {
+    if len(send) % count(nodes):
+        raise ValueError("nodes must evenly partition the rank matrix")
+    local_size = len(send) // nodes
+    remote_rows = sum(
+        rows
+        for src, row in enumerate(send)
+        for dst, rows in enumerate(row)
+        if src // local_size != dst // local_size
+    )
+    if nodes > 1 and not remote_rows:
+        raise ValueError("no cross-node traffic in send matrix")
+    sent = [[v * hidden for v in row] for row in send]
+    counts = [[v * hidden for v in row] for row in recv]
+    plan = {
+        "mode": mode,
+        "nodes": nodes,
+        "cross_node_rows": remote_rows,
+        "send": send,
+        "hidden": hidden,
+        "send_elements": sent,
+        "send_offsets": [list(accumulate(row[:-1], initial=0)) for row in sent],
         "recv": recv,
         "recv_elements": counts,
-        "offsets": [[sum(row[:i]) for i in range(len(row))] for row in counts],
+        "offsets": [list(accumulate(row[:-1], initial=0)) for row in counts],
     }
+    if moe is not None:
+        from autoresearch.ascend_moe import validate_workload
+
+        validate_workload(plan, moe)
+        plan["moe"] = moe
+    if mode == "hccl":
+        from autoresearch.ascend_hccl import verify_exchange
+
+        plan.update(verify_exchange(plan))
+    return plan
 
 
 def protocol(mode, events):
@@ -465,48 +504,118 @@ def regression(baseline, candidate, direction, max_regression_pct):
     }
 
 
+def input_digest(config):
+    encoded = json.dumps(config, allow_nan=False, sort_keys=True).encode()
+    return hashlib.sha256(encoded).hexdigest()
+
+
 def report(revision, required, results):
     required_text(revision, "revision")
-    if (
-        not isinstance(required, list)
-        or not required
-        or len(set(required)) != len(required)
-        or not set(required) <= set(TASKS) - {"migration-report"}
-        or not isinstance(results, dict)
-        or set(results) - set(required)
-    ):
+    if not isinstance(required, list) or not required or not isinstance(results, dict):
         raise ValueError("invalid acceptance scope")
+    checks = []
+    seen = set()
+    for item in required:
+        digest = None
+        config = None
+        if isinstance(item, str):
+            # Legacy reports identify one result per skill without pinning inputs.
+            case = name = item
+        else:
+            exact_fields(item, {"id", "skill", "config"}, "required case")
+            case = required_text(item["id"], "case id")
+            name = required_text(item["skill"], "skill")
+            config = read_json(Path(required_text(item["config"], "config")))
+            if not isinstance(config, dict) or config.get("revision") != revision:
+                raise ValueError(f"{case}: config revision mismatch")
+            digest = input_digest(config)
+        if name not in TASKS or name == "migration-report":
+            raise ValueError("invalid acceptance scope")
+        if case in seen:
+            raise ValueError(f"duplicate case: {case}")
+        seen.add(case)
+        check = {
+            "id": case,
+            "skill": name,
+            "evidence": results.get(case),
+            "input_sha256": digest,
+            "pinned": digest is not None,
+            "status": "not_run",
+            "reason": "missing evidence",
+        }
+        if case in results:
+            row = read_json(Path(required_text(results[case], "evidence")))
+            if (
+                not isinstance(row, dict)
+                or row.get("skill") != name
+                or row.get("revision") != revision
+                or row.get("status") not in ("passed", "failed", "not_run")
+                or not isinstance(row.get("input_sha256"), str)
+                or not re.fullmatch(r"[0-9a-f]{64}", row["input_sha256"])
+                or (digest is not None and digest != row["input_sha256"])
+            ):
+                raise ValueError(f"{case}: unmatched evidence")
+            if (
+                name == "nccl-to-hccl"
+                and config is not None
+                and config.get("mode") == "hccl"
+                and row["status"] == "passed"
+            ):
+                from autoresearch.ascend_hccl import validate_evidence
+
+                # Reconstruct counts offline. A report must never start collectives.
+                plan = splits(
+                    config["send"], config["hidden"], nodes=config.get("nodes", 1)
+                )
+                check.update(validate_evidence(plan, row, config.get("moe")))
+            check.update(
+                status=row["status"],
+                input_sha256=row["input_sha256"],
+                reason=row.get("reason", ""),
+            )
+        checks.append(check)
+    if results.keys() - seen:
+        raise ValueError("unexpected evidence outside acceptance scope")
+    overall = max(
+        (c["status"] for c in checks), key=["passed", "not_run", "failed"].index
+    )
     lines = [
         f"# Migration {revision}",
         "",
-        "| Skill | Status | Evidence | Input SHA-256 |",
-        "| --- | --- | --- | --- |",
+        "| Case | Skill | Status | Evidence | Input SHA-256 | Pinned | Reason |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
     ]
-    states = []
-    for name in required:
-        digest = "-"
-        status = "not_run"
-        if name in results:
-            row = json.loads(Path(results[name]).read_text())
-            status = row["status"]
-            digest = row["input_sha256"]
-            if (
-                row["skill"] != name
-                or row["revision"] != revision
-                or status not in ("passed", "failed", "not_run")
-                or not re.fullmatch(r"[0-9a-f]{64}", row["input_sha256"])
-            ):
-                raise ValueError("unmatched evidence")
-        states.append(status)
-        lines.append(
-            f"| {name} | {status} | {results.get(name, 'missing')} | {digest} |"
+    for check in checks:
+        cells = [
+            check["id"],
+            check["skill"],
+            check["status"],
+            check["evidence"] or "missing",
+            check["input_sha256"] or "-",
+            "yes" if check["pinned"] else "no",
+            check["reason"],
+        ]
+        escaped = [
+            " ".join(str(value).splitlines()).replace("|", r"\|") for value in cells
+        ]
+        lines.append("| " + " | ".join(escaped) + " |")
+    if any("performance" in check for check in checks):
+        lines.extend(
+            [
+                "",
+                "| MoE case | P50 (ms) | P99 (ms) | tokens/s | Soak (s) |",
+                "| --- | ---: | ---: | ---: | ---: |",
+            ]
         )
-    overall = max(states, key=["passed", "not_run", "failed"].index)
+        for check in checks:
+            if perf := check.get("performance"):
+                seconds = check["soak_ms"] / 1000 if "soak_ms" in check else "not_run"
+                label = " ".join(check["id"].splitlines()).replace("|", r"\|")
+                lines.append(
+                    f"| {label} | {perf['p50_ms']:.3f} | {perf['p99_ms']:.3f} | {perf['tokens_per_second']:.1f} | {seconds} |"
+                )
     lines.extend(["", f"Selected checks: **{overall}**"])
-    return {
-        "status": overall,
-        "markdown": "\n".join(lines),
-    }
+    return {"status": overall, "checks": checks, "markdown": "\n".join(lines)}
 
 
 TASKS = {
@@ -537,9 +646,7 @@ def run(skill, config):
     revision = required_text(args.get("revision", "example"), "revision")
     if skill != "migration-report":
         args.pop("revision", None)
-    digest = hashlib.sha256(
-        json.dumps(config, allow_nan=False, sort_keys=True).encode()
-    ).hexdigest()
+    digest = input_digest(config)
     result = TASKS[skill](**args)
     json.dumps(result, allow_nan=False)
     return {
@@ -560,12 +667,13 @@ def main():
     try:
         if args.markdown and args.skill != "migration-report":
             raise ValueError("markdown requires migration-report")
-        result = run(args.skill, json.loads(args.config.read_text()))
-        print(
-            result["markdown"]
-            if args.markdown
-            else json.dumps(result, allow_nan=False, ensure_ascii=False)
-        )
+        result = run(args.skill, read_json(args.config))
+        if result.get("mode") != "hccl" or int(os.getenv("RANK", "0")) == 0:
+            print(
+                result["markdown"]
+                if args.markdown
+                else json.dumps(result, allow_nan=False, ensure_ascii=False)
+            )
         return {"passed": 0, "failed": 1, "not_run": 2}[result["status"]]
     except (
         OSError,

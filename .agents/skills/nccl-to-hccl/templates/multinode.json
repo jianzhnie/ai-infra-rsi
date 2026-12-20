@@ -1,0 +1,18 @@
+{
+  "revision": "example",
+  "mode": "hccl",
+  "nodes": 2,
+  "send": [
+    [384, 128, 256, 256],
+    [384, 128, 256, 256],
+    [384, 128, 256, 256],
+    [384, 128, 256, 256]
+  ],
+  "hidden": 256,
+  "moe": {
+    "warmup": 20,
+    "steps": 300,
+    "soak_seconds": 600,
+    "max_growth_bytes": 1048576
+  }
+}

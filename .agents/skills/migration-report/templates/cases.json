@@ -1,0 +1,8 @@
+{
+  "revision": "example",
+  "required": [
+    {"id": "plan", "skill": "nccl-to-hccl", "config": ".agents/skills/nccl-to-hccl/templates/config.json"},
+    {"id": "pair", "skill": "nccl-to-hccl", "config": ".agents/skills/nccl-to-hccl/templates/hccl.json"}
+  ],
+  "results": {}
+}

@@ -1,0 +1,380 @@
+{
+  "config": {
+    "revision": "pilot",
+    "mode": "hccl",
+    "nodes": 2,
+    "send": [
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ]
+    ],
+    "hidden": 128,
+    "moe": {
+      "warmup": 3,
+      "steps": 10,
+      "soak_seconds": 3,
+      "max_growth_bytes": 1048576
+    }
+  },
+  "result": {
+    "skill": "nccl-to-hccl",
+    "revision": "pilot",
+    "input_sha256": "4617711858bcab19906c1188f047d15d2c36f5ef5a314382234a8518add5da8d",
+    "status": "passed",
+    "mode": "hccl",
+    "nodes": 2,
+    "cross_node_rows": 64,
+    "send": [
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ]
+    ],
+    "hidden": 128,
+    "send_elements": [
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ]
+    ],
+    "send_offsets": [
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ],
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ],
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ],
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ]
+    ],
+    "recv": [
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ]
+    ],
+    "recv_elements": [
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ],
+      [
+        1024,
+        1024,
+        1024,
+        1024
+      ]
+    ],
+    "offsets": [
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ],
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ],
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ],
+      [
+        0,
+        1024,
+        2048,
+        3072
+      ]
+    ],
+    "moe": {
+      "warmup": 3,
+      "steps": 10,
+      "soak_seconds": 3,
+      "max_growth_bytes": 1048576
+    },
+    "observed_recv": [
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ],
+      [
+        8,
+        8,
+        8,
+        8
+      ]
+    ],
+    "dtype": "int32",
+    "world_size": 4,
+    "ranks": [
+      {
+        "rank": 0,
+        "host": "worker-0",
+        "device": 0,
+        "dispatch": true,
+        "round_trip": true
+      },
+      {
+        "rank": 1,
+        "host": "worker-0",
+        "device": 1,
+        "dispatch": true,
+        "round_trip": true
+      },
+      {
+        "rank": 2,
+        "host": "worker-1",
+        "device": 0,
+        "dispatch": true,
+        "round_trip": true
+      },
+      {
+        "rank": 3,
+        "host": "worker-1",
+        "device": 1,
+        "dispatch": true,
+        "round_trip": true
+      }
+    ],
+    "performance": {
+      "rank_us": [
+        [
+          378,
+          387,
+          389,
+          388,
+          391,
+          374,
+          379,
+          408,
+          379,
+          372
+        ],
+        [
+          367,
+          349,
+          374,
+          350,
+          350,
+          365,
+          373,
+          362,
+          353,
+          376
+        ],
+        [
+          359,
+          355,
+          358,
+          362,
+          362,
+          343,
+          362,
+          377,
+          349,
+          377
+        ],
+        [
+          373,
+          355,
+          365,
+          370,
+          381,
+          357,
+          370,
+          372,
+          358,
+          360
+        ]
+      ],
+      "step_ms": [
+        0.378,
+        0.387,
+        0.389,
+        0.388,
+        0.391,
+        0.374,
+        0.379,
+        0.408,
+        0.379,
+        0.377
+      ],
+      "p50_ms": 0.383,
+      "p99_ms": 0.40647,
+      "max_ms": 0.408,
+      "tokens_per_step": 64,
+      "tokens_per_second": 166233.76623376622,
+      "dtype": "float32",
+      "cross_node_bytes_per_step": 65536
+    },
+    "soak": {
+      "steps": 6900,
+      "elapsed_ms": 3000,
+      "reason": "",
+      "ranks": [
+        {
+          "rank": 0,
+          "elapsed_ms": 3000,
+          "first_error_step": 0,
+          "max_growth_kib": 0,
+          "peak_allocated_kib": 223,
+          "reserved_kib": 2048
+        },
+        {
+          "rank": 1,
+          "elapsed_ms": 3000,
+          "first_error_step": 0,
+          "max_growth_kib": 0,
+          "peak_allocated_kib": 223,
+          "reserved_kib": 2048
+        },
+        {
+          "rank": 2,
+          "elapsed_ms": 3000,
+          "first_error_step": 0,
+          "max_growth_kib": 0,
+          "peak_allocated_kib": 223,
+          "reserved_kib": 2048
+        },
+        {
+          "rank": 3,
+          "elapsed_ms": 3000,
+          "first_error_step": 0,
+          "max_growth_kib": 0,
+          "peak_allocated_kib": 223,
+          "reserved_kib": 2048
+        }
+      ]
+    }
+  }
+}

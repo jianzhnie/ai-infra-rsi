@@ -1,0 +1,6 @@
+{
+  "revision": "example",
+  "mode": "hccl",
+  "send": [[1, 2], [0, 1]],
+  "hidden": 4
+}

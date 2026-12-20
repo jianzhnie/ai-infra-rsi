@@ -218,6 +218,21 @@ def test_probe_identity_even_when_unavailable(monkeypatch):
     )
 
 
+def test_hccl_requires_explicit_launch(monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    skill = "nccl-to-hccl"
+    plan = m.run(skill, config(skill))
+    assert plan["mode"] == "plan"
+    assert plan["send_elements"] == [[4, 8], [0, 4]]
+    assert plan["send_offsets"] == [[0, 4], [0, 0]]
+    assert plan["offsets"] == [[0, 4], [0, 8]]
+    missing = m.run(skill, config(skill) | {"mode": "hccl"})
+    assert missing["status"] == "not_run"
+    assert "torchrun" in missing["reason"]
+    with pytest.raises(ValueError, match="mode"):
+        m.run(skill, config(skill) | {"mode": "other"})
+
+
 def test_distributed_locates_both_failures():
     result = m.distributed(
         [[0, 1], [0, 0]], [[0, 0], [2, 0]], [[], ["a", "b"]], [[], ["a", "a"]]
@@ -229,3 +244,363 @@ def test_distributed_locates_both_failures():
     assert result["slot_mismatches"] == [
         {"rank": 1, "missing": {"b": 1}, "extra": {"a": 1}}
     ]
+
+
+def test_report_pinned_cases(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    skill = "kernel-correctness"
+    cases = []
+    for name, actual in [("good", [1, 2]), ("bad", [10, 2])]:
+        data = config(skill) | {"actual": actual}
+        Path(name).write_text(json.dumps(data, indent=2))
+        Path(name + ".json").write_text(json.dumps(m.run(skill, data)))
+        cases.append({"id": name, "skill": skill, "config": name})
+    with pytest.raises(ValueError, match="unmatched"):
+        m.report("example", cases, {"bad": "good.json"})
+    with pytest.raises(ValueError, match="duplicate"):
+        m.report("example", [cases[0]] * 2, {})
+    with pytest.raises(ValueError, match="revision"):
+        m.report("other", cases, {})
+    result = m.report("example", cases, {"good": "good.json"})
+    assert result["status"] == "not_run"
+    assert [c["status"] for c in result["checks"]] == ["passed", "not_run"]
+    assert result["checks"][1]["reason"] == "missing evidence"
+    result = m.report("example", cases, {"bad": "bad.json"})
+    assert result["status"] == "failed"
+    assert "bad.json" in result["markdown"]
+
+
+def test_report_missing_probe_reason(tmp_path, monkeypatch):
+    monkeypatch.setitem(sys.modules, "torch", None)
+    name = "ascend-capability-check"
+    missing = m.run(name, config(name))
+    path = tmp_path / "no|torch.json"
+    path.write_text(json.dumps(missing))
+    report = m.report("example", [name], {name: str(path)})
+    assert report["status"] == "not_run"
+    assert missing["reason"] in report["markdown"]
+    assert r"no\|torch" in report["markdown"]
+
+
+def test_hccl_payload_order_and_empty_rank():
+    from autoresearch.ascend_hccl import payload_ids
+
+    send = [[1, 2, 0], [1, 0, 0], [0, 0, 0]]
+    assert payload_ids(send, 2, 0) == ([0, 1, 2, 3, 4, 5], [0, 1, 6, 7])
+    assert payload_ids(send, 2, 1) == ([6, 7], [2, 3, 4, 5])
+    assert payload_ids(send, 2, 2) == ([], [])
+
+
+@pytest.mark.parametrize("send", [[[1]], [[0, 0], [0, 0]], [[1, 2**20], [0, 1]]])
+def test_hccl_bounds_before_device_access(send):
+    with pytest.raises(ValueError, match="total elements"):
+        m.splits(send, 1, mode="hccl")
+
+
+def test_hccl_world_size_mismatch(monkeypatch):
+    for key in ("RANK", "LOCAL_RANK", "WORLD_SIZE", "LOCAL_WORLD_SIZE"):
+        monkeypatch.setenv(key, "1")
+    with pytest.raises(ValueError, match="worker"):
+        m.splits([[1, 2], [0, 1]], 4, mode="hccl")
+
+
+def test_report_rejects_offline_plan_as_live_evidence(tmp_path):
+    name = "nccl-to-hccl"
+    live = SKILLS / name / "templates/hccl.json"
+    data = json.loads(live.read_text())
+    assert data["mode"] == "hccl"
+    path = tmp_path / "plan.json"
+    path.write_text(json.dumps(m.run(name, data | {"mode": "plan"})))
+    required = [{"id": "two", "skill": name, "config": str(live)}]
+    with pytest.raises(ValueError, match="unmatched"):
+        m.report("example", required, {"two": str(path)})
+
+
+def test_single_node_report_requires_exchange_evidence(tmp_path, monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    name = "nccl-to-hccl"
+    live = SKILLS / name / "templates/hccl.json"
+    result = m.run(name, json.loads(live.read_text()))
+    result["status"] = "passed"
+    output = tmp_path / "incomplete.json"
+    output.write_text(json.dumps(result))
+    with pytest.raises(ValueError, match="incomplete HCCL"):
+        m.report(
+            "example",
+            [{"id": "pair", "skill": name, "config": str(live)}],
+            {"pair": str(output)},
+        )
+
+
+def test_report_duplicate_status_is_invalid(tmp_path):
+    evidence = tmp_path / "bad.json"
+    name = "kernel-correctness"
+    row = m.run(name, config(name))
+    evidence.write_text('{"status":"failed",' + json.dumps(row)[1:])
+    with pytest.raises(ValueError, match="Duplicate JSON key"):
+        m.report("example", [name], {name: str(evidence)})
+
+
+def test_cases_template_keeps_unmeasured_hccl_visible(tmp_path, monkeypatch):
+    monkeypatch.chdir(ROOT)
+    manifest = json.loads(
+        (SKILLS / "migration-report/templates/cases.json").read_text()
+    )
+    plan = tmp_path / "plan.json"
+    plan.write_text(json.dumps(m.run("nccl-to-hccl", config("nccl-to-hccl"))))
+    manifest["results"]["plan"] = str(plan)
+    result = m.run("migration-report", manifest)
+    assert result["status"] == "not_run"
+    assert [(c["id"], c["pinned"], c["status"]) for c in result["checks"]] == [
+        ("plan", True, "passed"),
+        ("pair", True, "not_run"),
+    ]
+
+
+def test_multinode_worker_uses_global_row_and_local_device(monkeypatch):
+    for key, value in {
+        "RANK": "2",
+        "WORLD_SIZE": "4",
+        "LOCAL_RANK": "0",
+        "LOCAL_WORLD_SIZE": "2",
+    }.items():
+        monkeypatch.setenv(key, value)
+    monkeypatch.setitem(sys.modules, "torch", None)
+    send = [[1] * 4 for _ in range(4)]
+    result = m.splits(send, 8, mode="hccl", nodes=2)
+    assert result["status"] == "not_run"
+    assert "torch" in result["reason"]
+    with pytest.raises(ValueError, match="worker"):
+        m.splits(send, 8, mode="hccl")
+    monkeypatch.setenv("LOCAL_RANK", "1")
+    with pytest.raises(ValueError, match="worker"):
+        m.splits(send, 8, mode="hccl", nodes=2)
+
+
+def test_cross_node_plan_requires_remote_traffic():
+    with pytest.raises(ValueError, match="cross-node"):
+        m.splits([[1, 0], [0, 1]], 8, mode="hccl", nodes=2)
+    with pytest.raises(ValueError, match="nodes"):
+        m.splits([[1, 2], [0, 1]], 8, mode="hccl", nodes=3)
+
+
+def test_moe_times_use_per_step_slowest_worker():
+    from autoresearch.ascend_moe import summarize_times
+
+    metrics = summarize_times([[1000, 2000, 1000], [3000, 1000, 1000]], 6)
+    assert metrics["step_ms"] == [3, 2, 1]
+    assert metrics["p50_ms"] == 2
+    assert metrics["p99_ms"] == pytest.approx(2.98)
+    assert metrics["tokens_per_second"] == 3000
+    with pytest.raises(ValueError):
+        summarize_times([[1000, 0, 10]], 1)
+    with pytest.raises(ValueError):
+        summarize_times([[1, 2, 3], [1, 2]], 1)
+
+
+@pytest.mark.parametrize("template", ["multinode", "empty-rank", "hotspot16"])
+def test_multinode_templates_require_torchrun(template, monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    data = json.loads((SKILLS / f"nccl-to-hccl/templates/{template}.json").read_text())
+    result = m.run("nccl-to-hccl", data)
+    assert result["nodes"] == 2
+    assert result["cross_node_rows"] == (7 if template == "empty-rank" else 2048)
+    assert result["status"] == "not_run"
+    assert "--standalone" not in result["reason"]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"mode": "plan"},
+        {"hidden": 2048},
+        {"send": [[1, 2], [1, 1]]},
+        {"send": [[3, 1], [1, 1]]},
+        {"send": [[0, 0], [1, 1]]},
+        {"send": [[1, 1, 0]] * 3},
+        {"moe": {"warmup": 2}},
+    ],
+)
+def test_moe_rejects_invalid_workload(change, monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    data = json.loads((SKILLS / "nccl-to-hccl/templates/multinode.json").read_text())
+    data["nodes"] = 1
+    with pytest.raises(ValueError):
+        m.run("nccl-to-hccl", data | change)
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("steps", 2),
+        ("steps", 10001),
+        ("warmup", False),
+        ("soak_seconds", -1),
+        ("soak_seconds", 86401),
+        ("max_growth_bytes", -1),
+    ],
+)
+def test_moe_bounds(field, value):
+    data = json.loads((SKILLS / "nccl-to-hccl/templates/multinode.json").read_text())
+    data["moe"][field] = value
+    with pytest.raises(ValueError, match=field):
+        m.run("nccl-to-hccl", data)
+
+
+def test_moe_execution_is_explicit(monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    data = json.loads((SKILLS / "nccl-to-hccl/templates/multinode.json").read_text())
+    for mode in ("eager", "graph", "graph_counter"):
+        data["moe"]["execution"] = mode
+        result = m.run("nccl-to-hccl", data)
+        assert result["status"] == "not_run"
+        assert result["moe"]["execution"] == mode
+    data["moe"]["execution"] = "auto"
+    with pytest.raises(ValueError, match="execution"):
+        m.run("nccl-to-hccl", data)
+
+
+def test_pinned_report_refuses_incomplete_moe_result(tmp_path, monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    config_path = SKILLS / "nccl-to-hccl/templates/multinode.json"
+    case = {"id": "soak", "skill": "nccl-to-hccl", "config": str(config_path)}
+    result = m.run(case["skill"], json.loads(config_path.read_text()))
+    result["status"] = "passed"
+    path = tmp_path / "result.json"
+    path.write_text(json.dumps(result))
+    with pytest.raises(ValueError, match="incomplete"):
+        m.report("example", [case], {"soak": str(path)})
+
+
+def test_multinode_report_replays_probe(tmp_path):
+    # Actual two-node run, with only the hostnames anonymized.
+    pilot = json.loads((ROOT / "tests/fixtures/hccl-pilot.json").read_text())
+    inputs = tmp_path / "input.json"
+    inputs.write_text(json.dumps(pilot["config"]))
+    evidence = tmp_path / "result.json"
+    case = {"id": "pair", "skill": "nccl-to-hccl", "config": str(inputs)}
+
+    def replay(result):
+        evidence.write_text(json.dumps(result))
+        return m.report("pilot", [case], {"pair": str(evidence)})
+
+    row = pilot["result"]
+    report = replay(row)
+    assert report["status"] == "passed"
+    assert report["checks"][0]["soak_ms"] == 3000
+    assert "0.383" in report["markdown"]
+    assert "0.406" in report["markdown"]
+
+    with pytest.raises(ValueError, match="hostnames"):
+        replay(row | {"ranks": [r | {"host": "same"} for r in row["ranks"]]})
+    with pytest.raises(ValueError, match="incomplete HCCL"):
+        replay(row | {"observed_recv": []})
+    with pytest.raises(ValueError, match="incomplete HCCL"):
+        replay(row | {"dtype": "float32"})
+    perf = row["performance"]
+    with pytest.raises(ValueError, match="timing samples"):
+        replay(row | {"performance": perf | {"rank_us": perf["rank_us"][:-1]}})
+    with pytest.raises(ValueError, match="summary"):
+        replay(row | {"performance": perf | {"p99_ms": 0.0}})
+    soak = row["soak"]
+    with pytest.raises(ValueError, match="soak"):
+        replay(row | {"soak": soak | {"steps": 1}})
+    for change in [
+        {"elapsed_ms": 2999},
+        {"first_error_step": 500},
+        {"max_growth_kib": 1025},
+    ]:
+        ranks = [soak["ranks"][0] | change, *soak["ranks"][1:]]
+        with pytest.raises(ValueError, match="soak"):
+            replay(
+                row
+                | {
+                    "soak": soak
+                    | {"ranks": ranks, "elapsed_ms": ranks[0]["elapsed_ms"]}
+                }
+            )
+    failed = replay(row | {"status": "failed", "reason": "soak output mismatch"})
+    assert failed["status"] == "failed"
+    assert "soak output mismatch" in failed["markdown"]
+
+
+def test_graph_evidence_requires_capture_and_memory_per_rank():
+    from autoresearch.ascend_moe import validate_measurements
+
+    pilot = json.loads((ROOT / "tests/fixtures/hccl-pilot.json").read_text())
+    result = pilot["result"]
+    opts = pilot["config"]["moe"] | {"execution": "graph"}
+    # A relabelled eager run cannot be accepted as a graph measurement.
+    with pytest.raises(ValueError, match="execution"):
+        validate_measurements(result, result | {"moe": opts}, opts)
+
+
+def test_moe_windows_recompute_percentiles_and_validate_resources():
+    from autoresearch.ascend_moe import (
+        merge_windows,
+        summarize_times,
+        validate_measurements,
+    )
+
+    plan = m.splits([[1, 1], [1, 1]], 1, nodes=2)
+    opts = {
+        "warmup": 1,
+        "steps": 3,
+        "soak_seconds": 0,
+        "max_growth_bytes": 0,
+        "execution": "graph",
+        "windows": 2,
+    }
+
+    def window(times, capture):
+        return {
+            **summarize_times(times, 2),
+            "execution": "graph",
+            "dtype": "float32",
+            "cross_node_bytes_per_step": 16,
+            "peak_allocated_kib": [1, 2],
+            "peak_reserved_kib": [4, 4],
+            "capture_us": capture,
+        }
+
+    first = window([[1000, 1000, 1000], [2000, 1000, 1000]], [3, 5])
+    second = window([[1000, 1000, 10000], [1000, 2000, 1000]], [6, 1])
+    perf = merge_windows([first, second])
+    assert perf["capture_us"] == [6, 5]
+    assert perf["step_ms"] == [2, 1, 1, 1, 2, 10]
+    assert perf["p99_ms"] == pytest.approx(9.6)
+    row = {"moe": opts, "performance": perf}
+    assert validate_measurements(plan, row, opts)["performance"]["p50_ms"] == 1.5
+    perf["capture_us"][1] = 1
+    with pytest.raises(ValueError, match="window"):
+        validate_measurements(plan, row, opts)
+    with pytest.raises(ValueError, match="timing"):
+        validate_measurements(plan, row | {"performance": first}, opts)
+
+
+def test_rotating_hotspot(monkeypatch):
+    from autoresearch.ascend_moe import route_plans
+
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    cfg = json.loads((SKILLS / "nccl-to-hccl/templates/hotspot16.json").read_text())
+    cfg["moe"].update(routing="rotate", sync="stream")
+    base, alt = route_plans(m.run("nccl-to-hccl", cfg))
+    assert sum(alt["recv"][8]) == sum(base["recv"][0]) == 736
+    assert sum(alt["recv"][0]) == 224
+    assert alt["cross_node_rows"] == base["cross_node_rows"]
+    cfg["moe"]["sync"] = "none"
+    with pytest.raises(ValueError):
+        m.run("nccl-to-hccl", cfg)
+
+
+def test_rotate_rejects_no_change_or_different_volume(monkeypatch):
+    monkeypatch.delenv("LOCAL_RANK", raising=False)
+    cfg = json.loads((SKILLS / "nccl-to-hccl/templates/hotspot16.json").read_text())
+    cfg["moe"].update(routing="rotate", execution="graph_counter", sync="reduce")
+    assert m.run("nccl-to-hccl", cfg)["status"] == "not_run"
+    for matrix in (
+        [[1, 1], [1, 1]],
+        [[2, 2, 0, 0], [2, 2, 0, 0], [0, 0, 2, 2], [1, 1, 1, 1]],
+    ):
+        with pytest.raises(ValueError, match="rotate"):
+            m.run("nccl-to-hccl", cfg | {"send": matrix})
