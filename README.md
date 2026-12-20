@@ -25,6 +25,7 @@
 | Serving goodput | [optimize-inference-serving](.agents/skills/optimize-inference-serving/SKILL.md) | 原始请求、SLO goodput、完整负载曲线与质量证据 |
 | RL 完整 iteration | [optimize-rl-throughput](.agents/skills/optimize-rl-throughput/SKILL.md) | accepted samples/s、policy freshness、训推一致性 |
 | MoE 系统 | [optimize-moe-system](.agents/skills/optimize-moe-system/SKILL.md) | 负载偏斜、dispatch/GEMM/combine 与守恒证据 |
+| GPU Infra 迁移到 Ascend | [port-infra-to-ascend](.agents/skills/port-infra-to-ascend/SKILL.md) | 算法参考、框架与通信适配、分层验收 |
 | Kernel 与 Ascend 移植 | [optimize-kernel-end-to-end](.agents/skills/optimize-kernel-end-to-end/SKILL.md)、[port-kernel-to-ascend](.agents/skills/port-kernel-to-ascend/SKILL.md) | 真实 shape、forward/backward、micro 到端到端 A/B |
 
 这些 Workflow 只组合方法，不提供训练、服务或集群执行器。全部 Skill 类型、来源和依赖见[生成的清单](docs/skill-catalog.md)；真实设备任务未执行时保持 `not_run`。

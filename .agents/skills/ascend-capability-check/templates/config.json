@@ -1,0 +1,6 @@
+{
+  "revision": "example",
+  "device": 0,
+  "dtype": "float32",
+  "backward": true
+}

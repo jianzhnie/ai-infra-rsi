@@ -1,0 +1,16 @@
+{
+  "revision": "example",
+  "op": "attention",
+  "logits": [
+    0,
+    0
+  ],
+  "values": [
+    2,
+    8
+  ],
+  "keep": [
+    true,
+    false
+  ]
+}

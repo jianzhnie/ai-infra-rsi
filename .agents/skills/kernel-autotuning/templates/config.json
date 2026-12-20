@@ -1,0 +1,27 @@
+{
+  "revision": "example",
+  "budget": 2,
+  "max_bytes": 2048,
+  "candidates": [
+    {
+      "name": "tile64",
+      "correct": true,
+      "peak_bytes": 1024,
+      "ms": [
+        3,
+        2,
+        3
+      ]
+    },
+    {
+      "name": "tile128",
+      "correct": false,
+      "peak_bytes": 1024,
+      "ms": [
+        1,
+        1,
+        1
+      ]
+    }
+  ]
+}

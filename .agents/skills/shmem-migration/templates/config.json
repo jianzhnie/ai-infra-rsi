@@ -1,0 +1,36 @@
+{
+  "revision": "example",
+  "mode": "push",
+  "events": [
+    {
+      "buffer": "b",
+      "generation": 0,
+      "event": "write"
+    },
+    {
+      "buffer": "b",
+      "generation": 0,
+      "event": "visible"
+    },
+    {
+      "buffer": "b",
+      "generation": 0,
+      "event": "notify"
+    },
+    {
+      "buffer": "b",
+      "generation": 0,
+      "event": "consume"
+    },
+    {
+      "buffer": "b",
+      "generation": 0,
+      "event": "ack"
+    },
+    {
+      "buffer": "b",
+      "generation": 0,
+      "event": "reuse"
+    }
+  ]
+}

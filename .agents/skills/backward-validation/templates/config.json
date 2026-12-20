@@ -1,0 +1,25 @@
+{
+  "revision": "example",
+  "expected": {
+    "dx": [
+      1,
+      3
+    ],
+    "dg": [
+      8,
+      24
+    ]
+  },
+  "actual": {
+    "dx": [
+      1,
+      3
+    ],
+    "dg": [
+      8,
+      24
+    ]
+  },
+  "atol": 0,
+  "rtol": 0
+}

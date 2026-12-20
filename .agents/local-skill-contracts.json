@@ -419,5 +419,161 @@
     "workflow": "按 SKILL.md 明确实际接口、条件、失败处理及候选变更；不将上游 harness 接口视为本仓已有能力。",
     "validation": "静态检查与相关行为回归；协议在目标执行器验证，Skill 改进重放代表性任务；报告未实现与未验证项。",
     "deliverables": "设计或候选改动、适用条件、反例、命令、结果、成本与人工评审状态；不自动修改全局规则。"
+  },
+  "port-infra-to-ascend": {
+    "kind": "workflow",
+    "requires_skills": [
+      "define-accelerator-reference",
+      "port-framework-to-ascend",
+      "port-kernel-to-ascend",
+      "port-communication-to-ascend",
+      "ascend-profiler-analysis",
+      "compare-performance-runs"
+    ],
+    "when_to_use": "跨层迁移或 A5 到 A3 的重新适配。单算子直接用 port-kernel-to-ascend。",
+    "preconditions": "目标仓库指令、上游 revision 与许可、目标设备、工作负载、验收预算和允许操作。",
+    "workflow": "审计依赖与环境，冻结语义，按路径移植，逐层验收，再依据 trace 做 A/B。",
+    "validation": "分别检查能力、数值、训练、分布式、性能、长稳和恢复。未执行标 not_run。",
+    "deliverables": "依赖表、能力矩阵、分层证据、残余风险和回退条件。"
+  },
+  "define-accelerator-reference": {
+    "when_to_use": "迁移前提取数学语义，或排查跨设备首个数值分歧。",
+    "preconditions": "固定上游算子、真实输入、训练模式、布局、随机性和精度政策。",
+    "workflow": "拆开数学定义与调度，构造独立参考，保存固定样例，逐层比较。",
+    "validation": "离散项按契约比较，浮点报告分布和极值，训练覆盖输入、权重和路由梯度。",
+    "deliverables": "参考来源、样例摘要、误差预算、反例和首个分歧。"
+  },
+  "port-framework-to-ascend": {
+    "when_to_use": "迁移 PyTorch 设备管理、扩展和框架插件。",
+    "preconditions": "固定框架与插件版本、目标模式、实际入口、设备和多进程映射。",
+    "workflow": "隔离 CUDA 依赖，注册后端和算子，先 eager 再测图及回退。",
+    "validation": "检查导入隔离、实际设备、梯度、动态 shape、缓存和恢复。",
+    "deliverables": "接口映射、运行路径、兼容矩阵、失败样例和回退日志。"
+  },
+  "port-communication-to-ascend": {
+    "when_to_use": "移植集合通信或单边通信，定位 EP 错发、挂起和竞态。",
+    "preconditions": "通信域、拓扑、rank 映射、消息单位、内存生命周期与路由契约。",
+    "workflow": "建立 HCCL 基线，核对收发矩阵，再验证单边协议、反向和异步重叠。",
+    "validation": "覆盖空 rank、偏斜、重复路由、缓冲复用、超时和跨节点。",
+    "deliverables": "逐 rank 收发账、事件依赖、梯度对照、慢 rank 时间线及失败恢复记录。"
+  },
+  "gpu-dependency-audit": {
+    "when_to_use": "扫描目标源码中的设备、构建、计算与通信依赖，生成带行号的清单。",
+    "preconditions": "目标 revision 与root。",
+    "workflow": "按模板准备输入，运行 gpu-dependency-audit，复查源码位置、调用链、替代路径。",
+    "validation": "文本命中只代表线索。动态导入、扩展库和生成代码要另查，零命中不证明可移植。",
+    "deliverables": "files、hits，按文件和行号复查。保留配置、退出码和证据。"
+  },
+  "ascend-environment-check": {
+    "when_to_use": "采集系统、框架包版本和 CANN 路径线索，标出缺失项。",
+    "preconditions": "目标 revision 与当前 Python 解释器的包元数据与环境变量。",
+    "workflow": "按模板准备输入，运行 ascend-environment-check，复查配套版本、rank 映射。",
+    "validation": "包元数据不等于运行时加载成功。容器内外库可能不同。",
+    "deliverables": "packages、cann、visible，记录缺失组件。保留配置、退出码和证据。"
+  },
+  "ascend-capability-check": {
+    "when_to_use": "在指定设备执行小型矩阵乘及可选反向，记录芯片、dtype 和误差。",
+    "preconditions": "目标 revision 与device、dtype、backward。",
+    "workflow": "按模板准备输入，运行 ascend-capability-check，复查A3/A5 分开的运行探针。",
+    "validation": "单卡小矩阵通过不能证明图捕获、FP8、跨机或 A5 专有通道在 A3 可用。",
+    "deliverables": "chip、errors，限定到本次矩阵与梯度。保留配置、退出码和证据。"
+  },
+  "algorithm-extraction": {
+    "when_to_use": "解析指定 Python 函数的签名、调用、返回表达式和源码摘要。",
+    "preconditions": "目标 revision 与path、function。",
+    "workflow": "按模板准备输入，运行 algorithm-extraction，复查公式与不变量。",
+    "validation": "静态 AST 无法解析运行时派发。遇到同名函数先缩小源码范围。",
+    "deliverables": "signature、calls、returns、sha256。保留配置、退出码和证据。"
+  },
+  "reference-implementation": {
+    "when_to_use": "用标准库高精度标量运算生成小规模 RMSNorm 或注意力参考。",
+    "preconditions": "目标 revision 与op、logits、values、keep。",
+    "workflow": "按模板准备输入，运行 reference-implementation，复查独立输入输出、哈希。",
+    "validation": "全遮蔽行需要单独约定。不要在高精度参考中调用候选融合算子。",
+    "deliverables": "output，单行标量注意力或 RMSNorm 向量。保留配置、退出码和证据。"
+  },
+  "pytorch-to-ascend": {
+    "when_to_use": "生成针对 torch.cuda 运行时和显式设备常量的可审查补丁。",
+    "preconditions": "目标 revision 与source。",
+    "workflow": "按模板准备输入，运行 pytorch-to-ascend，复查插件、图执行和回退。",
+    "validation": "禁止替换字符串日志、注释或所有 cuda 标识。别名、硬编码 ordinal、AMP 和自定义扩展需人工处理。",
+    "deliverables": "proposed、diff、edits，零编辑时人工审计。保留配置、退出码和证据。"
+  },
+  "triton-to-ascend": {
+    "when_to_use": "为独立 Triton program 计算分核、循环步长和尾部有效元素。",
+    "preconditions": "目标 revision 与elements、tile、cores。",
+    "workflow": "按模板准备输入，运行 triton-to-ascend，复查grid、编译产物。",
+    "validation": "跨 program 自旋时不能直接折叠。检查内联 PTX、原子语义和编译器实际 Block Dim。",
+    "deliverables": "tile、tiles、grid、last，空任务跳过 launch。保留配置、退出码和证据。"
+  },
+  "cuda-to-ascendc": {
+    "when_to_use": "根据 UB 容量、对齐和多缓冲预算生成向量核 tiling 参数。",
+    "preconditions": "目标 revision 与elements、cores、ub_bytes、reserved、bytes_per_element、buffers、alignment_elements。",
+    "workflow": "按模板准备输入，运行 cuda-to-ascendc，复查tiling、流水依赖。",
+    "validation": "不把 Warp 直接映射到 AI Core。核对首块填充、末块排空。矩阵核须另算 L1/L0。",
+    "deliverables": "tile、grid、used，容量不足拒绝生成。保留配置、退出码和证据。"
+  },
+  "nccl-to-hccl": {
+    "when_to_use": "生成变长通信接收矩阵、元素计数和组内位移。",
+    "preconditions": "目标 revision 与send、hidden。",
+    "workflow": "按模板准备输入，运行 nccl-to-hccl，复查组序和收发矩阵。",
+    "validation": "按行 split 的接口不能再乘隐藏维度。空 rank 仍参与同序通信。",
+    "deliverables": "recv、recv_elements、offsets，位移以元素为单位。保留配置、退出码和证据。"
+  },
+  "shmem-migration": {
+    "when_to_use": "按缓冲区和代际检查 PUSH 或 PULL 通知与复用时序。",
+    "preconditions": "目标 revision 与mode、events。",
+    "workflow": "按模板准备输入，运行 shmem-migration，复查可见性、远端完成。",
+    "validation": "本地发送完成不代表远端可读。跨主机未校时不能直接按时间戳排序。多消费者先验证全员确认。",
+    "deliverables": "buffers 或 position 与 expected，代际从 0 起。保留配置、退出码和证据。"
+  },
+  "kernel-correctness": {
+    "when_to_use": "按逐元素容差检查有限实数输出，报告最大误差和首个超限位置。",
+    "preconditions": "目标 revision 与expected、actual、atol、rtol。",
+    "workflow": "按模板准备输入，运行 kernel-correctness，复查尾块和数值。",
+    "validation": "余弦相似度可能掩盖缩放错误。离散索引使用精确比较，不转浮点。",
+    "deliverables": "max_abs、violations、first，下标从 0 起。保留配置、退出码和证据。"
+  },
+  "backward-validation": {
+    "when_to_use": "对一组已命名的 dX、dW 或路由梯度分别进行数值判定。",
+    "preconditions": "目标 revision 与expected、actual、atol、rtol。",
+    "workflow": "按模板准备输入，运行 backward-validation，复查dX、dW、路由梯度。",
+    "validation": "漏梯度与零梯度不同。离散 Top-K 切换点不能直接用中心差分。",
+    "deliverables": "gradients，逐个梯度的误差与失败位置。保留配置、退出码和证据。"
+  },
+  "distributed-validation": {
+    "when_to_use": "检查收发矩阵与展开后路由槽的多重集合，定位丢失或重复。",
+    "preconditions": "目标 revision 与send、recv、expected、actual。",
+    "workflow": "按模板准备输入，运行 distributed-validation，复查守恒、拖尾、恢复。",
+    "validation": "仅比总行数会漏掉错发。权重、逆序恢复和梯度需另作数值对照。",
+    "deliverables": "counts_match、bad_ranks，接收行按组内 rank 排列。保留配置、退出码和证据。"
+  },
+  "ascend-profiling": {
+    "when_to_use": "从归一化时间区间计算各 rank 的计算、通信、重叠及暴露时间。",
+    "preconditions": "目标 revision 与ranks、unit。",
+    "workflow": "按模板准备输入，运行 ascend-profiling，复查原始时间线和瓶颈。",
+    "validation": "通信未覆盖时间不等于关键路径损失。正式基准另跑，排除采集扰动。",
+    "deliverables": "ranks，逐 rank 的 overlap 和 exposed。保留配置、退出码和证据。"
+  },
+  "kernel-autotuning": {
+    "when_to_use": "从实际采样中筛选正确且未超显存的配置，以中位时延排序。",
+    "preconditions": "目标 revision 与budget、max_bytes、candidates。",
+    "workflow": "按模板准备输入，运行 kernel-autotuning，复查候选、预算、淘汰原因。",
+    "validation": "不要把候选自报的单次最快值当作收益。最优配置必须在独立重复实验和端到端负载复测。",
+    "deliverables": "ranking、rejected，时延单位 ms，每项至少三次。保留配置、退出码和证据。"
+  },
+  "performance-regression": {
+    "when_to_use": "对同负载正值样本比较中位数，依指标方向和退化预算判定。",
+    "preconditions": "目标 revision 与baseline、candidate、direction、max_regression_pct。",
+    "workflow": "按模板准备输入，运行 performance-regression，复查同负载 A/B、退化项。",
+    "validation": "时延越低越好，吞吐越高越好。不同请求分布、预热和缓存策略不可混比。",
+    "deliverables": "baseline、candidate、regression_pct，正数表示变差。保留配置、退出码和证据。"
+  },
+  "migration-report": {
+    "when_to_use": "汇总指定步骤的 JSON 结果，输出 Markdown，保留失败、缺测及证据路径。",
+    "preconditions": "目标 revision 与required、results。",
+    "workflow": "按模板准备输入，运行 migration-report，复查分层状态、回滚版本。",
+    "validation": "报告只汇总指定检查，不能把离线模板通过解释成设备验收。缺项保持 not_run。",
+    "deliverables": "markdown，按 required 顺序显示每项证据。保留配置、退出码和证据。"
   }
 }
