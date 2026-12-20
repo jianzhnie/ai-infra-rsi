@@ -1,0 +1,10 @@
+{
+  "revision": "example",
+  "elements": 65,
+  "cores": 4,
+  "ub_bytes": 1024,
+  "reserved": 256,
+  "bytes_per_element": 6,
+  "buffers": 2,
+  "alignment_elements": 16
+}

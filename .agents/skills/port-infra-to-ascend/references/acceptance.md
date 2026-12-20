@@ -1,26 +1,26 @@
 # Ascend 迁移验收与报告
 
-按任务选择下列入口。表中短名用于对应迁移阶段，实际调用右列已注册 Skill。依赖的专项只在命中时加载。
+按任务选择下列入口。左列为可独立调用的专项 Skill，右侧给出关联的上层流程。依赖的专项只在命中时加载。
 
-| 迁移能力 | Skill | 必留证据 |
+| 专项入口 | 关联流程 | 必留证据 |
 | --- | --- | --- |
-| gpu-dependency-audit | port-infra-to-ascend | 源码位置、调用链、替代路径 |
-| ascend-environment-check | port-infra-to-ascend | 配套版本、rank 映射 |
-| ascend-capability-check | port-infra-to-ascend | A3/A5 分开的运行探针 |
-| algorithm-extraction | define-accelerator-reference | 公式与不变量 |
-| reference-implementation | define-accelerator-reference | 独立输入输出、哈希 |
-| pytorch-to-ascend | port-framework-to-ascend | 插件、图执行和回退 |
-| triton-to-ascend | port-kernel-to-ascend | grid、编译产物 |
-| cuda-to-ascendc | port-kernel-to-ascend | tiling、流水依赖 |
-| nccl-to-hccl | port-communication-to-ascend | 组序和收发矩阵 |
-| shmem-migration | port-communication-to-ascend | 可见性、远端完成 |
-| kernel-correctness | define-accelerator-reference | 尾块和数值 |
-| backward-validation | define-accelerator-reference | dX、dW、路由梯度 |
-| distributed-validation | port-communication-to-ascend | 守恒、拖尾、恢复 |
-| ascend-profiling | ascend-profiler-analysis | 原始时间线和瓶颈 |
-| kernel-autotuning | ascend-kernel-optimization | 候选、预算、淘汰原因 |
-| performance-regression | compare-performance-runs | 同负载 A/B、退化项 |
-| migration-report | port-infra-to-ascend | 分层状态、回滚版本 |
+| [gpu-dependency-audit](../../gpu-dependency-audit/SKILL.md) | port-infra-to-ascend | 源码位置、调用链、替代路径 |
+| [ascend-environment-check](../../ascend-environment-check/SKILL.md) | port-infra-to-ascend | 配套版本、rank 映射 |
+| [ascend-capability-check](../../ascend-capability-check/SKILL.md) | port-infra-to-ascend | A3/A5 分开的运行探针 |
+| [algorithm-extraction](../../algorithm-extraction/SKILL.md) | define-accelerator-reference | 公式与不变量 |
+| [reference-implementation](../../reference-implementation/SKILL.md) | define-accelerator-reference | 独立输入输出、哈希 |
+| [pytorch-to-ascend](../../pytorch-to-ascend/SKILL.md) | port-framework-to-ascend | 插件、图执行和回退 |
+| [triton-to-ascend](../../triton-to-ascend/SKILL.md) | port-kernel-to-ascend | grid、编译产物 |
+| [cuda-to-ascendc](../../cuda-to-ascendc/SKILL.md) | port-kernel-to-ascend | tiling、流水依赖 |
+| [nccl-to-hccl](../../nccl-to-hccl/SKILL.md) | port-communication-to-ascend | 组序和收发矩阵 |
+| [shmem-migration](../../shmem-migration/SKILL.md) | port-communication-to-ascend | 可见性、远端完成 |
+| [kernel-correctness](../../kernel-correctness/SKILL.md) | define-accelerator-reference | 尾块和数值 |
+| [backward-validation](../../backward-validation/SKILL.md) | define-accelerator-reference | dX、dW、路由梯度 |
+| [distributed-validation](../../distributed-validation/SKILL.md) | port-communication-to-ascend | 守恒、拖尾、恢复 |
+| [ascend-profiling](../../ascend-profiling/SKILL.md) | ascend-profiler-analysis | 原始时间线和瓶颈 |
+| [kernel-autotuning](../../kernel-autotuning/SKILL.md) | ascend-kernel-optimization | 候选、预算、淘汰原因 |
+| [performance-regression](../../performance-regression/SKILL.md) | compare-performance-runs | 同负载 A/B、退化项 |
+| [migration-report](../../migration-report/SKILL.md) | port-infra-to-ascend | 分层状态、回滚版本 |
 
 ## 实验与判定
 

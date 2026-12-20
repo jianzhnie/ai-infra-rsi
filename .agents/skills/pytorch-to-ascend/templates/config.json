@@ -1,0 +1,4 @@
+{
+  "revision": "example",
+  "source": "import torch\nx = torch.ones(1, device=\"cuda\")\ntorch.cuda.synchronize()\n"
+}

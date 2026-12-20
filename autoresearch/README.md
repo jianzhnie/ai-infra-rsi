@@ -131,3 +131,18 @@ python3 -m autoresearch.profile_analyzer rank 0 --profile-dir <trace-dir>
 `performance.findings` 提供无 numpy 依赖的 backend-neutral findings 校验和单实例集合通信区间分析：`validate_findings(report)` 检查统一诊断字段，`analyze_collective_intervals(events)` 计算 rank 到达偏差、实际区间并集与共同覆盖。输入事件必须来自同一 collective 且每 rank 恰好一条；缺事件不能填零。该模块不是 Ascend DB parser，后端能力边界见 [Ascend 910C](../docs/backends.md#ascend-910c) 和 [CUDA](../docs/backends.md#cuda) 记录。
 
 多 rank 分析代码源自 [amazon-science/attune](https://github.com/amazon-science/attune/tree/c07fe30dcf2e16cae0ae47f62d1f857ce2a634b6/skill/scripts/profile_analyzer)，保留源码版权声明。本地未保留独立许可与声明文件；固定版本原文见上游 [LICENSE](https://github.com/amazon-science/attune/blob/c07fe30dcf2e16cae0ae47f62d1f857ce2a634b6/LICENSE)、[NOTICE](https://github.com/amazon-science/attune/blob/c07fe30dcf2e16cae0ae47f62d1f857ce2a634b6/NOTICE) 和 [THIRD_PARTY_NOTICES](https://github.com/amazon-science/attune/blob/c07fe30dcf2e16cae0ae47f62d1f857ce2a634b6/THIRD_PARTY_NOTICES)。
+
+## Ascend migration
+
+从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。每项有独立 SKILL.md、参考、JSON 输入和验收单。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
+
+在仓库根目录运行以下离线示例。正式任务替换模板中的输入和 revision，并将配置及输出保存在独立任务目录。
+
+```bash
+python3 -m autoresearch.ascend_migration --help
+python3 -m autoresearch.ascend_migration kernel-correctness .agents/skills/kernel-correctness/templates/config.json > check-result.json
+printf '%s\n' '{"revision":"example","required":["kernel-correctness"],"results":{"kernel-correctness":"check-result.json"}}' > report-input.json
+python3 -m autoresearch.ascend_migration migration-report report-input.json --markdown > report.md
+```
+
+退出 0 只表示所选工具完成且未发现该项失败。退出 1 时检查失败 JSON 或 stderr，退出 2 保留 not_run。失败也应保留证据，不能将错误输出当作成功输入。结果中的 input_sha256 对应规范化配置，外部源码、trace 和原始计时另存快照。只读取可信本地配置，不自动执行待分析代码、提交补丁或启动集群。静态补丁、tiling 规划和样本排名都需要目标仓库另行编译、运行和复测。

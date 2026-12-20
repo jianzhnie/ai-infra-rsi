@@ -21,6 +21,10 @@ license: Apache-2.0
 
 先读目标项目指令，固定源码 URL、commit、许可和本地补丁。记录训练或推理、真实 shape 分布、目标指标、正确性预算、设备时限与回滚点。只在已授权的目标项目执行构建和设备实验。缺设备仍可做审计和 CPU 参考。
 
+## 专项工具
+
+从[17 个专项入口](references/acceptance.md)选取所需检查。先冻结 revision 和必测清单，再按各目录模板执行。汇总入口为 [migration-report](../migration-report/SKILL.md)。
+
 ## 工作流程
 
 1. 从训练或服务入口追到构建、注册、运行和反向。用 `rg -n 'torch\.cuda|\.cuda\(|CUDAExtension|CUDA_HOME|nvcc|sm_[0-9]+|cublas|cudnn|cutlass|__shfl|__syncthreads|cp\.async|inline_asm|num_warps|nccl|nvshmem|ibgda' .` 初筛，再查动态导入、间接依赖、生成代码和硬编码设备。逐处记录文件行号、调用方、依赖语义、复用/替换/重写/阻塞及验证用例。

@@ -29,6 +29,10 @@
 
 `pytorch-compiler-debugging`、`transformers-type-checking`、`vllm-model-recipes`、`vllm-model-microbenchmark` 等按明确目标框架调用，不作为通用必读项。
 
+## Ascend 迁移专项路由
+
+[17 个独立 Skill 与对应流程](../.agents/skills/port-infra-to-ascend/references/acceptance.md)共用[迁移工具](../autoresearch/README.md#ascend-migration)。先读专项输入，再按版本归档结果。
+
 ## 训练优化专项路由
 
 以下 InfraRSI 资源均为 experimental，先读对应 `UPSTREAM.md`，只选择与当前证据相关的一项。

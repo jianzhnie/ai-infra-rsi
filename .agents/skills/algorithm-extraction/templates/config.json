@@ -1,0 +1,5 @@
+{
+  "revision": "example",
+  "path": "autoresearch/common/validation.py",
+  "function": "finite_value"
+}

@@ -1,0 +1,15 @@
+{
+  "revision": "example",
+  "baseline": [
+    10,
+    11,
+    10
+  ],
+  "candidate": [
+    9,
+    8,
+    9
+  ],
+  "direction": "lower",
+  "max_regression_pct": 2
+}
