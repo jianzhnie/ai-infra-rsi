@@ -204,3 +204,28 @@ def test_environment_missing(monkeypatch):
 def test_reject_empty_input():
     with pytest.raises(ValueError):
         m.run("ascend-environment-check", [])
+
+
+def test_probe_identity_even_when_unavailable(monkeypatch):
+    monkeypatch.setitem(sys.modules, "torch", None)
+    skill = "ascend-capability-check"
+    result = m.run(skill, config(skill))
+    assert result["status"] == "not_run"
+    assert (result["device"], result["dtype"], result["backward"]) == (
+        0,
+        "float32",
+        True,
+    )
+
+
+def test_distributed_locates_both_failures():
+    result = m.distributed(
+        [[0, 1], [0, 0]], [[0, 0], [2, 0]], [[], ["a", "b"]], [[], ["a", "a"]]
+    )
+    assert result["status"] == "failed"
+    assert result["count_mismatches"] == [
+        {"src": 0, "dst": 1, "expected": 1, "actual": 2}
+    ]
+    assert result["slot_mismatches"] == [
+        {"rank": 1, "missing": {"b": 1}, "extra": {"a": 1}}
+    ]

@@ -73,20 +73,20 @@ def audit(root):
 
 def environment():
     packages = {}
-    for name in ["torch", "torch-npu", "triton-ascend"]:
+    for name in ["torch", "torch-npu", "triton", "triton-ascend"]:
         try:
             packages[name] = importlib.metadata.version(name)
         except importlib.metadata.PackageNotFoundError:
             packages[name] = None
+    missing = [name for name in ("torch", "torch-npu") if not packages[name]]
     return {
         "system": platform.platform(),
         "python": sys.version,
         "packages": packages,
         "cann": os.getenv("ASCEND_HOME_PATH"),
         "visible": os.getenv("ASCEND_RT_VISIBLE_DEVICES"),
-        "status": "passed"
-        if packages["torch"] and packages["torch-npu"]
-        else "not_run",
+        "status": "not_run" if missing else "passed",
+        "reason": f"missing packages: {', '.join(missing)}" if missing else "",
     }
 
 
@@ -94,19 +94,24 @@ def probe(device, dtype, backward):
     count(device, True)
     if dtype not in ("float32", "float16", "bfloat16") or type(backward) is not bool:
         raise ValueError("invalid probe")
+    case = {"device": device, "dtype": dtype, "backward": backward, "shape": [16, 16]}
     try:
         import torch
         import torch_npu  # noqa: F401
     except ModuleNotFoundError as exc:
         if exc.name not in {"torch", "torch_npu"}:
             raise
-        return {"status": "not_run", "reason": str(exc)}
-    if not torch.npu.is_available():
-        return {"status": "not_run", "reason": "NPU unavailable"}
+        return {**case, "status": "not_run", "reason": str(exc)}
+    if not torch.npu.is_available() or device >= torch.npu.device_count():
+        return {**case, "status": "not_run", "reason": f"NPU {device} unavailable"}
     torch.npu.set_device(device)
     x = torch.ones(
-        (16, 16),
-        dtype=getattr(torch, dtype),
+        case["shape"],
+        dtype={
+            "float32": torch.float32,
+            "float16": torch.float16,
+            "bfloat16": torch.bfloat16,
+        }[dtype],
         device=f"npu:{device}",
         requires_grad=backward,
     )
@@ -116,6 +121,7 @@ def probe(device, dtype, backward):
         y.sum().backward()
         errors.append((x.grad - 32).abs().max().item())
     return {
+        **case,
         "chip": torch.npu.get_device_name(device),
         "errors": errors,
         "status": "passed" if all(v == 0 for v in errors) else "failed",
@@ -306,9 +312,11 @@ def backward(expected, actual, atol, rtol):
 
 
 def distributed(send, recv, expected, actual):
+    planned = transpose(send)
     transpose(recv)
     if (
-        not isinstance(expected, list)
+        len(recv) != len(send)
+        or not isinstance(expected, list)
         or not isinstance(actual, list)
         or len(expected) != len(send)
         or len(actual) != len(send)
@@ -320,16 +328,25 @@ def distributed(send, recv, expected, actual):
             raise ValueError("expected slot list")
         return Counter(required_text(s, "slot") for s in row)
 
-    bad = [
-        i
-        for i, (a, b) in enumerate(zip(expected, actual, strict=True))
-        if slots(a) != slots(b)
+    mismatches = [
+        {"src": src, "dst": dst, "expected": value, "actual": recv[dst][src]}
+        for dst, row in enumerate(planned)
+        for src, value in enumerate(row)
+        if value != recv[dst][src]
     ]
-    ok = transpose(send) == recv and not bad
+    differences = []
+    for rank, (a, b) in enumerate(zip(expected, actual, strict=True)):
+        want, got = slots(a), slots(b)
+        if want != got:
+            differences.append(
+                {"rank": rank, "missing": dict(want - got), "extra": dict(got - want)}
+            )
     return {
-        "status": "passed" if ok else "failed",
-        "bad_ranks": bad,
-        "counts_match": transpose(send) == recv,
+        "status": "failed" if mismatches or differences else "passed",
+        "bad_ranks": [item["rank"] for item in differences],
+        "counts_match": not mismatches,
+        "count_mismatches": mismatches,
+        "slot_mismatches": differences,
     }
 
 
