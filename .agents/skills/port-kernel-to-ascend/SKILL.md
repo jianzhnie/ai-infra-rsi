@@ -29,6 +29,10 @@ license: Apache-2.0
 5. 多 rank 算子验证 token/weight/grad 守恒、collective 顺序、HCCL fallback 和跨节点行为。
 6. 集成框架后执行 micro→layer→model/update/service A/B，并验证 checkpoint/resume。
 
+## CUDA 与 Triton 的实现选择
+
+先读[分块与流水检查表](references/ascend-tiling.md)，按原实现选择 Triton 或 Ascend C 分支。仅替换标准算子时直接检查语义和运行路径。
+
 ## 验证
 
 DeepEP 重点 dispatch/combine 和容量/零 token；DeepGEMM 重点 BF16 GEMM/Grouped GEMM 与 dgrad/wgrad；FlashMLA 训练需无 cache 适用路径和 backward；DeepSelect 离散索引不默认可微。

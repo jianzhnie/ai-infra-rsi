@@ -6,6 +6,10 @@
 
 | 任务 | 首选入口 | 关键边界 |
 | --- | --- | --- |
+| GPU Infra → Ascend、A5 → A3 | [port-infra-to-ascend](../.agents/skills/port-infra-to-ascend/SKILL.md) | 按依赖选分支，见[验收表](../.agents/skills/port-infra-to-ascend/references/acceptance.md) |
+| 提取算法语义与梯度参考 | [define-accelerator-reference](../.agents/skills/define-accelerator-reference/SKILL.md) | 固定输入和容差 |
+| PyTorch 设备与框架插件迁移 | [port-framework-to-ascend](../.agents/skills/port-framework-to-ascend/SKILL.md) | 隔离后端与回退 |
+| NCCL / NVSHMEM 迁移 | [port-communication-to-ascend](../.agents/skills/port-communication-to-ascend/SKILL.md) | 检查计数单位与远端完成 |
 | 训练、RL、推理或多模态行为变更 | [training-inference-change](../.agents/skills/training-inference-change/SKILL.md) | 只读取受影响契约和参考 |
 | 完整训练 update / MFU | [optimize-training-throughput](../.agents/skills/optimize-training-throughput/SKILL.md) | 组合入口，按诊断加载专项 |
 | 完整 RL iteration | [profile-rl-iteration](../.agents/skills/profile-rl-iteration/SKILL.md)、[optimize-rl-throughput](../.agents/skills/optimize-rl-throughput/SKILL.md) | accepted samples、freshness、训推一致性 |

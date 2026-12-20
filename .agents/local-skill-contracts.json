@@ -419,5 +419,42 @@
     "workflow": "按 SKILL.md 明确实际接口、条件、失败处理及候选变更；不将上游 harness 接口视为本仓已有能力。",
     "validation": "静态检查与相关行为回归；协议在目标执行器验证，Skill 改进重放代表性任务；报告未实现与未验证项。",
     "deliverables": "设计或候选改动、适用条件、反例、命令、结果、成本与人工评审状态；不自动修改全局规则。"
+  },
+  "port-infra-to-ascend": {
+    "kind": "workflow",
+    "requires_skills": [
+      "define-accelerator-reference",
+      "port-framework-to-ascend",
+      "port-kernel-to-ascend",
+      "port-communication-to-ascend",
+      "ascend-profiler-analysis",
+      "compare-performance-runs"
+    ],
+    "when_to_use": "跨层迁移或 A5 到 A3 的重新适配。单算子直接用 port-kernel-to-ascend。",
+    "preconditions": "目标仓库指令、上游 revision 与许可、目标设备、工作负载、验收预算和允许操作。",
+    "workflow": "审计依赖与环境，冻结语义，按路径移植，逐层验收，再依据 trace 做 A/B。",
+    "validation": "分别检查能力、数值、训练、分布式、性能、长稳和恢复。未执行标 not_run。",
+    "deliverables": "依赖表、能力矩阵、分层证据、残余风险和回退条件。"
+  },
+  "define-accelerator-reference": {
+    "when_to_use": "迁移前提取数学语义，或排查跨设备首个数值分歧。",
+    "preconditions": "固定上游算子、真实输入、训练模式、布局、随机性和精度政策。",
+    "workflow": "拆开数学定义与调度，构造独立参考，保存固定样例，逐层比较。",
+    "validation": "离散项按契约比较，浮点报告分布和极值，训练覆盖输入、权重和路由梯度。",
+    "deliverables": "参考来源、样例摘要、误差预算、反例和首个分歧。"
+  },
+  "port-framework-to-ascend": {
+    "when_to_use": "迁移 PyTorch 设备管理、扩展和框架插件。",
+    "preconditions": "固定框架与插件版本、目标模式、实际入口、设备和多进程映射。",
+    "workflow": "隔离 CUDA 依赖，注册后端和算子，先 eager 再测图及回退。",
+    "validation": "检查导入隔离、实际设备、梯度、动态 shape、缓存和恢复。",
+    "deliverables": "接口映射、运行路径、兼容矩阵、失败样例和回退日志。"
+  },
+  "port-communication-to-ascend": {
+    "when_to_use": "移植集合通信或单边通信，定位 EP 错发、挂起和竞态。",
+    "preconditions": "通信域、拓扑、rank 映射、消息单位、内存生命周期与路由契约。",
+    "workflow": "建立 HCCL 基线，核对收发矩阵，再验证单边协议、反向和异步重叠。",
+    "validation": "覆盖空 rank、偏斜、重复路由、缓冲复用、超时和跨节点。",
+    "deliverables": "逐 rank 收发账、事件依赖、梯度对照、慢 rank 时间线及失败恢复记录。"
   }
 }
