@@ -22,6 +22,8 @@ metadata:
 
 ## 本仓库适配（使用前读取）
 
+本仓的[动态路由验证](../nccl-to-hccl/references/multinode.md#动态路由与同步对照)使用两套预建 split、独立参考与交替热点，覆盖 16 rank HCCL 分发和回传。该探针未运行 Megatron-Core 的在线路由或训练更新。
+
 本 Skill 为 InfraRSI 上游流程的本地迁入版本。先读[来源与本地适配边界](UPSTREAM.md)：下文 harness 接口、固定阈值、允许动作与历史案例只适用于其原环境，不自动成为本仓库要求或执行授权。没有目标设备或工具时报告未验证，不伪造 receipt。
 
 

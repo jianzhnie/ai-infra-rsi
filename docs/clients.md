@@ -16,7 +16,13 @@
 
 场景、实验、基准和任务报告从 `autoresearch.workflow` 下的模块运行，离线指标使用 `python3 -m autoresearch.performance`。两者依赖完整的 [common 公共模块](../autoresearch/README.md#公共模块)，运行这些工具无需部署仓库根目录的 `scripts/`。
 
-PyTorch trace 分析统一从 `python3 -m autoresearch.profile_analyzer` 运行。离线指标和 trace 分析均依赖 `autoresearch/common/stats.py`，部署时保留整个 `autoresearch/` 目录。Kernel 归因、CUDA Graph 显示整理和 Markdown 汇总分别使用 `triage`、`compact`、`bundle` 子命令，三者只依赖 Python 标准库。多 rank 分析另需 NumPy。
+Ascend 专项使用 `python3 -m autoresearch.ascend_migration`。离线规划和汇总只依赖标准库。设备检查使用目标环境的 PyTorch 与 torch_npu，HCCL 还需同一环境的 torchrun 和可见 NPU。分配设备后，核对宿主机占用、容器映射和逻辑编号，按[单机验证示例](../autoresearch/README.md#单机-hccl-验证与多用例报告)启动。
+
+[多机验证](../autoresearch/README.md#跨节点-hccl-与-moe-前向)要求每台机器的容器主机名不同、进程数相同、主节点地址可达。各节点从相同代码和配置启动，工具不调度远程节点。共享目录使用同一任务路径和分节点日志。归档时保留原始配置、全局结果、各启动器退出码和日志。异地复核需更新清单中的文件路径。
+
+[HCCL 尾延迟采集](../autoresearch/README.md#双节点-16-rank-尾延迟)另用 `python3 -m autoresearch.ascend_moe_profile collect`，依赖目标环境的 torch_npu.profiler Level1 和每个 rank 独立可写的输出目录。离线 `analyze` 只依赖标准库，需要配置、各 rank 的 metadata.json 和完整的 trace_view.json。容器生成的文件应对分析用户可读。图回放另要求 torch.npu.NPUGraph 和图内 HCCL，默认仍为 eager。 [双热点对照](../autoresearch/README.md#动态路由和同步对照)需要为两套路由保留独立图和设备缓冲。
+
+通用 PyTorch trace 分析从 `python3 -m autoresearch.profile_analyzer` 运行。离线指标和 trace 分析均依赖 `autoresearch/common/stats.py`，部署时保留整个 `autoresearch/` 目录。Kernel 归因、CUDA Graph 显示整理和 Markdown 汇总分别使用 `triage`、`compact`、`bundle` 子命令，三者只依赖 Python 标准库。多 rank 分析另需 NumPy。
 
 ## Claude Code
 

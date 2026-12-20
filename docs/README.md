@@ -8,6 +8,7 @@
 - [生成的 Skill 清单](skill-catalog.md)：类型、维护状态、来源与 Workflow 依赖。
 - [验证与性能证据](validation.md)：任务报告、Benchmark、离线分析、领域验证与 profiling。
 - [硬件后端](backends.md)：Ascend 910C 与 CUDA 的能力探测和验证边界。
+- [双节点 HCCL 动态路由复盘](hccl-dynamic-routing.md)汇总 16 rank 性能、慢步归因与长稳证据。
 - [CUDA 崩溃诊断](cuda-crash-debugging.md)：API 日志、异步错误与最小复现。
 - [贡献与工程协作](../CONTRIBUTING.md)：修改流程、测试准入、Agent 交接和 PR 复审。
 

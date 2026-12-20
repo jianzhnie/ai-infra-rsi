@@ -4,7 +4,7 @@
 
 ## Ascend 910C
 
-本仓库未执行真实 910C 采集，运行时能力均为 `unknown`，验证状态为 `not_run`。
+下表保留 910C 型号级别的验证范围。另见[实测环境](#ascend910-固定路由前向)，设备名和软件栈不同的部署需要重新探测。
 
 | 能力 | 探测入口与证据 | 当前状态 |
 | --- | --- | --- |
@@ -17,6 +17,14 @@
 | 跨节点通信 | 不同尺寸 HCCL 实测 | unknown / not_run |
 
 `autoresearch.performance.findings` 只提供后端无关的诊断结构和区间算法，不是 Ascend DB parser。消费 msagent 前审核固定 commit、许可和输出 schema；本仓不自动采集或安装。
+
+## Ascend910 固定路由前向
+
+本次宿主机报告 Ascend910，驱动 26.0.rc3，容器使用 CANN 9.1.0、torch 2.14.0+cpu 和 torch_npu 2.14.0。以下 `supported_and_tested` 仅适用于[双节点 16 rank 用例](../autoresearch/README.md#双节点-16-rank-尾延迟)。
+
+- 两台机器各 8 个逻辑设备。HCCL 验证计数、int32 变长载荷、回传和 FP32 固定路由前向。
+- torch_npu.profiler Level1 采集 CPU 与 NPU，逐 rank 分析 trace_view.json。其他 schema、msprof DB 和 msagent 未验证。
+- NPUGraph 捕获和回放固定路由的两次 AllToAllV、矩阵乘及合并，逐步与 CPU 参考比较。另验证了[两套预建布局间切换](hccl-dynamic-routing.md)。任意动态形状、图内反向和自动回退未验证。
 
 ## CUDA
 

@@ -216,7 +216,7 @@
     "when_to_use": "只读分析已有 Ascend/msagent 产物；不用于在线采集，不将其他 Ascend 型号能力套用到 910C。",
     "preconditions": "芯片/软件/采集版本、原始 DB 或结构化产物、rank 映射与单位明确；未知 schema 标 blocked。",
     "workflow": "验证输入，优先复用已安装 msagent 只读输出，适配统一 findings，再按关键路径路由。",
-    "validation": "CI 只覆盖合成 findings 和区间；真实 DB、msprof 与 910C 能力逐项标 not_run 或实测状态。",
+    "validation": "离线检查 Level1 步序、事件个数、rank 和配置摘要。DB、msprof 和其他设备另行验证。",
     "deliverables": "产物索引、工具版本、适配命令、findings、缺失字段与未验证边界。"
   },
   "diagnose-performance-bottleneck": {
@@ -361,7 +361,7 @@
     "when_to_use": "评估 CUDA Graph/ACLGraph/编译 replay；不忽略 capture/fallback/显存，不从局部 replay 外推端到端。",
     "preconditions": "实际后端版本、shape、eager/replay/capture、双方内存、fallback 和输出证据完整。",
     "workflow": "能力探针→生命周期/动态 shape→局部对比→数值/多 rank/恢复→完整 update/RL/Serving A/B。",
-    "validation": "合成覆盖 mismatch/unknown/fallback/capture；真实 CUDA/ACLGraph 与 I02 按版本验证。",
+    "validation": "区分固定形状与动态输入。核对图内通信、逐步输出、捕获耗时、显存及回退，另跑非采集基准。",
     "deliverables": "逐 shape 时间、输出、显存、fallback、动态 shape/恢复和端到端结果。"
   },
   "optimize-speculative-decoding": {
@@ -473,10 +473,10 @@
   },
   "ascend-capability-check": {
     "when_to_use": "在指定设备执行小型矩阵乘及可选反向，记录芯片、dtype 和误差。",
-    "preconditions": "目标 revision 与device、dtype、backward。",
-    "workflow": "按模板准备输入，运行 ascend-capability-check，复查A3/A5 分开的运行探针。",
+    "preconditions": "目标 revision、device、dtype 和 backward。",
+    "workflow": "按设备和精度分别运行探针，分开记录 A3 与 A5 的实测结果。",
     "validation": "单卡小矩阵通过不能证明图捕获、FP8、跨机或 A5 专有通道在 A3 可用。",
-    "deliverables": "chip、errors，限定到本次矩阵与梯度。保留配置、退出码和证据。"
+    "deliverables": "device、dtype、shape、backward，实测时附 chip、errors，缺测时附 reason。"
   },
   "algorithm-extraction": {
     "when_to_use": "解析指定 Python 函数的签名、调用、返回表达式和源码摘要。",
@@ -514,11 +514,11 @@
     "deliverables": "tile、grid、used，容量不足拒绝生成。保留配置、退出码和证据。"
   },
   "nccl-to-hccl": {
-    "when_to_use": "生成变长通信接收矩阵、元素计数和组内位移。",
-    "preconditions": "目标 revision 与send、hidden。",
-    "workflow": "按模板准备输入，运行 nccl-to-hccl，复查组序和收发矩阵。",
-    "validation": "按行 split 的接口不能再乘隐藏维度。空 rank 仍参与同序通信。",
-    "deliverables": "recv、recv_elements、offsets，位移以元素为单位。保留配置、退出码和证据。"
+    "when_to_use": "规划变长收发，验证单机或跨节点 HCCL 往返，按需测量固定或双热点交替路由 MoE 前向与长稳。",
+    "preconditions": "revision、send、hidden，默认离线 plan。实测指定 hccl、节点数 nodes、授权设备和各节点等量的 torchrun 进程。moe 可选。",
+    "workflow": "核对 rank 映射和通信矩阵，验证 int32 载荷和回传，再按配置执行 FP32 前向及持续校验。",
+    "validation": "扁平元素 split 和按行 split 分开。空 rank 用通信专项验证。实测保留每个启动器退出码、每步最慢 rank 和长稳心跳。",
+    "deliverables": "收发计划、跨节点行数、observed_recv 与各 rank 往返结果。按需附 eager 或 graph 的原始样本、捕获成本、内存峰值、长稳时长和首错。"
   },
   "shmem-migration": {
     "when_to_use": "按缓冲区和代际检查 PUSH 或 PULL 通知与复用时序。",
@@ -543,17 +543,17 @@
   },
   "distributed-validation": {
     "when_to_use": "检查收发矩阵与展开后路由槽的多重集合，定位丢失或重复。",
-    "preconditions": "目标 revision 与send、recv、expected、actual。",
-    "workflow": "按模板准备输入，运行 distributed-validation，复查守恒、拖尾、恢复。",
+    "preconditions": "revision、send、recv、expected、actual。跨节点输入使用全局 rank 顺序，保存设备映射。",
+    "workflow": "分别验证收发计数、路由槽守恒。实测长稳另用 nccl-to-hccl 核对所有 rank 的时长、错误和显存。",
     "validation": "仅比总行数会漏掉错发。权重、逆序恢复和梯度需另作数值对照。",
-    "deliverables": "counts_match、bad_ranks，接收行按组内 rank 排列。保留配置、退出码和证据。"
+    "deliverables": "counts_match、bad_ranks、count_mismatches 和 slot_mismatches，分别定位错发和槽位丢失或重复。"
   },
   "ascend-profiling": {
-    "when_to_use": "从归一化时间区间计算各 rank 的计算、通信、重叠及暴露时间。",
-    "preconditions": "目标 revision 与ranks、unit。",
-    "workflow": "按模板准备输入，运行 ascend-profiling，复查原始时间线和瓶颈。",
+    "when_to_use": "采集固定或双热点交替路由 MoE 的 torch_npu Level1 时间线，或从归一化区间计算逐 rank 重叠和暴露时间。",
+    "preconditions": "区间分析提供 revision、ranks、unit。MoE 采集提供独立目录、hccl 配置、零持续时间与各节点设备。",
+    "workflow": "按任务选取区间分析或单独采集。对齐步号，拆分屏障、两次通信、矩阵乘和主机等待。",
     "validation": "通信未覆盖时间不等于关键路径损失。正式基准另跑，排除采集扰动。",
-    "deliverables": "ranks，逐 rank 的 overlap 和 exposed。保留配置、退出码和证据。"
+    "deliverables": "交付逐 rank 的 overlap 和 exposed，或带配置摘要的原始 trace、分段分析和节点退出码。"
   },
   "kernel-autotuning": {
     "when_to_use": "从实际采样中筛选正确且未超显存的配置，以中位时延排序。",
@@ -564,16 +564,16 @@
   },
   "performance-regression": {
     "when_to_use": "对同负载正值样本比较中位数，依指标方向和退化预算判定。",
-    "preconditions": "目标 revision 与baseline、candidate、direction、max_regression_pct。",
-    "workflow": "按模板准备输入，运行 performance-regression，复查同负载 A/B、退化项。",
+    "preconditions": "revision、baseline、candidate、direction、max_regression_pct。同负载同计时边界，分布式每步先取最慢 rank。",
+    "workflow": "比较独立样本的中位数，复核 P99、吞吐和两组波动。单独记录诊断和长稳，保留不确定结果。",
     "validation": "时延越低越好，吞吐越高越好。不同请求分布、预热和缓存策略不可混比。",
     "deliverables": "baseline、candidate、regression_pct，正数表示变差。保留配置、退出码和证据。"
   },
   "migration-report": {
     "when_to_use": "汇总指定步骤的 JSON 结果，输出 Markdown，保留失败、缺测及证据路径。",
-    "preconditions": "目标 revision 与required、results。",
-    "workflow": "按模板准备输入，运行 migration-report，复查分层状态、回滚版本。",
-    "validation": "报告只汇总指定检查，不能把离线模板通过解释成设备验收。缺项保持 not_run。",
-    "deliverables": "markdown，按 required 顺序显示每项证据。保留配置、退出码和证据。"
+    "preconditions": "目标 revision、required、results。按用例验收时为每项指定唯一 id、skill 和原始 config 路径。",
+    "workflow": "冻结必测清单，按用例收集证据，核对版本和配置摘要后汇总状态。",
+    "validation": "缺项保持 not_run。对绑定配置的多机或 MoE 实测核对各 rank、原始计时与所需长稳时长。日志真实性和启动器退出码另查。",
+    "deliverables": "按 required 顺序给出 checks 和 Markdown，保留证据路径、摘要核对状态和缺测原因。"
   }
 }

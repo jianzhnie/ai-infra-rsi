@@ -30,6 +30,8 @@ license: Apache-2.0
 
 ## 验证
 
+按 [nccl-to-hccl 多机指南](../nccl-to-hccl/references/multinode.md)先做跨节点空 rank 和偏斜验证，再跑固定路由前向。用 [distributed-validation](../distributed-validation/SKILL.md)单独核对业务层去重与展开。通信探针通过不能替代 DeepEP handle、真实权重、反向和恢复验证。
+
 以复制矩阵 P 表示 dispatch，输出 PX，反向 PᵀdZ。combine 为 Pᵀ(g⊙Z)，专家输出梯度为 g⊙(P dY)，权重梯度为每槽 Z 与 P dY 的内积。逐槽与逐源验证，权重按契约只乘一次。
 
 手算样例：同一 token 命中远端同 rank 两个专家，网络可发 1 行，本地展开 2 槽。专家输出 2、6，权重 0.25、0.75，合并得 5。上游梯度 4 时专家输出梯度为 1、3，归一化后权重自身的梯度为 8、24。分别测均匀、随机、单专家热点、动态偏斜、空专家、空 rank、跨节点和复用压力。

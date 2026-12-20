@@ -21,6 +21,7 @@
 | Triton / FlashInfer / SGLang Kernel | [triton-kernel-writing](../.agents/skills/triton-kernel-writing/SKILL.md)、[flashinfer-add-cuda-kernel](../.agents/skills/flashinfer-add-cuda-kernel/SKILL.md)、[sglang-kernel-organization](../.agents/skills/sglang-kernel-organization/SKILL.md) | 框架接口按目标 checkout 核实 |
 | Ascend 优化与移植 | [ascend-kernel-optimization](../.agents/skills/ascend-kernel-optimization/SKILL.md)、[port-kernel-to-ascend](../.agents/skills/port-kernel-to-ascend/SKILL.md) | 先探测能力，不继承其他芯片结论 |
 | 已有 PyTorch trace | [llm-torch-profiler-analysis](../.agents/skills/llm-torch-profiler-analysis/SKILL.md) | 默认离线，trace 不代替 benchmark |
+| HCCL 前向尾延迟 | [ascend-profiling](../.agents/skills/ascend-profiling/SKILL.md)、[ascend-profiler-analysis](../.agents/skills/ascend-profiler-analysis/SKILL.md)、[optimize-graph-execution](../.agents/skills/optimize-graph-execution/SKILL.md) | 按步号复核屏障后间隔、分发与回传，另做无采集对照和长稳 |
 | Ascend 离线产物 | [ascend-profiler-analysis](../.agents/skills/ascend-profiler-analysis/SKILL.md) | 先核对 schema，本仓无通用 DB parser |
 | 通信或统一瓶颈归因 | [profile-collective-communication](../.agents/skills/profile-collective-communication/SKILL.md)、[diagnose-performance-bottleneck](../.agents/skills/diagnose-performance-bottleneck/SKILL.md) | 区分到达等待、通信与重叠区间 |
 | 有预算的实验与比较 | [run-bounded-optimization-loop](../.agents/skills/run-bounded-optimization-loop/SKILL.md)、[compare-performance-runs](../.agents/skills/compare-performance-runs/SKILL.md) | 固定契约、原始样本、噪声和回滚 |
@@ -32,6 +33,8 @@
 ## Ascend 迁移专项路由
 
 [17 个独立 Skill 与对应流程](../.agents/skills/port-infra-to-ascend/references/acceptance.md)共用[迁移工具](../autoresearch/README.md#ascend-migration)。先读专项输入，再按版本归档结果。
+
+跨节点通信先用 [nccl-to-hccl](../.agents/skills/nccl-to-hccl/SKILL.md) 检查矩阵、空 rank、载荷往返和 MoE 前向，按[长稳验收说明](../.agents/skills/nccl-to-hccl/references/multinode.md)留存时间与内存证据。业务路由槽另用 [distributed-validation](../.agents/skills/distributed-validation/SKILL.md) 检查，负载匹配后再做 [performance-regression](../.agents/skills/performance-regression/SKILL.md)。
 
 ## 训练优化专项路由
 

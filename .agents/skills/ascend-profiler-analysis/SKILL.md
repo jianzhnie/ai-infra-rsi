@@ -10,7 +10,7 @@ license: Apache-2.0
 - **适用范围**：只读分析已有 Ascend/msagent 产物；不用于在线采集，不将其他 Ascend 型号能力套用到 910C。
 - **输入与前置条件**：芯片/软件/采集版本、原始 DB 或结构化产物、rank 映射与单位明确；未知 schema 标 blocked。
 - **工作流程**：验证输入，优先复用已安装 msagent 只读输出，适配统一 findings，再按关键路径路由。
-- **验证**：CI 只覆盖合成 findings 和区间；真实 DB、msprof 与 910C 能力逐项标 not_run 或实测状态。
+- **验证**：离线检查 Level1 步序、事件个数、rank 和配置摘要。DB、msprof 和其他设备另行验证。
 - **交付证据**：产物索引、工具版本、适配命令、findings、缺失字段与未验证边界。
 <!-- END LOCAL CONTRACT -->
 
@@ -36,8 +36,33 @@ license: Apache-2.0
 
 ## 验证
 
-无 NPU 的 CI 只验证合成 findings 和区间算法。真实 DB adapter、msprof 采集和 910C 结果必须分别记录 `supported_and_tested`、`declared_not_tested` 或 `not_run`，不得由合成测试推定。
+无 NPU 的 CI 覆盖合成 findings、区间算法和裁剪后的 Level1 事件。真实 DB adapter、msprof 采集和 910C 结果必须分别记录 `supported_and_tested`、`declared_not_tested` 或 `not_run`，不得由合成测试推定。
 
 ## 交付证据
 
 交付原始产物索引、工具版本、适配命令、findings、缺失字段及未验证项。禁止把 910B/950 的峰值、dtype 或 graph 能力套用到 910C。
+
+## 固定路由慢步
+
+先确认输入来自[固定路由 MoE 采集](../ascend-profiling/references/guide.md#固定路由-moe-采集)。离线运行 `python3 -m autoresearch.ascend_moe_profile analyze case.json trace-dir`。仅支持已核对的 torch_npu 2.14 Level1 事件名和微秒单位。按步号对齐，保留同一步全部 rank。使用各 rank 本地的时间差，避免直接相减跨机时间戳。
+
+| 观察 | 同步复核 | 可能的解释 |
+| --- | --- | --- |
+| 某 rank 的 dispatch_us 很长 | 找同一步 barrier_to_step_us 或 before_dispatch_us 大、dispatch_us 短的 rank | 其他参与者晚到，已到达的设备在通信内等待 |
+| return_us 很长 | 看其他 rank 的 between_us、matmul_us 和 max_host_alltoall_us | 若矩阵乘短而主机调用长，检查第二次下发的延迟 |
+| host_after_add_us 很长 | 看末次 Add 结束、end_sync 及运行时同步 API 的起止点 | 设备计算完成后主机仍未返回，需继续检查运行时或主机调度 |
+| combine_us 很长 | 查回传结束至最终 Add 之间的主机调用和设备空隙 | 分离合并阶段与回传等待，避免重复计时 |
+
+`span_us` 是步标记持续时间。按顺序相加 before_dispatch、dispatch、between、return、combine 和 host_after_add 可还原该时间。barrier_to_step 在标记之外，matmul 包含在 between 中，sync 和主机调用可与设备区间重叠。图回放没有逐次 c10d 调用时 max_host_alltoall_us 为 null。
+
+双机 16 rank 的一次实测中，步 165 的 rank 12 在设备屏障结束后 5.734 ms 才开始前向，自身分发只花 15.68 µs。rank 9 的屏障后间隔仅 84.74 µs，分发却耗时 5.825 ms。步 189 的 rank 14 先后两次通信间隔为 5.561 ms，矩阵乘只占 4.2 µs，主机侧最长 AllToAll 调用为 5.286 ms。同一步 rank 1 的回传耗时 5.572 ms。这些现象支持晚到和下发间隙引起集体等待。单凭这些事件无法确定是操作系统抢占、驱动还是网络造成全部抖动。
+
+在同一对节点各采 300 步，图回放将两次通信之间的最大间隔从 5,561 µs 缩短至约 10 µs，回传最长从 5,572 µs 降至约 29 µs。图回放的分发和最终 Add 后间隔仍分别出现过 13.13 和 14.96 ms。用[无采集对照](../performance-regression/references/guide.md#如何判断尾延迟改善)判定收益。
+
+## 同步长尾拆分
+
+按同一步找出 barrier_to_step_us 与 before_dispatch_us 之和最大的参与者，核对其短分发和其他 rank 的长分发。一次动态路由采集中，步 70 的 rank 5 在首次通信前耗时 9.252 ms，其中 aten::fill_ 为 8.901 ms，自身分发仅 40.64 µs。rank 10 的分发为 9.168 ms。另一轮步 161 的 rank 14 在屏障后耗时 16.519 ms，分发仅 38.12 µs。需要分别核对主机提交和屏障返回。
+
+把最后一个 Add 后的主机间隔分成四段。before_sync_us 为进入 end_sync 前的部分，runtime_after_add_us 为 end_sync 内运行时同步 API 与 Add 后区间相交的并集，sync_outside_runtime_us 为同步标记内剩余部分，after_sync_us 为退出标记后的部分。缺少 API 时两个涉及 API 的字段均为 null。重叠区间只计一次。
+
+同一步的最慢分发和最大屏障后间隔可能来自不同 rank。分别对每个阶段按步取 rank 最大值，再算阶段 P99。不可将这些最大值相加，也不能将不同轮次的相同步号当作同一事件。参见[同步拆分与逐阶段复盘](../../../docs/hccl-dynamic-routing.md#剩余瓶颈)。

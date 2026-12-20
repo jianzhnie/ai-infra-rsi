@@ -8,10 +8,10 @@ license: Apache-2.0
 ## 本仓使用契约
 
 - **适用范围**：在指定设备执行小型矩阵乘及可选反向，记录芯片、dtype 和误差。
-- **输入与前置条件**：目标 revision 与device、dtype、backward。
-- **工作流程**：按模板准备输入，运行 ascend-capability-check，复查A3/A5 分开的运行探针。
+- **输入与前置条件**：目标 revision、device、dtype 和 backward。
+- **工作流程**：按设备和精度分别运行探针，分开记录 A3 与 A5 的实测结果。
 - **验证**：单卡小矩阵通过不能证明图捕获、FP8、跨机或 A5 专有通道在 A3 可用。
-- **交付证据**：chip、errors，限定到本次矩阵与梯度。保留配置、退出码和证据。
+- **交付证据**：device、dtype、shape、backward，实测时附 chip、errors，缺测时附 reason。
 <!-- END LOCAL CONTRACT -->
 
 # 昇腾能力探测

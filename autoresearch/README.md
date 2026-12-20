@@ -146,3 +146,159 @@ python3 -m autoresearch.ascend_migration migration-report report-input.json --ma
 ```
 
 退出 0 只表示所选工具完成且未发现该项失败。退出 1 时检查失败 JSON 或 stderr，退出 2 保留 not_run。失败也应保留证据，不能将错误输出当作成功输入。结果中的 input_sha256 对应规范化配置，外部源码、trace 和原始计时另存快照。只读取可信本地配置，不自动执行待分析代码、提交补丁或启动集群。静态补丁、tiling 规划和样本排名都需要目标仓库另行编译、运行和复测。
+
+### 单机 HCCL 验证与多用例报告
+
+从仓库根目录运行。先执行离线计划，核对行数矩阵、hidden 和元素偏移。下面的清单同时要求离线计划和设备实测，第一份报告应返回 2，显示 pair 缺测。
+
+```bash
+out=$(mktemp -d)
+templates=.agents/skills/nccl-to-hccl/templates
+python3 -m autoresearch.ascend_migration nccl-to-hccl "$templates/config.json" > "$out/plan.json"
+jq --arg plan "$out/plan.json" '.results.plan = $plan' \
+  .agents/skills/migration-report/templates/cases.json > "$out/required.json"
+python3 -m autoresearch.ascend_migration migration-report "$out/required.json" --markdown
+```
+
+仅在已获授权、同机至少两个逻辑设备空闲时继续。使用同一解释器环境的 torchrun，进程数与 send 的行数一致。示例使用逻辑设备 0、1。核对宿主机进程、容器可见设备和现场的通信端口策略。以下环境变量取自 CANN 9.1.0 实测，其他环境需确认适用性。
+
+```bash
+HCCL_NPU_SOCKET_PORT_RANGE=auto HCCL_CONNECT_TIMEOUT=120 HCCL_EXEC_TIMEOUT=30 \
+  torchrun --standalone --nproc-per-node=2 -m autoresearch.ascend_migration \
+  nccl-to-hccl "$templates/hccl.json" > "$out/pair.json" 2> "$out/pair.log"
+echo "$?" > "$out/pair.exit"
+```
+
+核对启动器退出码和日志。只有有效 JSON 才填入清单，启动失败时保留缺测项及日志。rank 0 输出各 rank 的计数矩阵、载荷校验和回传结果。torchrun 可能重新映射进程退出码，不能仅凭启动器状态判断专项结果。
+
+```bash
+jq --arg pair "$out/pair.json" '.results.pair = $pair' "$out/required.json" > "$out/full.json"
+python3 -m autoresearch.ascend_migration migration-report "$out/full.json" > "$out/report.json"
+python3 -m autoresearch.ascend_migration migration-report "$out/full.json" --markdown > "$out/report.md"
+```
+
+正式验收请复制配置，固定 revision 并更新清单路径。每个用例用独立 id 指向 skill、config 和结果文件。汇总时重新计算原始配置摘要，避免用计划冒充实测或混用精度。旧清单继续支持每个专项一个结果，报告中标记 Pinned=no。详见[报告规则](../.agents/skills/migration-report/references/guide.md)和[通信限制](../.agents/skills/nccl-to-hccl/references/guide.md)。
+
+### 跨节点 HCCL 与 MoE 前向
+
+在已分配的两台机器上各使用 2 个空闲逻辑设备，使用同一共享工作目录。先确认宿主机空闲、各节点的镜像和依赖匹配、容器主机名不同。以下示例需要 Bash、jq 和 GNU timeout。只在主节点创建一次输入，把打印的 OUT 路径提供给两个节点。
+
+```bash
+OUT=$(mktemp -d "$PWD/hccl-run.XXXXXXXX")
+printf '%s\n' "$OUT"
+templates=.agents/skills/nccl-to-hccl/templates
+jq --arg rev "$(git rev-parse HEAD)" '.revision = $rev' "$templates/multinode.json" > "$OUT/case.json"
+jq 'del(.moe) | .mode = "plan"' "$OUT/case.json" > "$OUT/plan.json"
+python3 -m autoresearch.ascend_migration nccl-to-hccl "$OUT/plan.json"
+```
+
+先用 `empty-rank.json` 替换 `multinode.json` 单独验证空 rank，每次使用新的输出目录。正式 MoE 用例按模板预热 20 步、测量 300 步，再持续校验 600 秒。自定义时长时为初始化、预热和退出留出时间。未提交的工作区另存源码摘要，不能只靠 HEAD 识别改动。
+
+在每个节点的容器中从仓库根目录同时运行。设置相同的 OUT、MASTER_ADDR 和可用的 MASTER_PORT，分别设置 NODE_RANK 为 0、1。下例的端口与超时选项适用于本次 CANN 9.1.0 环境，按部署条件调整。
+
+```bash
+: "${OUT:?}" "${NODE_RANK:?}" "${MASTER_ADDR:?}" "${MASTER_PORT:?}"
+export HCCL_NPU_SOCKET_PORT_RANGE=auto HCCL_CONNECT_TIMEOUT=120 HCCL_EXEC_TIMEOUT=30
+export OMP_NUM_THREADS=1
+rc=0
+timeout -k 30 810 torchrun --nnodes=2 --nproc-per-node=2 --node-rank="$NODE_RANK" \
+  --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+  -m autoresearch.ascend_migration nccl-to-hccl "$OUT/case.json" \
+  > "$OUT/node-$NODE_RANK.json" 2> "$OUT/node-$NODE_RANK.log" || rc=$?
+printf '%s\n' "$rc" > "$OUT/node-$NODE_RANK.exit"
+test "$rc" -eq 0
+```
+
+每个启动器都结束后再汇总。仅全局 rank 0 写 JSON，其他节点的 stdout 可以为空。以下命令只汇总退出成功的作业。失败作业另存可解析的失败结果和日志，无有效 JSON 时在清单中保留缺测。
+
+```bash
+test "$(cat "$OUT/node-0.exit")" = 0 && test "$(cat "$OUT/node-1.exit")" = 0 &&
+jq --arg config "$OUT/case.json" --arg result "$OUT/node-0.json" \
+  '{revision, required:[{id:"multi", skill:"nccl-to-hccl", config:$config}], results:{multi:$result}}' \
+  "$OUT/case.json" > "$OUT/manifest.json" &&
+python3 -m autoresearch.ascend_migration migration-report "$OUT/manifest.json" --markdown
+```
+
+[字段、计时与排障](../.agents/skills/nccl-to-hccl/references/multinode.md)说明按行 split、每步最慢 rank、长稳心跳和内存范围。这里的吞吐只计算固定路由 FP32 前向，不外推整模型训练、服务或物理链路带宽。
+
+### 双节点 16 rank 尾延迟
+
+在上述双机环境中，每节点使用 8 个逻辑设备。先检查两台宿主机的占用和可用存储，再由主节点准备一次共享输入。以下示例需要 jq。revision 要能定位本次代码，包括未提交的改动。模板默认 eager、300 步、不做持续测试。
+
+```bash
+OUT=$(mktemp -d "$PWD/hccl-tail.XXXXXXXX")
+printf '%s\n' "$OUT"
+case16=.agents/skills/nccl-to-hccl/templates/hotspot16.json
+for arm in eager graph; do
+  jq --arg rev "$(git rev-parse HEAD)" --arg mode "$arm" \
+    '.revision=$rev | .moe.execution=$mode' "$case16" > "$OUT/$arm-profile.json"
+  jq '.moe.steps=5000' "$OUT/$arm-profile.json" > "$OUT/$arm.json"
+done
+jq '.moe.steps=1000 | .moe.soak_seconds=3600' "$OUT/graph.json" > "$OUT/hour.json"
+```
+
+沿用上节的 HCCL、OMP、共享目录和 rendezvous 设置。两节点各运行下面的 Bash 片段，传入同一个互不复用的任务名和配置名。每次退出后检查两个节点的日志与退出码，再切换任务和端口。
+
+```bash
+: "${OUT:?}" "${NODE_RANK:?}" "${MASTER_ADDR:?}" "${MASTER_PORT:?}"
+run_moe_case() {
+  local name=$1 config=$2 limit=350 rc=0
+  local prefix="$OUT/$1-node-$NODE_RANK"
+  local -a task=(autoresearch.ascend_migration nccl-to-hccl "$OUT/$config.json")
+  if [[ $config == *-profile ]]; then
+    task=(autoresearch.ascend_moe_profile collect "$OUT/$config.json" "$OUT/$name-trace")
+  elif [[ $config == hour || $config == opt-hour ]]; then
+    limit=4250
+  fi
+  timeout -k 30 "$limit" torchrun --nnodes=2 --nproc-per-node=8 \
+    --node-rank="$NODE_RANK" --master-addr="$MASTER_ADDR" --master-port="$MASTER_PORT" \
+    -m "${task[@]}" > "$prefix.out" 2> "$prefix.err" || rc=$?
+  printf '%s\n' "$rc" > "$prefix.exit"
+  return "$rc"
+}
+run_moe_case trace-a eager-profile
+```
+
+- 诊断轮随后运行 `run_moe_case trace-b graph-profile`。两次分别使用 torch_npu.profiler Level1 采集。保留两个启动器的 stdout 日志，profiler 可能在里面写入进度。每次采集使用新目录，支持的设备事件和字段见[采集说明](../.agents/skills/ascend-profiling/references/guide.md#固定路由-moe-采集)。
+- 正式轮用 `run_moe_case A1 eager`、`run_moe_case B1 graph` 交错启动至少三对独立任务，每次更换 A1、B1 等名称。只从无采集的全局 rank 0 输出读取 performance。显式 graph 模式不会自动退回 eager。使用[复测口径](../.agents/skills/performance-regression/references/guide.md#如何判断尾延迟改善)比较。
+- 小时级验证独立运行 `run_moe_case soak hour`。复用上节报告流程，使用 hour.json、soak-node-0.out 和两个 soak-node-*.exit。关注主节点 stderr 的心跳，但必须等到全组退出后复核结果。不要将长稳步混入 A/B。
+
+从仓库根目录在一处离线处理两个诊断窗口。只接受与输入摘要匹配的逐 rank 元数据和单份 trace。输出以微秒为单位，保留每个 rank 各步的各阶段时长，解读见[慢步示例](../.agents/skills/ascend-profiler-analysis/SKILL.md#固定路由慢步)。
+
+```bash
+python3 -m autoresearch.ascend_moe_profile analyze "$OUT/eager-profile.json" "$OUT/trace-a-trace" > "$OUT/trace-a.json"
+python3 -m autoresearch.ascend_moe_profile analyze "$OUT/graph-profile.json" "$OUT/trace-b-trace" > "$OUT/trace-b.json"
+```
+
+当短窗口的 P99 随运行大幅波动时，可另做预定的长窗口对照。保留原始判定。下面的配置在一次启动中测量 6 个窗口，每个窗口独立预热、计时 10,000 步。继续用 `run_moe_case A7 eager-long` 和 `run_moe_case B7 graph-long` 等不同任务名，各启动至少三次。为运行时长和结果文件预留资源，按环境调整超时。
+
+```bash
+for arm in eager graph; do
+  jq '.moe.windows=6 | .moe.steps=10000' "$OUT/$arm.json" > "$OUT/$arm-long.json"
+done
+```
+
+`windows` 的取值为 1–6，默认 1。多个窗口共用通信组，重新执行各自的图捕获与预热。程序按顺序合并原始样本，只给出一次启动的总体分位数。逐窗口开销见 `performance.window_resources`。持续测试和诊断使用单窗口，参考[长窗口判读](../.agents/skills/performance-regression/references/guide.md#慢步比例接近百分之一时)。
+
+### 动态路由和同步对照
+
+使用上节的 `OUT`、`run_moe_case` 与热点配置。以下命令在主节点准备两组输入，其他节点共用。先以独立的 300 步窗口采集，再单独运行正式对照和持续测试。
+
+```bash
+jq '.moe += {routing:"rotate", execution:"graph", sync:"device"}' \
+  "$OUT/eager-profile.json" > "$OUT/base-profile.json"
+jq '.moe += {execution:"graph_counter", sync:"reduce"}' \
+  "$OUT/base-profile.json" > "$OUT/opt-profile.json"
+for arm in base opt; do
+  jq '.moe += {windows:6,steps:10000}' "$OUT/$arm-profile.json" > "$OUT/$arm.json"
+done
+jq '.moe += {steps:1000,soak_seconds:3600}' "$OUT/opt-profile.json" > "$OUT/opt-hour.json"
+```
+
+动态路由的持续配置单独保存在 opt-hour.json。两节点分别执行相同的任务序列。每次先检查空闲设备，分配新端口，确认两边退出成功再继续。
+
+- `run_moe_case baseline base-profile` 与 `run_moe_case candidate opt-profile` 采集两种模式。按上节 analyze 命令传入对应配置和 baseline-trace、candidate-trace。
+- `run_moe_case A1 base` 与 `run_moe_case B1 opt` 做非采集对照，换名称独立交错启动至少三对。
+- `run_moe_case continuous opt-hour` 以一小时为目标。上次组合方案按指令中止，详见[实测复盘](../docs/hccl-dynamic-routing.md#长稳与中止)。reduce 持续阶段保留步前对齐和末端流同步。其他同步模式的持续阶段沿用每步 CPU 回读完成校验，未测每步屏障。
+
+默认 routing 为 fixed，sync 为 device。rotate 在两个预建布局间逐步切换，每个布局独立分配缓冲、图及 CPU 参考。sync 的 stream 选项采用异步 barrier、wait 和当前流同步，reduce 选项采用持久 int32 零张量的 AllReduce 和当前流同步。计时从组对齐完成后开始，包含末端同步。graph_counter 适用于这里的周期输入。详见[动态路由、计时与限制](../.agents/skills/nccl-to-hccl/references/multinode.md#动态路由与同步对照)。

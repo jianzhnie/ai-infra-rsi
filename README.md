@@ -30,6 +30,8 @@
 
 这些 Workflow 只组合方法，不提供训练、服务或集群执行器。全部 Skill 类型、来源和依赖见[生成的清单](docs/skill-catalog.md)；真实设备任务未执行时保持 `not_run`。
 
+Ascend 迁移可从 [17 个专项入口](.agents/skills/port-infra-to-ascend/references/acceptance.md)选择检查。按[单机 HCCL 示例](autoresearch/README.md#单机-hccl-验证与多用例报告)核对收发计划与载荷，再用[跨节点示例](autoresearch/README.md#跨节点-hccl-与-moe-前向)验证空 rank、固定路由 MoE 前向性能和长稳。[双节点 16 rank 示例](autoresearch/README.md#双节点-16-rank-尾延迟)覆盖 torch_npu.profiler 采集、慢步分析、图回放对照、[动态路由](autoresearch/README.md#动态路由和同步对照)和小时级验证。多种精度和通信布局可以分别绑定输入配置，汇总为一份 JSON 或 Markdown 报告。
+
 ## 典型任务：优化一个 Triton Kernel
 
 1. 阅读目标项目指令、相关实现和调用方，加载 `triton-kernel-writing`；测量时再加载 `kernel-microbenchmark`。若目标为 SGLang，先用 `sglang-kernel-organization` 查找相同契约的实现。
