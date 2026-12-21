@@ -19,10 +19,10 @@ description: 按缓冲区和代际核对 PUSH 或 PULL 通知及单边通信的�
 逐代核对写入、通知、读取和复用，先找缺失的同步关系。
 <!-- END LOCAL CONTRACT -->
 
-1. 阅读[原理与边界](references/guide.md)，复制[输入示例](templates/config.json)为任务目录下的 `case.json`。替换样例值，填写与其他步骤相同的 revision。
+1. 核对[原理与边界](references/guide.md)，按[运行约定](../port-infra-to-ascend/references/acceptance.md#运行约定)填写[配置](templates/config.json)。
 2. 从仓库根目录运行 `python3 -m autoresearch.ascend_migration shmem-migration case.json > shmem-migration.json`。路径按当前工作目录解析。
 3. 把目标 trace 归一成按因果顺序排列的单生产者、单消费者事件。PUSH 在远端可见后通知，PULL 在读完后确认。
-4. 用[验收单](templates/acceptance.md)记录结果。退出 0 表示本步骤完成，1 表示输入错误或检查失败，2 表示缺测。无有效 JSON 时保留 stderr 并修正输入。
+4. 用[验收单](templates/acceptance.md)记录结果。
 
 关联流程见 [port-communication-to-ascend](../port-communication-to-ascend/SKILL.md)。
 

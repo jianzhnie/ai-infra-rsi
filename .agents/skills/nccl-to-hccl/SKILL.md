@@ -19,7 +19,7 @@ revision、send、hidden，默认离线 plan。实测指定 hccl、节点数 nod
 核对 rank 映射和通信矩阵，验证 int32 载荷和回传，再按配置执行 FP32 前向及持续校验。
 <!-- END LOCAL CONTRACT -->
 
-1. 阅读[原理与边界](references/guide.md)，复制[输入示例](templates/config.json)为任务目录下的 `case.json`。替换样例值，填写与其他步骤相同的 revision。
+1. 核对[原理与边界](references/guide.md)，按[运行约定](../port-infra-to-ascend/references/acceptance.md#运行约定)填写[配置](templates/config.json)。
 2. 从仓库根目录运行 `python3 -m autoresearch.ascend_migration nccl-to-hccl case.json > nccl-to-hccl.json`。路径按当前工作目录解析。
 3. 按组内源 rank 行、目的 rank 列填写 token 数。核对计划后，在已授权的空闲设备上使用[实测配置](templates/hccl.json)。运行 `torchrun --standalone --nproc-per-node=2 -m autoresearch.ascend_migration nccl-to-hccl hccl.json > pair.json`，进程数应等于矩阵行数。仅 rank 0 打印汇总 JSON，另存启动器退出码和 stderr。
 4. 跨节点时按[多机指南](references/multinode.md)检查映射。先跑[含空 rank 的通信](templates/empty-rank.json)，再用[固定路由 MoE](templates/multinode.json)验证端到端前向和长稳。每个节点使用同一份输入，分别保存日志与退出码。

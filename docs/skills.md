@@ -33,7 +33,7 @@
 
 ## Ascend 迁移专项路由
 
-[17 个独立 Skill 与对应流程](../.agents/skills/port-infra-to-ascend/references/acceptance.md)共用[迁移工具](../autoresearch/README.md#ascend-migration)。先读专项输入，再按版本归档结果。
+[17 个子命令与对应流程](../.agents/skills/port-infra-to-ascend/references/acceptance.md)共用[迁移工具](../autoresearch/README.md#ascend-migration)。先读专项输入，再按版本归档结果。
 
 跨节点通信先用 [nccl-to-hccl](../.agents/skills/nccl-to-hccl/SKILL.md) 检查矩阵、空 rank、载荷往返和 MoE 前向，按[长稳验收说明](../.agents/skills/nccl-to-hccl/references/multinode.md)留存时间与内存证据。业务路由槽另用 [distributed-validation](../.agents/skills/distributed-validation/SKILL.md) 检查，负载匹配后再做 [performance-regression](../.agents/skills/performance-regression/SKILL.md)。
 
@@ -79,6 +79,15 @@ python3 -m autoresearch.workflow.scenario scenario.json
 新模型使用 `model_onboarding`，可与训练 `parallel_search` 或推理 `serving_sweep` 组合。出现 `preflight` 时先检查模型或布局，再采集可比基线。示例输入和命令见[模型接入与配置筛选](../autoresearch/README.md#模型接入与配置筛选)。
 
 路由只生成 Workflow、专项和证据计划，不执行任务。预检通过且没有 baseline 时先测 baseline；多个症状去重后仍应优先验证关键路径上的一到两个假设。
+
+## 入口合并与分工
+
+按[技能清单](skill-catalog.md)选取主入口。跨域工作先确定最终验收指标，再按缺失证据调用专项。单个明确问题直接进入专项，无需加载整条工作流。
+
+- 旧入口 `algorithm-extraction`、`reference-implementation`、`kernel-correctness`、`backward-validation` 合入 [define-accelerator-reference](../.agents/skills/define-accelerator-reference/SKILL.md#数值基准工具)。原 CLI 名称和报告键保持不变，资源迁至该入口的 `references/<子命令>/`。
+- 采集和离线分析分开。已有 trace 从分析入口开始，缺少设备证据时标明缺测。
+- 训练、推理、RL 以各自端到端指标验收。MoE 与通信专项只解释对应阶段，算子微基准单独报告。
+- 新增同一目标的输入格式或检查模式时优先扩展现有指南。需要不同授权、独立产物或不同验收标准时再拆分入口。
 
 ## Skill 最小契约
 

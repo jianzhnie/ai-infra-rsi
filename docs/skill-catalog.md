@@ -6,20 +6,18 @@
 
 | Skill | 类型 | 状态 | 适用任务 | 任务边界 | 上游 |
 | --- | --- | --- | --- | --- | --- |
-| [algorithm-extraction](../.agents/skills/algorithm-extraction/SKILL.md) | atomic | experimental | 从指定 Python 函数提取签名、调用、返回表达式和源码摘要。 | 只描述源码中能静态确定的算法。运行时派发需沿实际调用栈确认，数学基准交给 define-accelerator-reference。 | 本仓 |
 | [ascend-capability-check](../.agents/skills/ascend-capability-check/SKILL.md) | atomic | experimental | 验证指定昇腾设备和精度的矩阵运算与反向能力。 | 按设备、dtype 和算子分别判定。包可导入不代表设备可执行，单个探针也不能证明整网兼容。 | 本仓 |
 | [ascend-environment-check](../.agents/skills/ascend-environment-check/SKILL.md) | atomic | experimental | 盘点 Ascend 软件栈、环境变量和 CANN 路径。 | 只收集环境线索。设备数值和反向可用性另用 ascend-capability-check 验证。 | 本仓 |
 | [ascend-kernel-optimization](../.agents/skills/ascend-kernel-optimization/SKILL.md) | atomic | experimental | 在已验证的昇腾后端优化现有算子的切分、访存与执行。 | 先确认实际执行后端。首次从 CUDA 或 Triton 移植时先进入 port-kernel-to-ascend。 | 本仓 |
 | [ascend-profiler-analysis](../.agents/skills/ascend-profiler-analysis/SKILL.md) | atomic | experimental | 离线分析已有 msprof、torch_npu 或 msagent 产物中的慢步与资源占用。 | 只解释已有数据。缺少时间线时说明需补的事件和 rank，采集过程归 ascend-profiling。 | 本仓 |
 | [ascend-profiling](../.agents/skills/ascend-profiling/SKILL.md) | atomic | experimental | 采集 Ascend MoE 时间线或从标准化区间计算暴露时间。 | 负责采集范围和时间区间质量。跨阶段归因转 ascend-profiler-analysis，正式计时关闭 profiler。 | 本仓 |
-| [backward-validation](../.agents/skills/backward-validation/SKILL.md) | atomic | experimental | 分别检查输入、权重和路由梯度的数值偏差。 | 逐个检查已命名的梯度。前向误差由 kernel-correctness 检查，训练更新还需核对优化器状态。 | 本仓 |
 | [benchmark-serving](../.agents/skills/benchmark-serving/SKILL.md) | atomic | experimental | 固定负载测量在线服务的首 token、逐 token、尾延迟与有效吞吐。 | 交付请求级基线和失败分母。根因归类交给 diagnose-serving-bottleneck，容量选型交给 plan-serving-capacity。 | 本仓 |
 | [choose-parallel-layout](../.agents/skills/choose-parallel-layout/SKILL.md) | atomic | experimental | 按批量、框架约束、节点拓扑和显存预算生成分布式训练布局。 | 只筛选布局并核对配置与组成员。静态估算不能证明不会 OOM，实际吞吐需完整更新对照。 | [源文件](#choose-parallel-layout) |
 | [code-reviewer](../.agents/skills/code-reviewer/SKILL.md) | atomic | active | 只读审查指定分支、PR 或差异中的可复现缺陷。 | 报告触发条件和影响。修复、发布评论、批准或合并均为独立操作。 | [源文件](#code-reviewer) |
 | [compare-performance-runs](../.agents/skills/compare-performance-runs/SKILL.md) | atomic | experimental | 依据 Benchmark v2 对同一工作负载的基线与候选做配对判定。 | 处理一对独立测量。多候选预算回放用 run-bounded-optimization-loop，迁移结果按 performance-regression 的格式处理。 | 本仓 |
 | [compute-model-mfu](../.agents/skills/compute-model-mfu/SKILL.md) | atomic | experimental | 从有效 token、理论 FLOPs 和设备峰值计算训练利用率。 | 区分模型计算量和实际执行量。缺少峰值来源或计算账本时保留未知，不从利用率直接推断瓶颈。 | 本仓 |
 | [cuda-to-ascendc](../.agents/skills/cuda-to-ascendc/SKILL.md) | atomic | experimental | 按 UB、对齐和缓冲预算规划 CUDA 向量算子到 Ascend C 的切分。 | 输出可审查的切分计划。完整内核实现、编译与设备验收归 port-kernel-to-ascend。 | 本仓 |
-| [define-accelerator-reference](../.agents/skills/define-accelerator-reference/SKILL.md) | atomic | experimental | 从设备实现中分离数学定义并建立独立数值基准。 | 固定公式、边界条件和误差约定。只有源码结构时先做 algorithm-extraction，执行参考用 reference-implementation。 | 本仓 |
+| [define-accelerator-reference](../.agents/skills/define-accelerator-reference/SKILL.md) | atomic | experimental | 提取算法语义、构造独立数值参考，校验算子输出和反向梯度。 | 提取 Python 函数语义、生成独立参考或校验前向输出与命名梯度。静态提取无法确认运行时派发，训练更新还需验证优化器状态。 | 本仓 |
 | [define-performance-contract](../.agents/skills/define-performance-contract/SKILL.md) | atomic | experimental | 在测量前固定工作负载、计时边界、指标方向和通过条件。 | 定义比较规则，不依据已观察的候选收益反调阈值。已有两组样本转 compare-performance-runs。 | 本仓 |
 | [diagnose-performance-bottleneck](../.agents/skills/diagnose-performance-bottleneck/SKILL.md) | atomic | experimental | 从完整基线和阶段证据识别关键路径并选择下一项验证。 | 输出有反证条件的瓶颈假设。请求排队和服务阶段拆分优先用 diagnose-serving-bottleneck。 | 本仓 |
 | [diagnose-serving-bottleneck](../.agents/skills/diagnose-serving-bottleneck/SKILL.md) | atomic | experimental | 区分在线请求排队、预填充、解码、缓存和通信瓶颈。 | 要求时间与请求能关联。负载未固定时先做 benchmark-serving，确认主因后再选专项优化。 | 本仓 |
@@ -30,7 +28,6 @@
 | [improve-optimization-skills](../.agents/skills/improve-optimization-skills/SKILL.md) | atomic | experimental | 从可复现的任务失败或反馈中提炼可验证的 Skill 改动。 | 只固化跨任务可复用的判断。一次性参数、未验证提速和用户私有信息不进入共享规则。 | [源文件](#improve-optimization-skills) |
 | [install-skill-from-github](../.agents/skills/install-skill-from-github/SKILL.md) | atomic | active | 从明确指定的 GitHub 仓库与路径安装 Skill 并核验来源。 | 负责下载和静态检查。接入共享清单、执行附属程序和授予权限分别处理。 | [源文件](#install-skill-from-github) |
 | [kernel-autotuning](../.agents/skills/kernel-autotuning/SKILL.md) | atomic | experimental | 从已有调优样本筛选正确、未超显存且表现稳定的配置。 | 只排名已测配置。没有有效样本就报告空集，候选需独立复测。 | 本仓 |
-| [kernel-correctness](../.agents/skills/kernel-correctness/SKILL.md) | atomic | experimental | 按绝对和相对容差检查算子前向结果并定位首个偏差。 | 检查给定输出与独立参考。反向按命名梯度交给 backward-validation。 | 本仓 |
 | [kernel-microbenchmark](../.agents/skills/kernel-microbenchmark/SKILL.md) | atomic | experimental | 在相同形状、缓存与同步条件下比较单算子耗时。 | 隔离单算子收益。涉及启动、调度或整网收益时交给 optimize-kernel-end-to-end。 | [源文件](#kernel-microbenchmark) |
 | [llm-torch-profiler-analysis](../.agents/skills/llm-torch-profiler-analysis/SKILL.md) | atomic | experimental | 离线读取 PyTorch trace，定位算子、融合、重叠和 CUDA Graph 线索。 | 只处理本地已有 trace。昇腾专用产物走 ascend-profiler-analysis，采样数据不代替正式测速。 | [源文件](#llm-torch-profiler-analysis) |
 | [manage-memory-lifetimes](../.agents/skills/manage-memory-lifetimes/SKILL.md) | atomic | experimental | 按分配和释放时点诊断训练、初始化或恢复阶段的显存峰值。 | 先判定峰值由哪类对象造成。仅在激活主导时评估 recompute-policy，持久状态分片归 choose-parallel-layout。 | [源文件](#manage-memory-lifetimes) |
@@ -69,7 +66,6 @@
 | [pytorch-compiler-debugging](../.agents/skills/pytorch-compiler-debugging/SKILL.md) | atomic | experimental | 显式请求时定位 torch.compile 的断图、重编译、降级失败和数值偏差。 | 只诊断 PyTorch 编译链。已有图的回放性能交给 optimize-graph-execution。 | [源文件](#pytorch-compiler-debugging) |
 | [pytorch-to-ascend](../.agents/skills/pytorch-to-ascend/SKILL.md) | atomic | experimental | 对 torch.cuda 调用和显式设备常量生成可审查的迁移补丁。 | 处理代码级设备迁移线索。后端注册和自定义算子分别转框架、算子迁移。 | 本仓 |
 | [recompute-policy](../.agents/skills/recompute-policy/SKILL.md) | atomic | experimental | 按激活峰值和额外计算成本选择训练重计算范围。 | 仅针对可重放的前向区域。持久状态或恢复阶段 OOM 先用 manage-memory-lifetimes。 | [源文件](#recompute-policy) |
-| [reference-implementation](../.agents/skills/reference-implementation/SKILL.md) | atomic | experimental | 用高精度标量运算生成小规模 RMSNorm 或注意力参考输出。 | 只生成指定输入的基准。数学定义先由 define-accelerator-reference 固定，误差判定交给 kernel-correctness。 | 本仓 |
 | [run-bounded-optimization-loop](../.agents/skills/run-bounded-optimization-loop/SKILL.md) | workflow | experimental | 在次数、设备小时和墙钟预算内建议候选、记录失败并回放顺序。 | 只管理决策与账本。运行和停止设备任务由授权的外部执行器完成。 | 本仓 |
 | [sglang-code-cleanup](../.agents/skills/sglang-code-cleanup/SKILL.md) | atomic | experimental | 在 SGLang 中识别并清理冗余逻辑、死代码和迁移残留。 | 先排除动态注册、外部接口与兼容入口。只要求评审时交给 code-reviewer。 | [源文件](#sglang-code-cleanup) |
 | [sglang-distributed-hang-debugging](../.agents/skills/sglang-distributed-hang-debugging/SKILL.md) | atomic | experimental | 定位 SGLang 多进程卡住时最早停止推进的 rank 和执行阶段。 | 只根据现场证据缩小范围。超时延长或重启不能替代定位，破坏性操作需单独授权。 | [源文件](#sglang-distributed-hang-debugging) |
