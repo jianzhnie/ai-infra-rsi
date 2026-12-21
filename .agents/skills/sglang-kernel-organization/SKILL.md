@@ -1,179 +1,34 @@
 ---
 name: sglang-kernel-organization
-description: Apply the SGLang kernels RFC when adding, moving, splitting, deduplicating, or reviewing kernel APIs, registry metadata, kernel tests, benchmarks, and model-specific implementations, and before optimizing an existing kernel (find the other implementations of its contract first). Use with add-jit-kernel, add-sgl-kernel, and write-sglang-test for placement and migration checks.
+description: 为 SGLang 内核选择实现目录、命名空间和注册方式。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# sglang-kernel-organization
 
-- **适用范围**：按 sglang-kernel-organization 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
-- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
-- **工作流程**：先读取 skills/sglang-kernel-organization/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
-- **验证**：核对目标 SGLang namespace、registry、调用/打包引用与受影响数值测试，其他框架不复制其路径。
-- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+## 职责边界
+
+解决代码归属与分派问题。算法开发和速度验证交给对应算子技能。
+
+## 输入条件
+
+目标 SGLang 版本、内核调用者、支持设备、构建与注册位置。
+
+## 执行步骤
+
+从公共调用点向下追踪默认实现、后端选择和不支持时的回退路径。
 <!-- END LOCAL CONTRACT -->
 
-## Applicability
+1. 区分模型专用算子、共享运行时算子和外部库封装，先核对目标版本的 `python/sglang/kernels/README.md` 和 `test/README.md`。使用 `sglang.kernels.ops.<group>` 的版本按计算语义归类，含跨 rank 集合通信或对端内存访问的融合算子先查 communication 组。独立的 `sgl_kernel` wheel 另查其打包和 API 测试。
+2. 复用唯一的分派入口，分别处理设备能力、形状、dtype 与可选依赖。核对导入副作用和重复注册。
+3. 验证目标路径实际命中，缺少可选扩展时仍能走约定回退。清除副本前对照[兼容性清单](../sglang-code-cleanup/references/code-cleanup-patterns.md)。
 
-This namespace and registry contract is specific to the pinned SGLang architecture. Read the target checkout's current rules before changing it. Other projects can borrow contract-based deduplication and logical grouping without creating SGLang directories, registries or CI requirements.
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
 
+核对目标 SGLang namespace、registry、调用/打包引用与受影响数值测试，其他框架不复制其路径。
 
-# Kernel organization
+## 交付内容
 
-Read `python/sglang/kernels/README.md` and `test/README.md` before choosing a
-location. [RFC #29630](https://github.com/sgl-project/sglang/issues/29630)
-establishes the namespace; subsequent migrations #32148 and #40922 clarify
-logical grouping and remove the old `_jit_` filename prefix.
-
-## Choose the owner
-
-- Put callable SGLang kernel APIs under `sglang.kernels.ops.<group>`. Runtime
-  and integration tests import from that namespace, including its submodules.
-  The `sgl_kernel` wheel retains its own public API and packaging tests.
-- Group by computation, not model or GPU: GEMM and GEMV in `gemm`, expert
-  routing in `moe`, attention index selection in `attention`, sampling in
-  `sampling`, normalization in `layernorm`.
-- Classify a fused operator by its complete contract; do not split a fused
-  kernel into separate launches just to separate its parts. Split unrelated
-  public entry points that happen to share a source file. Decided rules:
-  - Any cross-rank collective or peer-memory access (all-reduce, all-gather,
-    reduce-scatter, a2a, multicast/NVLS) puts the op in `communication`,
-    whatever compute it fuses.
-  - Producer + output quantization stays with the producer (norm + quant in
-    `layernorm`, activation + quant in `activation`, GEMM with a quant epilogue
-    in `gemm`, MoE dispatch/permute + quant in `moe`). `quantization` holds only
-    pure format conversion: quant, dequant, scale-layout conversion, repack.
-  - RoPE stays in `attention` (standalone RoPE, position ids, QK-norm + RoPE).
-  - `kvcache` owns ops that read/write KV-cache contents; `attention` owns the
-    index/shape/schedule tables (page tables, `cu_seqlens`, `kv_indices`, split
-    metadata) and index selection. A fused compute + store stays with its
-    compute group.
-- Model-specific files/subpackages and tuning data are allowed **inside** a
-  logical group. Do not add a model bundle or an implementation file directly
-  under `ops/`. Propose a new logical group only for a distinct responsibility,
-  and update `ops._GROUPS`, the README group list, and tests together
-  (`test_kernels_namespace.py` checks the README against `_GROUPS` and the
-  README layout against the directories under `kernels/`).
-- Agent-generated implementations live in `kernels/kda_kernels/` (Kernel Design
-  Agents, `KernelBackend.KDA`) and `kernels/cake_kernels/` (Cake adapters over
-  FlashInfer). They are backends, not groups: register their public ops in the
-  logical group with a `KernelSpec` whose target points into them, and do not
-  reorganize those directories.
-- External kernel libraries that load as SGLang plugins and replace a model's
-  step (sgl-nvidia-mega behind `--enable-nvidia-megakernel`, sgl-amd-mono behind
-  `--enable-amd-monokernel`) are split at the kernel/runtime boundary. Their
-  contracts (spec, registration, capability declarations, thin kernel wrappers)
-  live in `kernels/plugin_kernels/<hardware>/<model>/` (`KernelBackend.PLUGIN`)
-  and import nothing from `srt`. SGLang's integration (config checks, weight
-  observation, CUDA graph coverage, forward dispatch, the runtime binding) lives
-  in `srt/kernel_plugins/<hardware>/binding.py`. An op exposed from the contract side
-  registers in its logical group with a `KernelSpec` that points into it.
-- Keep shared build/runtime infrastructure (including the Helion runtime
-  helper) in `kernels/jit`; operator wrappers call it from their logical group.
-  Keep process groups, communicator state, workspace classes, model dispatch,
-  and buffer ownership in `srt` (`srt/layers/communication/` for the K3 and Muse
-  Spark adapters); kernels must not import srt runtime modules to inspect
-  model objects, so pass flags in. Adapters there need not pretend to be generic
-  interfaces.
-
-## One implementation per contract
-
-A contract is what the op computes: inputs and outputs (dtype, layout, scale
-format) and the result on edge cases (ties, NaN, empty or fully masked rows).
-Implementations of the same contract are duplicates whatever their file,
-language or backend.
-
-Before adding a kernel, or optimizing one, find the others:
-
-- Search by computation, not only by name: the registry
-  (`registry.all_specs()`, see the kernels README), the owning group, inline
-  Triton or torch versions in `srt/layers` and model files, the AOT wheel, and
-  library wrappers (FlashInfer, DeepGEMM, TRT-LLM, CUTLASS).
-- Measure the candidates on the shapes the callers actually dispatch, including
-  CUDA-graph padded sizes, and put each next to its bound
-  ([performance-cuda.md](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.agents/skills/add-jit-kernel/performance-cuda.md)).
-
-Then decide:
-
-- **Extend** the existing implementation when only a shape, dtype or flag is
-  missing.
-- **Migrate** when another implementation is already near the bound: move the
-  callers to it, show parity, delete the old kernel. Tuning an old kernel that
-  a better one already beats leaves two implementations to maintain and gains
-  nothing.
-- **Optimize** when none is near the bound: work on the one the others can
-  converge on (the most general contract, the better structure), not the one
-  that happens to be called today.
-- **Replace** when you write a better one: it takes over every case it covers,
-  and the variants it retires leave in the same PR or a tracked follow-up.
-- **Keep more than one** only when one is the only path on some platform,
-  architecture or dtype, or is measurably faster on shapes the dispatcher can
-  tell apart. Register them under one op (one `BaseFusedOp`, or `KernelSpec`s
-  sharing an `op` name) so one dispatcher chooses, and say at the dispatch site
-  why each exists.
-
-Every implementation states its coverage (shapes, dtypes, architectures it
-serves and what it rejects) at its entry point, so the next author can tell
-when it is replaceable. The evidence bar for retiring a variant is in
-[sglang-code-cleanup](../sglang-code-cleanup/references/code-cleanup-patterns.md) B1 and B3: merging copies of one
-kernel is checked bit for bit, including ties, NaN and fully masked rows;
-moving callers onto a different kernel states its tolerance and shows the new
-path ran; either way with per-shape benchmarks, and the default flipped only
-where faster. When the search finds other implementations of the contract, a
-PR that adds, migrates or optimizes a kernel lists them, the measured time of
-each against the bound, and which one survives; when it finds none, the PR
-says so in one line.
-
-## Register the public entry point
-
-Add lazy `KernelSpec` metadata in the owning group's `__init__.py`, or use the
-existing `BaseFusedOp` registration when the operation has interchangeable
-backends (a `BaseFusedOp` built per layer registers `module:Class.forward_<backend>`
-targets). Group imports must not import GPU implementations or compile kernels.
-
-Use `<group>.<name>` for the op id and `module:callable` for the target. Preserve
-existing backend dispatch and describe actual device/architecture restrictions
-with `CapabilityRequirement`; JIT/AOT are not device types. Input shape/dtype
-checks remain part of the entry point's contract. Registering a torch custom op
-does not register it in the SGLang kernel inventory. Predicates, private JIT
-factories, reference helpers, and runtime classes are not separate kernel APIs.
-
-## Place and preserve tests
-
-- Kernel numerical tests: `test/registered/kernels/ops/<group>/`.
-- CI microbenchmarks: `test/registered/kernels/benchmark/<group>/`.
-- Inventory/selector tests: `test/registered/unit/kernels/`.
-- Runtime unit tests: `test/registered/unit/<subsystem>/`, following the tested
-  runtime module. A CUDA allocation does not make a runtime test a kernel test.
-- Non-CI smoke scripts and benchmarks: `test/manual/kernels/`; do not leave
-  standalone test/benchmark entry points in production operator modules.
-- Shared test helpers and reference oracles: `sglang.test.kernels`. Preserve
-  vendored upstream trees and AOT wheel packaging boundaries instead of
-  reorganizing them incidentally.
-
-For a move/split, preserve assertions, parametrization, fixtures, platform skips,
-execution entry points, and CI stages/runners. Apportion existing time estimates
-across split files; do not duplicate the original budget for every output file
-or silently drop a registration. Follow `write-sglang-test` for CI registration.
-
-## Verify a migration
-
-1. Search all runtime, test, benchmark, documentation, patch-string, and lazy
-   registry references before deleting the old path. Check relative imports and
-   package re-exports as well as direct imports. Do not leave forwarding shims.
-2. Keep tuning files with the GEMM that loads them and preserve relative lookup
-   behavior. Check wheel/package inclusion as well as source-tree execution.
-3. Preserve module singleton state: every runtime caller must import the same
-   new communication adapter, not a second copy of its buffer registry.
-4. Separate relocation commits from semantic changes. Use
-   `mechanical-refactor-verify` to reproduce moves, and compare test inventories
-   and CI registration coverage before/after. Only delete an experimental path
-   after checking its call sites, flags, source, and dedicated tests together.
-5. Run the namespace/dispatch CPU tests, the registered-test validation hook,
-   pre-commit, and relevant GPU tests when available. State exactly which GPU
-   checks ran; import/AST checks do not prove numerical or performance parity.
-
-Do not infer violations solely from a model name inside a group, a missing
-`_jit_` prefix, use of a runtime utility, or absence of `BaseFusedOp` inheritance.
-
-来源与适配：[UPSTREAM.md](UPSTREAM.md)。
+调用与注册关系、实现归属、分派矩阵和回退测试。
+<!-- END ACCEPTANCE -->

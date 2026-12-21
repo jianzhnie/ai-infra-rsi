@@ -1,4 +1,4 @@
-"""Check discoverability and local contracts without rewriting upstream skills."""
+"""Check discoverability and local contracts and their workflow dependencies."""
 
 import argparse
 import re
@@ -109,10 +109,6 @@ def check(root: Path = ROOT) -> list[str]:
         visit(name, ())
     for entry in entries:
         provenance = entry.parent / "INSTALL_SOURCE.json"
-        upstreams = [
-            entry.parent / "UPSTREAM.md",
-            entry.parent / "references/UPSTREAM.md",
-        ]
         if provenance.exists():
             try:
                 data = sync_skills.load_json_object(provenance)
@@ -155,13 +151,13 @@ def check(root: Path = ROOT) -> list[str]:
                     or not re.fullmatch(r"[0-9a-fA-F]{40}", commit)
                 ):
                     raise ValueError("Invalid resolved_commit")
-                for doc in upstreams:
-                    if doc.exists() and commit:
-                        stated = re.findall(r"`([0-9a-fA-F]{40})`", doc.read_text())
-                        if stated and commit not in stated:
-                            errors.append(
-                                f"{doc}: source snapshot differs from INSTALL_SOURCE.json; review adaptation history"
-                            )
+                if commit and generated_index.exists():
+                    _, sources = sync_skills.source_appendix(root)
+                    pins = sources.get(entry.parent.name)
+                    if pins and commit.lower() not in pins:
+                        errors.append(
+                            f"{provenance}: snapshot differs from Skill catalog"
+                        )
             except (OSError, ValueError, TypeError) as error:
                 errors.append(f"{provenance}: {error}")
     if set(catalog) != names:

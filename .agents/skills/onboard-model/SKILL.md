@@ -1,24 +1,25 @@
 ---
 name: onboard-model
-description: Preflight a new Hugging Face model against a training or serving loader. Check architecture, configuration and checkpoint key coverage, then plan reference and distributed tests. No checkpoint execution or hardware compatibility certification.
-license: Apache-2.0
+description: 在新模型接入前校验配置、权重索引、融合映射和目标键覆盖。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# onboard-model
 
-- **适用范围**：新架构接入训练或推理框架时，核对 HF 配置、分片索引与加载器映射。
-- **输入与前置条件**：固定源和目标版本，提供 config、weight_map、目标参数名与融合映射。
-- **工作流程**：离线键覆盖检查 → 原生加载路径 → 数值参考 → 训练或推理专项 → 分布式回归。
-- **验证**：构造漏键、重复、错配和融合映射用例，运行时结果按目标设备另验。
-- **交付证据**：配置差异、未覆盖键、分片统计、运行时验证清单和未执行原因。
+## 职责边界
+
+静态映射通过只表示可进入装载验证。数值、恢复及缓存行为归 training-inference-change。
+
+## 输入条件
+
+固定源和目标版本，提供 config、weight_map、目标参数名与融合映射。
+
+## 执行步骤
+
+先确认加载器期望的逻辑参数，再核查源权重覆盖与运行时行为。
 <!-- END LOCAL CONTRACT -->
 
-# 新模型接入
-
 先确定目标是训练还是推理。记录框架、模型、tokenizer 和算子版本，优先找相同架构的原生实现与测试。架构已有注册时，先复现已有路径的失败。缺少实现时，按[接入清单](references/acceptance.md)分开处理注册、权重映射和计算语义。
-
-## 离线预检
 
 复制[清单模板](templates/model-preflight.json)。从目标模型或加载器导出独立的逻辑参数名，填入 `target_keys`。从源模型导出 config 和分片索引。示例可在仓库根目录直接执行。
 
@@ -34,3 +35,13 @@ python3 -m autoresearch.performance model-preflight "$d/model-preflight.json" \
 4. 训练验证 loss、梯度、一次更新和恢复，推理验证 prefill、连续 decode、缓存和批间隔离。通过后分别进入 `optimize-training-throughput` 或 `optimize-inference-serving`。
 
 输入仅限本地 JSON。工具不加载模型、导入远端代码、打开分片或判定精度。单文件权重需要先导出同结构的键清单。共享权重按加载器实际消费的唯一键记账，单源拆分多目标需另做转换测试。
+
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
+
+构造漏键、重复、错配和融合映射用例，运行时结果按目标设备另验。
+
+## 交付内容
+
+配置差异、未覆盖键、分片统计、运行时验证清单和未执行原因。
+<!-- END ACCEPTANCE -->

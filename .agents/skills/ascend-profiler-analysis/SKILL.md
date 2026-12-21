@@ -1,32 +1,27 @@
 ---
 name: ascend-profiler-analysis
-description: Analyze existing Ascend msprof, torch_npu, or msagent offline artifacts with explicit schema and capability checks. Use for phase, HCCL, rank, Host/Device, and memory attribution; not for live collection or assuming Ascend 910C support from another chip.
-license: Apache-2.0
+description: 离线分析已有 msprof、torch_npu 或 msagent 产物中的慢步与资源占用。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# ascend-profiler-analysis
 
-- **适用范围**：只读分析已有 Ascend/msagent 产物；不用于在线采集，不将其他 Ascend 型号能力套用到 910C。
-- **输入与前置条件**：芯片/软件/采集版本、原始 DB 或结构化产物、rank 映射与单位明确；未知 schema 标 blocked。
-- **工作流程**：验证输入，优先复用已安装 msagent 只读输出，适配统一 findings，再按关键路径路由。
-- **验证**：离线检查 Level1 步序、事件个数、rank 和配置摘要。DB、msprof 和其他设备另行验证。
-- **交付证据**：产物索引、工具版本、适配命令、findings、缺失字段与未验证边界。
-<!-- END LOCAL CONTRACT -->
+## 职责边界
 
-# Ascend profiler analysis
+只解释已有数据。缺少时间线时说明需补的事件和 rank，采集过程归 ascend-profiling。
 
-## 适用范围
-
-只读分析已采集的 Ascend DB、trace 或 msagent 结构化产物。当前仓库提供统一 findings 和集合通信区间辅助，不内置 msagent，也不宣称能直接解析所有 msprof/torch_npu schema。
-
-## 输入与前置条件
+## 输入条件
 
 - 芯片完整标识、逻辑 device/die、CANN、驱动/固件、torch/torch_npu 和采集命令。
 - 原始只读产物、schema/工具版本、rank 映射、workload 与计时单位。
-- 先阅读 [Ascend 910C 能力矩阵](../../../docs/backends.md#ascend-910c)；未探测功能保持 unknown。
+- 先阅读 [Ascend 910C 能力矩阵](../../../docs/backends.md#ascend-910c)。未探测功能保持 unknown。
 
-## 工作流程
+## 执行步骤
+
+验证输入，优先复用已安装 msagent 只读输出，适配统一 findings，再按关键路径路由。
+<!-- END LOCAL CONTRACT -->
+
+只读分析已采集的 Ascend DB、trace 或 msagent 结构化产物。当前仓库提供统一 findings 和集合通信区间辅助，不内置 msagent，也不宣称能直接解析所有 msprof/torch_npu schema。
 
 1. 先验证输入可读、版本和必需字段，损坏或未知 schema 标记 blocked，不把缺失事件当零耗时。
 2. 优先使用已安装且版本匹配的 msagent 只读分析入口产生结构化结果；固定其 revision、许可和命令。本仓不自动下载或执行上游脚本。
@@ -34,15 +29,7 @@ license: Apache-2.0
 4. 区分 Host 调度、Device 计算、HCCL 执行与 rank 到达等待；使用区间并集，不能直接相加重叠阶段。
 5. 用 `diagnose-performance-bottleneck` 路由后续专项。profiler 开销不进入正式 benchmark。
 
-## 验证
-
-无 NPU 的 CI 覆盖合成 findings、区间算法和裁剪后的 Level1 事件。真实 DB adapter、msprof 采集和 910C 结果必须分别记录 `supported_and_tested`、`declared_not_tested` 或 `not_run`，不得由合成测试推定。
-
-## 交付证据
-
-交付原始产物索引、工具版本、适配命令、findings、缺失字段及未验证项。禁止把 910B/950 的峰值、dtype 或 graph 能力套用到 910C。
-
-## 固定路由慢步
+### 固定路由慢步
 
 先确认输入来自[固定路由 MoE 采集](../ascend-profiling/references/guide.md#固定路由-moe-采集)。离线运行 `python3 -m autoresearch.ascend_moe_profile analyze case.json trace-dir`。仅支持已核对的 torch_npu 2.14 Level1 事件名和微秒单位。按步号对齐，保留同一步全部 rank。使用各 rank 本地的时间差，避免直接相减跨机时间戳。
 
@@ -59,10 +46,20 @@ license: Apache-2.0
 
 在同一对节点各采 300 步，图回放将两次通信之间的最大间隔从 5,561 µs 缩短至约 10 µs，回传最长从 5,572 µs 降至约 29 µs。图回放的分发和最终 Add 后间隔仍分别出现过 13.13 和 14.96 ms。用[无采集对照](../performance-regression/references/guide.md#如何判断尾延迟改善)判定收益。
 
-## 同步长尾拆分
+### 同步长尾拆分
 
 按同一步找出 barrier_to_step_us 与 before_dispatch_us 之和最大的参与者，核对其短分发和其他 rank 的长分发。一次动态路由采集中，步 70 的 rank 5 在首次通信前耗时 9.252 ms，其中 aten::fill_ 为 8.901 ms，自身分发仅 40.64 µs。rank 10 的分发为 9.168 ms。另一轮步 161 的 rank 14 在屏障后耗时 16.519 ms，分发仅 38.12 µs。需要分别核对主机提交和屏障返回。
 
 把最后一个 Add 后的主机间隔分成四段。before_sync_us 为进入 end_sync 前的部分，runtime_after_add_us 为 end_sync 内运行时同步 API 与 Add 后区间相交的并集，sync_outside_runtime_us 为同步标记内剩余部分，after_sync_us 为退出标记后的部分。缺少 API 时两个涉及 API 的字段均为 null。重叠区间只计一次。
 
 同一步的最慢分发和最大屏障后间隔可能来自不同 rank。分别对每个阶段按步取 rank 最大值，再算阶段 P99。不可将这些最大值相加，也不能将不同轮次的相同步号当作同一事件。参见[同步拆分与逐阶段复盘](../../../docs/hccl-dynamic-routing.md#剩余瓶颈)。
+
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
+
+无 NPU 的 CI 覆盖合成 findings、区间算法和裁剪后的 Level1 事件。真实 DB adapter、msprof 采集和 910C 结果必须分别记录 `supported_and_tested`、`declared_not_tested` 或 `not_run`，不得由合成测试推定。
+
+## 交付内容
+
+交付原始产物索引、工具版本、适配命令、findings、缺失字段及未验证项。禁止把 910B/950 的峰值、dtype 或 graph 能力套用到 910C。
+<!-- END ACCEPTANCE -->

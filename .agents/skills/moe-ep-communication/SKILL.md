@@ -1,76 +1,34 @@
 ---
 name: moe-ep-communication
-description: Configure MoE expert parallelism and token dispatch in Megatron-Core 0.18.2 - EP sizing, allgather/alltoall/flex(DeepEP) dispatchers, grouped GEMM, permute fusion, communication overlap - and verify combine numerics.
-license: Apache-2.0
-when_to_use: Any MoE task; dispatch/combine or expert compute dominates the profile; choosing EP; DeepEP availability; router imbalance stragglers; 'alltoall', 'DeepEP', 'grouped gemm', 'EP overlap', 'expert imbalance'.
-metadata:
-  author: InfraRSI A0 (human-authored)
-  source: human-authored (A0)
-  version: 1
-  tags: [moe, expert-parallel, dispatch, deepep, all-to-all, communication, overlap, multi-node, single-node]
+description: 分析专家并行中的派发、交换、合并与分组成本。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# moe-ep-communication
 
-- **适用范围**：诊断与优化 MoE 专家布局和通信；不用于无关文档/配置任务，不自动启动训练或接入上游 harness。
-- **输入与前置条件**：目标 checkout/revision、输入、资源预算、硬件/框架和预先约定的验收；先读该 Skill 的 UPSTREAM.md，核对上游专用接口和未验证项。
-- **工作流程**：读取 skills/moe-ep-communication/SKILL.md 和来源；按目标环境适配方法，保留对照与失败记录，不照搬固定阈值。
-- **验证**：目标版本 dispatcher/分组约束、路由与合并数值、负载分布和完整 update；无环境时列出 not_run/blocked，不以结构验证替代实际结果。
-- **交付证据**：实际命令、双方版本与环境、原始日志/样本、结果与限制、未执行原因；候选改进需人工审查，不自动提交发布。
+## 职责边界
+
+聚焦 dispatcher 和通信路径。专家热点归 optimize-moe-load-balance，端到端联动归 optimize-moe-system。
+
+## 输入条件
+
+路由索引、专家所有权、发送和接收分片、节点映射以及 dispatch/compute/combine 时间线。
+
+## 执行步骤
+
+先复原每个源 rank 到目标 rank 的 token 矩阵，区分本地、机内和跨节点流量。
 <!-- END LOCAL CONTRACT -->
 
-## 本仓库适配（使用前读取）
+1. 核对 top-k 展开、重复槽、零长度分片和逆置换。先验收路由守恒，再比较通信路径。
+2. 把计数交换、重排、载荷交换、专家计算和合并分开。逐步对齐最后到达者和最后完成者，检查首次等待是否来自前序计算。
+3. 按[动态路由对照](../nccl-to-hccl/references/multinode.md#动态路由与同步对照)分别检查固定和交替热点。切换 dispatcher 后重验前向、反向与完整更新。
 
-本仓的[动态路由验证](../nccl-to-hccl/references/multinode.md#动态路由与同步对照)使用两套预建 split、独立参考与交替热点，覆盖 16 rank HCCL 分发和回传。该探针未运行 Megatron-Core 的在线路由或训练更新。
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
 
-本 Skill 为 InfraRSI 上游流程的本地迁入版本。先读[来源与本地适配边界](UPSTREAM.md)：下文 harness 接口、固定阈值、允许动作与历史案例只适用于其原环境，不自动成为本仓库要求或执行授权。没有目标设备或工具时报告未验证，不伪造 receipt。
+目标版本 dispatcher/分组约束、路由与合并数值、负载分布和完整 update。无环境时列出 not_run/blocked，不以结构验证替代实际结果。
 
+## 交付内容
 
-# MoE expert parallelism and communication
-
-Router top-k, capacity (dropless), aux-loss coefficient and router dtype are task constants. You choose where
-experts live and how tokens move.
-
-## Trigger conditions
-- MoE model; `profile` shows fwd_bwd dominated by dispatch/combine or by expert GEMMs.
-- `slowest_rank` follows expert load (hot experts).
-- EP crossing nodes on multi-node tasks.
-
-## Required observations (receipt fields)
-- `step_time`, `profile` phases, `per_step[].slowest_rank`, `memory.per_rank[]`, `events.nccl_errors`, `invariants.router_topk`, `invariants.num_experts`.
-
-## Rules: dispatcher and kernels
-- allgather (MCore default) gathers all tokens on every EP*TP rank: simple, but traffic and memory grow with EP; it does not support variable sequence lengths.
-- alltoall: permute + all-to-all to the owning expert rank; the standard choice for EP > 1 (the Megatron-LM MoE quick start uses alltoall + moe_grouped_gemm; FR uses it).
-- flex: DeepEP kernels (NVLink + RDMA) via moe_enable_deepep or the default flex backend; DeepEP must import in the frozen venv or the screen fails; moe_deepep_num_sms must be even (default 20 SMs taken from compute).
-- moe_grouped_gemm: one GroupedLinear kernel for all local experts; almost always on when a rank holds several experts. moe_permute_fusion: TE fused permute/unpermute (TE 2.16 available).
-- moe_shared_expert_overlap: only with shared experts, alltoall/flex; overlaps shared-expert compute with dispatch.
-- overlap_moe_expert_parallel_comm (+ delay_wgrad_compute): overlaps EP all-to-all with another micro-batch's compute; needs EP > 1, alltoall/flex, PP = 1 here, no full recompute, no 'moe' recompute, no shared-expert overlap.
-
-## Rules: EP sizing
-- num_experts % EP == 0; experts per rank = num_experts / EP. EP inside one node keeps the all-to-all on NVLink. Measured all-to-all bus bandwidth (256 MiB, NVLink included) is 44.96 GB/s versus 234.47 GB/s for all-reduce: cross-node all-to-all is the most expensive traffic here.
-- Larger EP lowers expert parameter memory but shrinks EDP, raising per-rank expert optimizer state (choose-parallel-layout).
-- Router imbalance is real: load CV 1.59873, hottest expert 34.62x the mean token count in one run. Hot experts make stragglers; dispatcher choice cannot change routing (frozen), but overlap and grouped GEMM reduce the exposed cost.
-
-## Rules: numerics
-- Combine accumulation order matters: an unspecified atomic order made runs diverge bitwise after step 14 in one case. FP32 accumulation of BF16 rows in a fixed order is exact and was faster. Order changes are within E1 tolerance only if the reference comparison passes; verify, do not assume.
-
-## Allowed actions
-- L0: expert_model_parallel_size, expert_tensor_parallel_size, moe_token_dispatcher_type, moe_enable_deepep, moe_deepep_num_sms, moe_grouped_gemm, moe_permute_fusion, moe_shared_expert_overlap, overlap_moe_expert_parallel_comm, delay_wgrad_compute; NCCL env for all-to-all (NCCL_NCHANNELS_PER_NET_PEER, NCCL_IB_QPS_PER_CONNECTION).
-- L1: comm_groups.py (template comm_groups.nccl_group_config: high-priority streams for ep/ep_dp groups, CTA limits).
-
-## Failure signals
-- DeepEP import or RDMA errors (`events.exceptions`), NCCL errors, hangs at the first dispatch.
-- Numerics drift beyond tolerance after changing dispatcher or combine path.
-- More EP with lower memory but higher StepTime (all-to-all crossing nodes).
-
-## Verification
-- StepTime beyond the margin, numerics within E1 tolerance vs FR plan A, invariants (router_topk, num_experts, capacity) unchanged, 0 NCCL errors.
-
-## Success case (real)
-- Flagship: an FP32 segmented local sum for the combine (stable token sort, per-token segments, a Triton kernel reading BF16 rows in order and accumulating FP32 in registers; covers the combine forward and the dispatch-backward merge; DeepEP itself unchanged): 10.678406 -> 10.131331 s (+5.40%), exact. On flash-next the same idea took the combine from 5.05 to 0.64 ms per call (-0.77 s/step) and removed an atomic-order divergence after step 14. (MANUSCRIPT.md 4.2, Table 6; flash_next_mfu_20261003/FINAL_REPORT.md 2)
-- NeMo 2K, EP64: DeepEP 68,709.58 tok/s versus the torch dispatcher 49,237.07 tok/s, no token drop. (winh8_20260925/REPORT.md)
-
-## Failure case (real)
-- Tuning DeepEP SMs: num_sms 20 -> 16 on NeMo 64 GPUs was -1.3010% with neither half-window improving, and on flash-next 40 and 24 SMs were both slower than 20. The default was kept. Taking SMs from compute or giving them back is not a free win. (MFU_PROGRESS_REPORT_20260928.md; flash_next_mfu_20261003/FINAL_REPORT.md 4)
+收发矩阵、最慢组、跨节点字节数、暴露时间与路由正确性证据。
+<!-- END ACCEPTANCE -->

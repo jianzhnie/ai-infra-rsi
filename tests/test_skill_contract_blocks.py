@@ -1,4 +1,4 @@
-"""Uniform Skill contract blocks are idempotent and preserve upstream content."""
+"""Uniform Skill contract blocks are idempotent and preserve authored procedures."""
 
 import json
 from pathlib import Path
@@ -20,7 +20,7 @@ def test_contract_blocks_preserve_frontmatter_and_body(tmp_path: Path) -> None:
     first = skill.read_text()
     assert "custom: preserved" in first
     assert "Upstream body." in first
-    assert first.count("## 本仓使用契约") == 1
+    assert first.count("## 职责边界") == 1
     assert synchronize_blocks(tmp_path) == []
     assert skill.read_text() == first
 
@@ -41,4 +41,26 @@ def test_contract_block_update_does_not_duplicate_content(tmp_path: Path) -> Non
     text = skill.read_text()
     assert "Before workflow" not in text
     assert text.count("After") == 1
-    assert text.count("## 本仓使用契约") == 1
+    assert text.count("## 职责边界") == 1
+
+
+def test_missing_marker_cannot_swallow_procedure(tmp_path):
+    import pytest
+
+    from scripts.sync_skills import synchronize_text
+
+    broken = "---\nname: example\n---\n<!-- BEGIN LOCAL CONTRACT -->\nManual procedure"
+    with pytest.raises(ValueError, match="markers"):
+        synchronize_text(broken, dict.fromkeys(CONTRACT_FIELDS, "policy"))
+
+
+def test_nested_markers_do_not_delete_handwritten_content():
+    import pytest
+
+    from scripts.sync_skills import END, FOOTER, FOOTER_END, START, synchronize_text
+
+    broken = (
+        f"---\nname: example\n---\n{FOOTER}\n{START}\nx\n{END}\nProcedure\n{FOOTER_END}"
+    )
+    with pytest.raises(ValueError, match="markers"):
+        synchronize_text(broken, dict.fromkeys(CONTRACT_FIELDS, "policy"))
