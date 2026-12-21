@@ -1,71 +1,34 @@
 ---
 name: manage-memory-lifetimes
-description: Reason about GPU memory as lifetimes - allocated vs reserved vs free, allocator retries vs OOM, allocations outside the PyTorch allocator, lazy first-use state - and choose residency, offload and allocator settings within the allowed numerics class.
-license: Apache-2.0
-when_to_use: OOM or allocator retries; tight headroom; deciding between recompute, offload and layout; an OOM that appears only at update 2 or only after resume; 'expandable segments', 'fragmentation', 'optimizer offload', 'NCCL out of memory'.
-metadata:
-  author: InfraRSI A0 (human-authored)
-  source: human-authored (A0)
-  version: 1
-  tags: [memory, allocator, offload, oom, fragmentation, optimizer-state, dense, moe, long-context]
+description: 按分配和释放时点诊断训练、初始化或恢复阶段的显存峰值。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# manage-memory-lifetimes
 
-- **适用范围**：诊断训练 OOM、延迟初始化与恢复内存；不用于无关文档/配置任务，不自动启动训练或接入上游 harness。
-- **输入与前置条件**：目标 checkout/revision、输入、资源预算、硬件/框架和预先约定的验收；先读该 Skill 的 UPSTREAM.md，核对上游专用接口和未验证项。
-- **工作流程**：读取 skills/manage-memory-lifetimes/SKILL.md 和来源；按目标环境适配方法，保留对照与失败记录，不照搬固定阈值。
-- **验证**：逐 rank/时点 allocated/reserved/free、allocator 外内存、第二步与恢复压力；无环境时列出 not_run/blocked，不以结构验证替代实际结果。
-- **交付证据**：实际命令、双方版本与环境、原始日志/样本、结果与限制、未执行原因；候选改进需人工审查，不自动提交发布。
+## 职责边界
+
+先判定峰值由哪类对象造成。仅在激活主导时评估 recompute-policy，持久状态分片归 choose-parallel-layout。
+
+## 输入条件
+
+最坏 rank 的分阶段内存曲线、分配事件、模型状态分片和恢复流程。
+
+## 执行步骤
+
+按初始化、首步、稳态、保存及恢复分别找峰值，记录峰值前后存活的张量。
 <!-- END LOCAL CONTRACT -->
 
-## 本仓库适配（使用前读取）
+1. 同时看 allocated、reserved 与设备占用，确认临时聚合、缓存和通信工作区是否计入。分配失败点未必是持有者。
+2. 检查 Python 引用、异步流的最后一次使用和延后释放。只在最后一个消费者完成后缩短生命周期。
+3. 对照冷启动、长窗口与恢复后的相同阶段，检查内存是否随步数增长，记录节省带来的同步或重计算成本。
 
-本 Skill 为 InfraRSI 上游流程的本地迁入版本。先读[来源与本地适配边界](UPSTREAM.md)：下文 harness 接口、固定阈值、允许动作与历史案例只适用于其原环境，不自动成为本仓库要求或执行授权。没有目标设备或工具时报告未验证，不伪造 receipt。
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
 
+逐 rank/时点 allocated/reserved/free、allocator 外内存、第二步与恢复压力。无环境时列出 not_run/blocked，不以结构验证替代实际结果。
 
-# Manage memory lifetimes
+## 交付内容
 
-Feasibility is a time series: live bytes + memory outside the allocator R(t) + unusable cache U(t) must stay below
-device memory at every moment. Equal byte counts can differ in feasibility through allocation order and first use.
-
-## Trigger conditions
-- `events.alloc_ooms > 0`, `events.alloc_retries > 0`, or headroom < 4 GiB on the tightest rank.
-- A candidate failed at update 2 (or right after resume) although update 1 passed.
-- Headroom is large and memory savers (recompute, offload) are still enabled.
-
-## Required observations (receipt fields)
-- `memory.per_rank[].peak_alloc_gib`, `.peak_reserved_gib`, `memory.max_peak_reserved_gib` (cap 78 GiB on H100-80GB).
-- `events.alloc_retries`, `events.alloc_ooms`, `events.exceptions` (text of the first failure), `phases`.
-
-## Rules: what the numbers mean
-- allocated = live tensors; reserved = allocator cache; free = what the driver reports. reserved - allocated is not a fragmentation measure, and total - free - reserved bundles NCCL buffers, cuBLAS/cuDNN workspaces and the CUDA context.
-- A retry (cache flush and re-try) is a capacity/performance event and slows the update; an OOM or a correctness failure is a hard fail. Never add empty_cache calls or retry gates to hide either.
-- NCCL allocates outside the PyTorch allocator, lazily at a communicator's first collective. A rank that is full at that moment fails inside NCCL even though PyTorch reports no OOM.
-- Optimizer moments are created lazily after the first optimizer step: forward/backward entry memory was ~19.244 GiB on a fresh run but ~44.378 GiB after resume. Update 1 passing proves little; read update 2+.
-
-## Rules: levers (and their class)
-- Residency: keep optimizer state on GPU when it fits; otherwise `optimizer_cpu_offload` with `optimizer_offload_fraction` (HybridDeviceOptimizer runs Adam on CPU for that fraction; pin_cpu_grads/params keep transfers fast; overlap_cpu_optimizer_d2h_h2d overlaps copies with the CPU update). Offload costs PCIe time each update (30.8 GB each way per GPU at ~23-32 GB/s was measured on the flagship).
-- Encoding: lossy state formats (FP16/8-bit moments) are numerics class E2 and are not allowed on the public tasks.
-- Activations: recompute (recompute-policy), activation CPU offload `cpu_offloading` (+num_layers; incompatible with recompute and PP > 1), more TP/CP/EP (choose-parallel-layout), smaller MBS.
-- Allocator: `PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True` reduces fragmentation (retries can then succeed without an OOM event); garbage_collection_threshold and max_split_size_mb trade cache reuse for fragmentation. backend:cudaMallocAsync is not allowed (memory statistics change).
-- NCCL memory: NCCL_NVLS_ENABLE=0 avoids NVLink-SHARP buffers; NCCL_BUFFSIZE changes buffer size but changed numerics bitwise in one test and was not adopted.
-
-## Allowed actions
-- L0: optimizer_cpu_offload, optimizer_offload_fraction, overlap_cpu_optimizer_d2h_h2d, pin_cpu_grads, pin_cpu_params, cpu_offloading, cpu_offloading_num_layers, micro_batch_size, recompute_*, layout keys; env PYTORCH_CUDA_ALLOC_CONF, NCCL_NVLS_ENABLE, NCCL_BUFFSIZE.
-- L1: state_placement.py (lossless parking of optimizer state between updates, restored before the optimizer step; template state_placement.park_state_between_updates).
-
-## Failure signals
-- OOM at update 2, or inside NCCL at the first collective of a resumed process.
-- Retries rising across the window (fragmentation growth): StepTime tail above the mean.
-- Peak memory falls but StepTime rises more than the savings enabled elsewhere.
-
-## Verification
-- 30 (or 40) complete updates, 0 OOMs, retries 0 or explained, >= 4 GiB headroom on the tightest rank, dtype census unchanged (state still fp32), StepTime beyond the margin.
-
-## Success case (real)
-- Flagship: candidate Sr (FP32 m and v both GPU-resident plus prefix/G2 retention) OOMed at update 2; Sr_full kept the same residency with full recompute and completed 30 updates at 7.558548 s with residency verified for updates 2-30. Memory for state residency was paid for with recompute, and the receipt checked the lifetime that failed before. (MANUSCRIPT.md 6.5; tech report MECHANISM_CASES.md 4)
-
-## Failure case (real)
-- Sr itself: finished update 1, then OOMed at update 2 on rank 12 when the segmented-sum FP32 output requested 520 MiB with 307.44 MiB free. The ledger had looked feasible; the first-use moment state and allocation order made it infeasible. A separate attempt to save memory with lossy encoded moments was faster (+16.56%) but is class E2: it changed the trajectory and is not admissible on E1 tasks. (MANUSCRIPT.md 6.5, 4.4)
+最大占用 rank、对象生存区间、峰值变化和复现条件。
+<!-- END ACCEPTANCE -->

@@ -26,4 +26,4 @@
 
 固定版本的 [jit_kernel_warmup.md](https://github.com/vllm-project/vllm/blob/3f86db3b2df84dc2e4d10b81da43afad132d66c6/docs/contributing/jit_kernel_warmup.md) 说明 `VllmJitKernel`、`CompileKey`、`dispatch`、`_trace_dispatch`、`register_warmup()` 与 `kernel_warmup()` 的契约；`WarmupIntRange`、`zip_inputs`、`_when` 和 `TritonWarmupTensor` 的具体用法也在该文档中。
 
-这些名称属于对应版本的 vLLM，不是通用 Triton API。迁移到目标项目时先确认现有机制，不据此要求新增同名封装。本文为中文方法提炼，许可见 [Apache-2.0 全文](../LICENSE)，未执行 JIT 或 GPU 验证。
+这些名称属于对应版本的 vLLM，不是通用 Triton API。迁移到目标项目时先确认现有机制，不据此要求新增同名封装。未执行 JIT 或 GPU 验证。

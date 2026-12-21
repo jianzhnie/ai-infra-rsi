@@ -42,13 +42,9 @@
 - 共享调度或运行逻辑放在职责合适的公共模块，不从兄弟模型的专用包借用实现。导入遵循现有依赖方向；可选依赖按项目约定延迟加载，不用导入技巧掩盖循环依赖。
 - 错误处理保留真实失败，不用零值、空结果或默认成功掩盖异常；日志复用项目机制，避免重复初始化。局部恢复或回退须对应真实支持契约。
 
-本节选择性提炼自 SGLang-Omni coding-style；固定来源、许可和排除项见[适配记录](.agents/skills/code-reviewer/references/sglang-omni/UPSTREAM.md)。简洁实现、注释、Hook 兼容与测试要求沿用已有章节，不另建平行规范。
-
 ## 外部代码来源
 
-迁入或改写外部代码、Skill 和附属资源时，记录来源 URL、revision（优先完整 commit SHA）及适用 license，保留要求的版权声明、LICENSE 和 NOTICE。使用可变分支且无法确认 commit 时如实标注，不声称是固定快照。
-
-来源与本地改动统一写入对应的 `UPSTREAM.md` 或已有来源记录；文件级声明按上游许可要求保留，提交或 PR 说明引用该记录。目录迁移、重命名和格式调整不改变原始来源，也不据此添加未经证实的个人署名。
+迁入外部资源时核验适用许可和保留要求。Skill 的原名、文件路径、版本、署名和独立条款统一维护在[技能清单附录](docs/skill-catalog.md#上游参考)。保留文件级版权声明与必要的 NOTICE。
 
 ## 验证分层
 
@@ -60,8 +56,6 @@ pytest 统一组织根 tests/ 的回归，已有 unittest 用例由 pytest 收�
 - `python3 scripts/check.py --fix`：只应用 Ruff 的安全修复与格式化，随后重新运行 lint、格式、资源契约、角色适配、测试和 Shell 检查。修复失败或任何验证失败都返回非零，不因“已修改文件”报告成功。
 - 所有 Python 路径和风格来自现有仓库配置。导入排序由 Ruff 的 `I` 规则处理，不另加 isort、Black 或 Megatron 的容器依赖。
 - pre-commit 是单独的提交门禁，其中部分 hooks 会修改文件；检查并接受修改后重新运行。`--all-files` 只覆盖 Git 跟踪文件，新增文件可通过 `--files` 显式检查。
-
-这些方法参考 [Megatron-LM 格式检查流程](https://github.com/NVIDIA/Megatron-LM/blob/591c3ee3ae06a556748669482f70ebf29d2b5bd7/skills/mcore-linting-and-formatting/SKILL.md)，采用检查/修复分离和修复后验证；不迁入其 Skill 或专用命令。
 
 ## 测试与注释审查
 
@@ -82,8 +76,6 @@ GPU 测试需由实际设备作业选中并执行，不能长期放在纯 CPU su
 明确 CPU/GPU、设备数量、依赖和模型需求，检查选择器的缺省行为，避免 CPU 测试误占 GPU 或设备测试静默跳过。工作流由模板生成时修改模板、运行生成器并同时提交模板与产物；直接维护的 workflow 不因此新增模板。
 
 本仓库的 [CI](.github/workflows/check.yml) 直接维护，通过 `python scripts/check.py --check` 调用 pytest 发现 `tests/`，无需逐文件注册或添加 GPU 常量。按实际收集结果确认新测试被选中；报告注册位置或发现依据、执行命令、硬件前提和未执行原因。
-
-方法提炼自 slime 的 add-tests-and-ci，固定来源、许可和适配边界见 [slime 来源记录](.agents/skills/training-inference-change/references/slime/UPSTREAM.md)。
 
 ## 提交 PR 前的自查
 
@@ -134,29 +126,19 @@ PR 说明先给出具体输入或用户工作流、已有行为与预期行为�
 | [vLLM 指令维护](https://github.com/vllm-project/vllm/blob/3f86db3b2df84dc2e4d10b81da43afad132d66c6/docs/contributing/editing-agent-instructions.md) | 验证规则必要性、消除冲突、分层维护与清理陈旧内容 | 本文的 Agent 指令维护流程 |
 | [SGLang 测试准入](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.claude/rules/unit-test-admission.md)、[注释维护](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.claude/rules/comment-style.md) | 具体回归、独立契约与跨边界事实 | 本文的测试与注释审查要求 |
 | [SGLang 部署基线](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.claude/rules/cookbook-first.md)、[评测设置](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.claude/rules/prefer-sgl-eval.md) | 区分部署与 CI 配置，固定评测工具及生成设置 | 部署配置 Skill、性能诊断与 AI Infra 验证要求 |
-| [DeepSpeed PR checklist](https://github.com/deepspeedai/DeepSpeed/blob/039bfc9f3f493ae5bf3f99582b4e4e593660d98d/.agents/skills/pr-checklist/SKILL.md) | 完整复审、实际 CI 覆盖、目标路径验证与设备兼容边界 | 本文的 PR 复审流程及严格审查清单 |
+| [审查参考](docs/skill-catalog.md#code-reviewer) | 完整复审、实际 CI 覆盖、目标路径验证与设备兼容边界 | 本文的 PR 复审流程及严格审查清单 |
 | [FlashInfer 根指令](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/AGENTS.md) | 验证加载来源、缓存隔离、graph replay 与长期资源总量 | FlashInfer Kernel Skill、CUDA 诊断及严格审查清单 |
 | 上述报告中的确定性检查实践 | 同一入口可本地运行或用于 CI | [scripts/check.py](scripts/check.py)、可执行 Shell 检查和隔离测试 |
 
 [调研摘要](docs/research.md)保留来源与核查边界。这里采用工程方法，不将上游某个版本的命令、产品能力或性能数字视为本仓库已经实测的结果。
 
-PyTorch 指令采用固定版本的方法性约定，保留来源；许可见随 PT2 Skill 保留的 [上游 LICENSE](.agents/skills/pytorch-compiler-debugging/LICENSE)。其构建、测试框架与 GitHub 政策不替代本仓库的实际命令和用户授权。
-
 TRL 规范于 2026-11-24 读取，链接指向可变的 `main`。采用其工程方法，不迁入 Trainer 自包含架构、`paper_index.md`、专用测试目录或文档格式，也不采用“为保持一致而复制已知缺陷”的要求。重复逻辑的修复仍以正确性和目标仓库契约为准；测试继续隔离网络与通知。
 
-上述 SGLang 规则采用固定版本的方法提炼，许可见已保留的 [Apache-2.0 全文](.agents/skills/sglang-code-cleanup/LICENSE)。不迁入其注释语言限制、测试类别硬门槛、目录布局或统一评测工具要求。
-
-DeepSpeed checklist 采用固定 commit `039bfc9f3f493ae5bf3f99582b4e4e593660d98d` 的方法性提炼；[上游 Apache-2.0 许可](https://github.com/deepspeedai/DeepSpeed/blob/039bfc9f3f493ae5bf3f99582b4e4e593660d98d/LICENSE)。不采用其代码行数门槛、专用 accelerator/comm API、全量设备验证要求、格式工具或发布操作。
-
-PR 自查流程补充参考 FlashInfer [self-review](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/.claude/skills/self-review/SKILL.md)，固定 commit `4d5a6ce322587d247fb192f97a0d23eeba9e3412`，许可见[保留全文](.agents/skills/flashinfer-add-cuda-kernel/LICENSE)。不复制自动修复、PR 发布动作或强制发现问题的要求。
-
-训练与推理报告的项目实践按 [来源与项目映射](.agents/skills/training-inference-change/UPSTREAM.md#调研方法的项目映射) 落地到共享工作流及按需参考；架构遵循 [RSI 设计](docs/rsi-design.md)，不自动创建目标框架配置或代替设备验证。
+训练与推理流程见[任务路由](docs/skills.md)，架构说明见 [RSI 设计](docs/rsi-design.md)。
 
 跨 Agent 或 Skill 比较结果时采用[任务契约与验证报告](docs/validation.md)，保留未执行项及原始证据。报告结构检查不代表实际行为已验证。
 
 检查入口保持顺序编排：`--only lint,tests` 运行选定项，`--timeout 300` 设置每项超时，`--json <path>` 保存命令、执行环境和状态。`--fix` 要求完整验证，不能与 `--only` 合用。缺依赖标记 blocked，执行非零或超时标记 failed；未选中项不宣称通过。JSON 仅含已选项，CI 继续运行完整入口。工具版本探测有独立短超时，不作为检查通过证据。
-
-TorchTitan 的测试成本、golden 数值与 PR 必要性审查方法分别提炼自固定版本的 [tests.md](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/rules/tests.md)、[pr-review](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/pr-review/SKILL.md) 和 [pr-description](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/pr-description/SKILL.md)，revision `72e5566782bbdafaa9bafd422733a307319213c5`，许可见[保留的 BSD-3-Clause](.agents/skills/training-inference-change/references/torchtitan/LICENSE)。不迁入自动发布、强制人工摘要占位、固定审查裁决或无向后兼容政策。
 
 角色适配可单独运行 `python3 scripts/check.py --only adapters`；发现漂移后修改共享源并运行 `python3 scripts/sync_agents.py`，再检查生成差异。统一检查不会自动重写客户端配置。
 

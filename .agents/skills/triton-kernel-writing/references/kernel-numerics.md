@@ -33,4 +33,4 @@ reference 对 golden 本身误差很大时，倍数门槛可能允许真实 bug 
 
 逐张量报告 reference/golden 误差、target 误差、门槛、门槛是否有效、shape/dtype/seed 与结果。`PASS WITH LIMITATIONS` 和 `INCONCLUSIVE` 仅为数值诊断结论：限制范围及原因写入任务报告，未决验收项不能映射为 passed。通过已声明范围的数值验收后再做正式 benchmark；模型集成仍需目标项目验证。
 
-来源与许可见 [TorchTitan 适配说明](torchtitan/UPSTREAM.md)。本参考未附 GPU 实现或数值测试结果。
+本参考未附 GPU 实现或数值测试结果。

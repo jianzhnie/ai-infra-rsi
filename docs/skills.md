@@ -39,7 +39,7 @@
 
 ## 训练优化专项路由
 
-以下 InfraRSI 资源均为 experimental，先读对应 `UPSTREAM.md`，只选择与当前证据相关的一项。
+按已有证据选择下列训练技能。处于 experimental 的任务需复核当前框架和设备能力。
 
 | 问题 | Skill | 验证重点 |
 | --- | --- | --- |
@@ -82,7 +82,9 @@ python3 -m autoresearch.workflow.scenario scenario.json
 
 ## Skill 最小契约
 
-每个技能目录包含 `SKILL.md`，Frontmatter 的 `name` 与目录一致且唯一，`description` 非空并说明适用边界。本地 `.agents/local-skill-contracts.json` 补齐 `when_to_use`、`preconditions`、`workflow`、`validation`、`deliverables`；可选 `kind`、`requires_skills`、`maintenance_status`。
+每个目录只有一个 `SKILL.md` 入口。Frontmatter 中的 `name` 与目录一致，`description` 说明任务触发条件。显式调用限制等运行设置单独保留。正文依次写职责边界、输入条件、执行步骤、验收标准、交付内容。
+
+在 `.agents/local-skill-contracts.json` 维护分工、输入、流程引导、验收和交付。组合技能用 `kind` 和 `requires_skills` 声明依赖。在 SKILL.md 两个生成区块之间写具体步骤，长示例放 references/，命令与模板保持可达。
 
 新增或调整 Skill 时维护侧车和本页路由，并运行：
 
@@ -91,7 +93,7 @@ python3 scripts/sync_skills.py
 python3 scripts/check_skills.py
 ```
 
-生成器更新各 Skill 的“本仓使用契约”区块和清单，不重写上游正文。保留来源、LICENSE、NOTICE 和相对资源路径；静态检查通过不代表真实客户端或设备能力。
+清单的任务索引和依赖由脚本生成。[上游参考](skill-catalog.md#上游参考)及之后的附录只在清单中编辑。每个引用外部资源的入口用三级标题写本地名称，逐项列出原技能名和可直接访问的完整提交链接。保留所需署名、许可与快照说明，分发时包含根许可、清单和相关 NOTICE。静态检查通过不表示设备已验证。
 
 ## 使用样例
 

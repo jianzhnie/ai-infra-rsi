@@ -1,6 +1,6 @@
 # 调研与来源
 
-本页保留调研结论和可复核入口，不复制完整上游规范、历史性能数字或未实现设计。具体适配以各 Skill 的 `UPSTREAM.md` 为准；调研不证明当前版本、客户端或设备已验证。
+本页保留调研结论和可复核入口，不复制完整上游规范、历史性能数字或未实现设计。技能来源见[清单](skill-catalog.md#上游参考)；调研不证明当前版本、客户端或设备已验证。
 
 ## 已采用的工程结论
 
@@ -15,7 +15,7 @@
 - [InfraRSI 固定快照](https://github.com/TokenRhythm/InfraRSI/tree/512f8ea784054f4ca3331d03cc6589267a4cbdf5/skills)：完整 update、并行、内存、语义与恢复方法；迁入资源仍为 experimental。
 - [ATTUNE 固定快照](https://github.com/amazon-science/attune/tree/c07fe30dcf2e16cae0ae47f62d1f857ce2a634b6/skill/scripts/profile_analyzer)：逐 rank trace 分析和受控测量；不提供本仓执行器。
 - [TorchTitan 固定快照](https://github.com/pytorch/torchtitan/tree/72e5566782bbdafaa9bafd422733a307319213c5)：编译对照、数值验证和测试成本方法。
-- Megatron-LM、verl、slime、vime：用于任务顺序、RL 边界和验证分层；逐项目来源见[项目映射](../.agents/skills/training-inference-change/UPSTREAM.md#调研方法的项目映射)。
+- Megatron-LM、verl、slime、vime：用于任务顺序、RL 边界和验证分层。
 
 ## 推理与服务
 

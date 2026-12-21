@@ -11,18 +11,19 @@ ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = Path("docs/skill-catalog.md")
 SKILLS = Path(".agents/skills")
 CONTRACTS = Path(".agents/local-skill-contracts.json")
-LABELS = {
-    "when_to_use": "适用范围",
-    "preconditions": "输入与前置条件",
-    "workflow": "工作流程",
-    "validation": "验证",
-    "deliverables": "交付证据",
-}
-CONTRACT_FIELDS = tuple(LABELS)
+CONTRACT_FIELDS = (
+    "when_to_use",
+    "preconditions",
+    "workflow",
+    "validation",
+    "deliverables",
+)
+SOURCES = "## 上游参考"
+FOOTER = "<!-- BEGIN ACCEPTANCE -->"
+FOOTER_END = "<!-- END ACCEPTANCE -->"
 START = "<!-- BEGIN LOCAL CONTRACT -->"
 END = "<!-- END LOCAL CONTRACT -->"
 FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.S)
-BLOCK = re.compile(rf"\n?{re.escape(START)}.*?{re.escape(END)}\n?", re.S)
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -89,25 +90,65 @@ def parse_metadata(text: str) -> dict:
     return metadata
 
 
-def render_block(contract: dict) -> str:
-    lines = [START, "## 本仓使用契约", ""]
-    for field in CONTRACT_FIELDS:
-        lines.append(f"- **{LABELS[field]}**：{contract[field]}")
-    requires = contract.get("requires_skills", [])
-    if requires:
-        lines.append(f"- **组合依赖**：{', '.join(f'`{name}`' for name in requires)}")
-    lines.extend([END, ""])
-    return "\n".join(lines)
-
-
 def synchronize_text(text: str, contract: dict) -> str:
-    text = BLOCK.sub("\n", text)
+    """Keep the authored procedure between the generated scope and acceptance."""
     match = FRONTMATTER.match(text)
     if not match:
         raise ValueError("Missing frontmatter")
-    prefix = match[0]
-    suffix = text[len(prefix) :].lstrip("\n")
-    return f"{prefix}\n{render_block(contract)}\n{suffix}"
+    body = text[match.end() :]
+    markers = re.findall(r"<!-- (?:BEGIN|END) (?:LOCAL CONTRACT|ACCEPTANCE) -->", body)
+    # Accept an uninitialized entry or the legacy header-only format. Never
+    # strip out-of-order blocks: their span can include the authored procedure.
+    if markers not in ([], [START, END], [START, END, FOOTER, FOOTER_END]):
+        raise ValueError("Invalid contract markers")
+    for start, end in ((START, END), (FOOTER, FOOTER_END)):
+        if start in body:
+            body = body[: body.index(start)] + body[body.index(end) + len(end) :]
+    metadata = parse_metadata(text)
+    header = [
+        START,
+        f"# {metadata['name']}",
+        "",
+        "## 职责边界",
+        "",
+        contract["when_to_use"],
+    ]
+    requires = contract.get("requires_skills", [])
+    if requires:
+        header.extend(
+            [
+                "",
+                "按需组合 "
+                + "、".join(f"[`{n}`](../{n}/SKILL.md)" for n in requires)
+                + "。",
+            ]
+        )
+    header.extend(
+        [
+            "",
+            "## 输入条件",
+            "",
+            contract["preconditions"],
+            "",
+            "## 执行步骤",
+            "",
+            contract["workflow"],
+            END,
+        ]
+    )
+    footer = [
+        FOOTER,
+        "## 验收标准",
+        "",
+        contract["validation"],
+        "",
+        "## 交付内容",
+        "",
+        contract["deliverables"],
+        FOOTER_END,
+    ]
+    sections = [match[0].rstrip(), "\n".join(header), body.strip(), "\n".join(footer)]
+    return "\n\n".join(section for section in sections if section) + "\n"
 
 
 def synchronize_blocks(root: Path = ROOT, *, check: bool = False) -> list[Path]:
@@ -125,18 +166,58 @@ def synchronize_blocks(root: Path = ROOT, *, check: bool = False) -> list[Path]:
     return list(pending)
 
 
+def source_appendix(root: Path) -> tuple[str, dict[str, set[str]]]:
+    """The hand-maintained appendix is the only copy of provenance."""
+    path = root / OUTPUT
+    if not path.exists():
+        raise ValueError(f"Restore {OUTPUT} before syncing source records")
+    text = path.read_text()
+    if text.count("\n" + SOURCES + "\n") != 1:
+        raise ValueError(f"Missing or duplicate source appendix in {path}")
+    appendix = text[text.index("\n" + SOURCES + "\n") + 1 :]
+    records = {}
+    source_text = re.split(r"^## ", appendix, flags=re.M)[1]
+    for section in re.split(r"^### ", source_text, flags=re.M)[1:]:
+        name, _, body = section.partition("\n")
+        if name in records or not re.fullmatch(r"[a-z0-9-]+", name):
+            raise ValueError(f"Invalid source heading: {name}")
+        pins = set()
+        for label, url in re.findall(r"\[([^\]\n]+)\]\(([^)\s]+)\)", body):
+            target = re.fullmatch(
+                r"https://github\.com/[\w.-]+/[\w.-]+/(?:blob|tree)/([a-f0-9]{40})/.+",
+                url,
+            )
+            if not target:
+                raise ValueError(f"Expected pinned source link for {name}: {url}")
+            sha = target[1]
+            if label.startswith("`") and (
+                not re.fullmatch(r"`[a-f0-9]{7,40}`", label)
+                or not sha.startswith(label[1:-1])
+            ):
+                raise ValueError(f"Invalid source version for {name}: {label}")
+            pins.add(sha)
+        if not pins:
+            raise ValueError(f"Missing pinned source link for {name}")
+        records[name] = pins
+    return appendix, records
+
+
 def render_catalog(root: Path = ROOT) -> str:
     contracts = load_json_object(root / CONTRACTS)
+    appendix, sources = source_appendix(root)
+    if sources.keys() - contracts.keys():
+        raise ValueError(
+            f"Source entries without a Skill: {sorted(sources.keys() - contracts.keys())}"
+        )
     lines = [
         "# Skill 清单",
         "",
-        "<!-- 由 scripts/sync_skills.py 生成，请勿手工编辑。 -->",
+        "<!-- 上半部分由 scripts/sync_skills.py 生成。上游参考及附录由维护者编辑。 -->",
         "",
-        f"执行方法以各 SKILL.md 为准，本地边界以 `{CONTRACTS.as_posix()}` 为准；"
-        "任务选择见[路由](skills.md)。状态不表示真实客户端或设备验证通过。",
+        "按[任务路由](skills.md)选择入口。状态表示维护阶段，设备、客户端与性能结论需另查验证记录。",
         "",
-        "| Skill | 类型 | 维护状态 | 适用任务 | 来源 |",
-        "| --- | --- | --- | --- | --- |",
+        "| Skill | 类型 | 状态 | 适用任务 | 任务边界 | 上游 |",
+        "| --- | --- | --- | --- | --- | --- |",
     ]
     workflows = []
     for entry in sorted((root / SKILLS).glob("*/SKILL.md")):
@@ -149,16 +230,12 @@ def render_catalog(root: Path = ROOT) -> str:
         kind = contract.get("kind", "atomic")
         status = contract.get("maintenance_status", "experimental")
         description = metadata["description"].replace("|", "\\|").replace("\n", " ")
-        upstream = entry.parent / "UPSTREAM.md"
-        if not upstream.exists():
-            upstream = entry.parent / "references/UPSTREAM.md"
-        source = (
-            f"[上游适配](../{upstream.relative_to(root).as_posix()})"
-            if upstream.exists()
-            else "本仓维护"
-        )
+        source = f"[源文件](#{name})" if name in sources else "本仓"
+        boundary = contract["when_to_use"].replace("|", r"\|").replace("\n", " ")
         link = f"[{name}](../{entry.relative_to(root).as_posix()})"
-        lines.append(f"| {link} | {kind} | {status} | {description} | {source} |")
+        lines.append(
+            f"| {link} | {kind} | {status} | {description} | {boundary} | {source} |"
+        )
         requires = contract.get("requires_skills", [])
         if requires:
             workflows.append((name, requires))
@@ -166,7 +243,7 @@ def render_catalog(root: Path = ROOT) -> str:
     for name, requires in workflows:
         skills = ", ".join(f"`{required}`" for required in requires)
         lines.append(f"- `{name}`：{skills}")
-    lines.append("")
+    lines.extend(["", appendix])
     return "\n".join(lines)
 
 

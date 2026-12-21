@@ -1,225 +1,34 @@
 ---
 name: transformers-type-checking
-description: Fixes broken typing checks detected by ty, make typing, or make check-repo. Use when typing errors appear in local runs, CI, or PR logs.
+description: 在 Transformers 仓库定位并修复类型检查错误。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# transformers-type-checking
 
-- **适用范围**：按 transformers-type-checking 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
-- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
-- **工作流程**：先读取 skills/transformers-type-checking/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
-- **验证**：运行目标 Transformers 的类型检查和受影响测试，报告残余类型错误；不套用到其他类型工具。
-- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+## 职责边界
+
+按目标版本的检查器与忽略规则收敛问题。不能通过扩大忽略范围掩盖运行时接口错误。
+
+## 输入条件
+
+目标 Transformers 版本、失败文件、类型检查器版本及 CI 诊断。
+
+## 执行步骤
+
+从首个失败的模块复现，确认生成文件、可选依赖与当前类型配置。
 <!-- END LOCAL CONTRACT -->
 
-# Add Or Fix Type Checking
+1. 先检查目标项目的 make typing 入口。支持 ty 时可用 `ty check --respect-ignore-files --exclude '**/*_pb*' <target>` 缩小范围。
+2. 沿调用者核对可空值、返回联合类型、泛型和重载实现。优先显式收窄真实值域，生成代码应改源模板。
+3. 重新检查模块及全局入口，涉及运行分支时补行为测试。无法安装的可选依赖单列。
 
-## Input
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
 
-- `<target>`: module or directory to type-check (if known).
-- Optional `make typing` or CI output showing typing failures.
+运行目标 Transformers 的类型检查和受影响测试，报告残余类型错误。不套用到其他类型工具。
 
-## Workflow
+## 交付内容
 
-1. **Identify scope from the failing run**:
-   - If you already have `make typing` or CI output, extract the failing file/module paths.
-   - If not, run:
-     ```bash
-     make typing
-     ```
-   - Choose the narrowest target that covers the failures.
-
-2. **Run `ty check` for the target** to get a focused baseline:
-   ```bash
-   ty check --respect-ignore-files --exclude '**/*_pb*' <target>
-   ```
-
-3. **Triage errors by category** before fixing anything:
-   - Wrong/missing type annotations on signatures
-   - Attribute access on union types (for example `X | None`)
-   - Functions returning broad unions (for example `str | list | BatchEncoding`)
-   - Mixin/protocol self-type issues
-   - Dynamic attributes on objects or modules
-   - Third-party stub gaps (missing kwargs, missing `__version__`, etc.)
-
-4. **Apply fixes using this priority order** (simplest first):
-
-   a. **Narrow unions with `isinstance()` / `if x is None` / `hasattr()`**.
-      This is the primary tool for resolving union-type errors. `ty` narrows
-      through all of these patterns, including the negative forms:
-      ```python
-      # Narrow X | None — use `if ...: raise`, never `assert`
-      if x is None:
-          raise ValueError("x must not be None")
-      x.method()  # ty knows x is X here
-
-      # Narrow str | UploadFile
-      if isinstance(field, str):
-          raise TypeError("Expected file upload, got string")
-      await field.read()  # ty knows field is UploadFile here
-
-      # Narrow broad union parameters early in a function body
-      # (common for methods accepting e.g. list | dict | BatchEncoding)
-      if isinstance(encoded_inputs, (list, tuple)):
-          raise TypeError("Expected a mapping, got sequence")
-      encoded_inputs.keys()  # ty sees only the dict/mapping types now
-      ```
-
-   b. **Use local variables to help ty track narrowing across closures**.
-      When `self.x` is `X | None` and you need to pass it to nested functions
-      or closures, `ty` cannot track that `self.x` stays non-None. Copy to a
-      local variable and narrow the local:
-      ```python
-      manager = self.batching_manager
-      if manager is None:
-          raise RuntimeError("Manager not initialized")
-      # Use `manager` (not `self.batching_manager`) in nested functions
-      ```
-
-   c. **Split chained calls when the intermediate type is a broad union**.
-      If `func().method()` fails because `func()` returns a union, split it:
-      ```python
-      # BAD: ty can't narrow through chained calls
-      result = func(return_dict=True).to(device)["input_ids"]
-
-      # GOOD: split, narrow, then chain
-      result = func(return_dict=True)
-      if not hasattr(result, "to"):
-          raise TypeError("Expected dict-like result")
-      inputs = result.to(device)["input_ids"]
-      ```
-
-   d. **Fix incorrect type hints at the source**. If a parameter is typed `X | None`
-      but can never be `None` when actually called, remove `None` from the hint.
-
-   e. **Annotate untyped attributes**. Add type annotations to instance variables
-      set in `__init__` or elsewhere (for example `self.foo: list[int] = []`).
-      Declare class-level attributes that are set dynamically later
-      (for example `_cache: Cache`, `_token_tensor: torch.Tensor | None`).
-
-   f. **Use `@overload` for methods with input-dependent return types**.
-      When a method returns different types based on the input type (e.g.
-      `__getitem__` with str vs int keys), use `@overload` to declare each
-      signature separately:
-      ```python
-      from typing import overload
-
-      @overload
-      def __getitem__(self, item: str) -> ValueType: ...
-      @overload
-      def __getitem__(self, item: int) -> EncodingType: ...
-      @overload
-      def __getitem__(self, item: slice) -> dict[str, ValueType]: ...
-
-      def __getitem__(self, item: int | str | slice) -> ValueType | EncodingType | dict[str, ValueType]:
-          ...  # actual implementation
-      ```
-      This eliminates `cast()` calls at usage sites by giving the checker
-      precise return types for each call pattern.
-
-   g. **Make container classes generic to propagate value types**.
-      When a class like `UserDict` holds values whose type changes after
-      transformation (e.g. lists → tensors after `.to()`), make the class
-      generic so methods can return narrowed types:
-      ```python
-      from typing import Generic, overload
-      from typing_extensions import TypeVar
-
-      _V = TypeVar("_V", default=Any)  # default=Any keeps existing code working
-
-      class MyDict(UserDict, Generic[_V]):
-          @overload
-          def __getitem__(self, item: str) -> _V: ...
-          # ...
-
-          def to(self, device) -> MyDict[torch.Tensor]:
-              # after .to(), values are tensors
-              ...
-              return self  # type: ignore[return-value]
-      ```
-      The `default=Any` (from `typing_extensions`) means unparameterized usage
-      like `MyDict()` stays `MyDict[Any]` — no existing code needs to change.
-      Only methods that narrow the value type (like `.to()`) declare a specific
-      return type. This eliminates `cast()` at all call sites.
-
-   h. **Use `self: "ProtocolType"` for mixins**. When a mixin accesses attributes
-      from its host class, define a Protocol in `src/transformers/_typing.py` and
-      annotate `self` on methods that need it. Apply this consistently to all methods
-      in the mixin. Import under `TYPE_CHECKING` to avoid circular imports.
-
-   i. **Use `TypeGuard` functions for dynamic module attributes** (for example
-      `torch.npu`, `torch.xpu`, `torch.compiler`). Instead of `getattr(torch, "npu")`
-      or `hasattr(torch, "npu") and torch.npu.is_available()`, define a type guard
-      function in `src/transformers/_typing.py`:
-      ```python
-      def has_torch_npu(mod: ModuleType) -> TypeGuard[Any]:
-          return hasattr(mod, "npu") and mod.npu.is_available()
-      ```
-      Then use it as a narrowing check: `if has_torch_npu(torch): torch.npu.device_count()`.
-      After the guard, `ty` treats the module as `Any`, allowing attribute access without
-      `getattr()` or `cast()`. See existing guards in `_typing.py` for all device backends.
-
-      **Key rules for type guards**:
-      - Use `TypeGuard[Any]` (not a Protocol) — this is the simplest form that works
-        with `ty` and avoids losing the original module's known attributes.
-      - The guard function must be called directly in an `if` condition for narrowing
-        to work. `ty` does NOT narrow through `and` conditions or `if not guard: return`.
-      - Import guards with `from .._typing import has_torch_xxx` (not via module
-        attribute `_typing.has_torch_xxx`) — `ty` only resolves `TypeGuard` from
-        direct imports.
-
-   j. **Use `getattr()` / `setattr()` for dynamic model/config attributes**.
-      For runtime-injected fields (for example config/model flags), use
-      `getattr(obj, "field", default)` for reads and `setattr(obj, "field", value)`
-      for writes. Also use `getattr()` for third-party packages missing type stubs
-      (for example `getattr(safetensors, "__version__", "unknown")`).
-      Avoid `getattr(torch, "npu")` style — use type guards instead (see above).
-
-   k. **Use `cast()` as a last resort before `# type: ignore`**.
-      Use when you've structurally validated the type but the checker can't see it:
-      pattern-matched AST nodes, known-typed dict values, or validated API responses.
-      ```python
-      # After structural validation confirms the type:
-      stmt = cast(cst.Assign, node.body[0])
-      annotations = cast(list[Annotation], [])
-      ```
-      Do not use `cast()` for module attribute narrowing — use type guards.
-      Do not use `cast()` when `@overload` or generics can solve it at the source.
-
-   l. **Use `# type: ignore` only for third-party stub defects**. This means
-      cases where the third-party package's type stubs are wrong or incomplete
-      and there is no way to narrow or cast around it. Examples:
-      - A kwarg that exists at runtime but is missing from the stubs
-      - A method that exists but isn't declared in the stubs
-      Always add the specific error code: `# type: ignore[call-arg]`, not bare
-      `# type: ignore`.
-
-5. **Things to never do**:
-   - **Never use `assert` for type narrowing.** Asserts are stripped by `python -O`
-     and must not be relied on for correctness. Use `if ...: raise` instead.
-   - **Never use `# type: ignore` as a first resort.** Exhaust all approaches above first.
-   - Do not use `getattr(torch, "backend")` to access dynamic device backends
-     (`npu`, `xpu`, `hpu`, `musa`, `mlu`, `neuron`, `compiler`) — use type guards
-   - Do not use `cast()` for module attribute narrowing — use type guards
-   - Do not use `cast()` when `@overload` or generics can eliminate it at the source
-   - Do not add helper methods or abstractions just to satisfy the type checker
-     (especially for only 1-2 occurrences)
-   - Do not pollute base classes with domain-specific fields; use Protocols
-   - Do not add `if x is not None` guards for values guaranteed non-None
-     by the call chain; fix the annotation instead
-   - Do not use conditional inheritance patterns; annotate `self` instead
-
-6. **Organization**:
-   - Keep shared Protocols and type aliases in `src/transformers/_typing.py`
-   - Import type-only symbols under `if TYPE_CHECKING:` to avoid circular deps
-   - Use `from __future__ import annotations` for PEP 604 syntax (`X | Y`)
-
-7. **Verify and close the PR loop**:
-   - Re-run `ty check` on the same `<target>`
-   - Re-run `make typing` to confirm the type/model-rules step passes
-   - If working toward merge readiness, run `make check-repo`
-   - Ensure runtime behavior did not change and run relevant tests
-
-8. **Update CI coverage when adding new typed areas**:
-   - Update `ty_check_dirs` in `Makefile` to include newly type-checked directories.
+诊断编号、修改的类型契约、局部和全局检查结果。
+<!-- END ACCEPTANCE -->

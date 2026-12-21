@@ -1,22 +1,23 @@
 ---
 name: nccl-to-hccl
-description: NCCL 到 HCCL。规划变长通信并实测单机、跨节点 AllToAll，验证固定或双热点交替路由 MoE 前向性能、数值与长稳。
-license: Apache-2.0
+description: 规划 NCCL 到 HCCL 的变长收发并验证单机与跨节点往返。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# nccl-to-hccl
 
-- **适用范围**：规划变长收发，验证单机或跨节点 HCCL 往返，按需测量固定或双热点交替路由 MoE 前向与长稳。
-- **输入与前置条件**：revision、send、hidden，默认离线 plan。实测指定 hccl、节点数 nodes、授权设备和各节点等量的 torchrun 进程。moe 可选。
-- **工作流程**：核对 rank 映射和通信矩阵，验证 int32 载荷和回传，再按配置执行 FP32 前向及持续校验。
-- **验证**：扁平元素 split 和按行 split 分开。空 rank 用通信专项验证。实测保留每个启动器退出码、每步最慢 rank 和长稳心跳。
-- **交付证据**：收发计划、跨节点行数、observed_recv 与各 rank 往返结果。按需附 eager 或 graph 的原始样本、捕获成本、内存峰值、长稳时长和首错。
-<!-- END LOCAL CONTRACT -->
+## 职责边界
 
-# NCCL 到 HCCL
+限定对应 HCCL 用例及其计数、载荷和长稳验证。跨后端方案取舍走 port-communication-to-ascend。
+
+## 输入条件
+
+revision、send、hidden，默认离线 plan。实测指定 hccl、节点数 nodes、授权设备和各节点等量的 torchrun 进程。moe 可选。
 
 ## 执行步骤
+
+核对 rank 映射和通信矩阵，验证 int32 载荷和回传，再按配置执行 FP32 前向及持续校验。
+<!-- END LOCAL CONTRACT -->
 
 1. 阅读[原理与边界](references/guide.md)，复制[输入示例](templates/config.json)为任务目录下的 `case.json`。替换样例值，填写与其他步骤相同的 revision。
 2. 从仓库根目录运行 `python3 -m autoresearch.ascend_migration nccl-to-hccl case.json > nccl-to-hccl.json`。路径按当前工作目录解析。
@@ -26,3 +27,13 @@ license: Apache-2.0
 6. 用[验收单](templates/acceptance.md)记录结果。专项退出 0 表示完成，1 表示输入错误或检查失败，2 表示缺测。torchrun 可能重映射退出码，须同时复核全局结果和所有启动器。
 
 关联流程见 [port-communication-to-ascend](../port-communication-to-ascend/SKILL.md)。
+
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
+
+扁平元素 split 和按行 split 分开。空 rank 用通信专项验证。实测保留每个启动器退出码、每步最慢 rank 和长稳心跳。
+
+## 交付内容
+
+收发计划、跨节点行数、observed_recv 与各 rank 往返结果。按需附 eager 或 graph 的原始样本、捕获成本、内存峰值、长稳时长和首错。
+<!-- END ACCEPTANCE -->

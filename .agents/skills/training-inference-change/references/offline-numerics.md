@@ -39,6 +39,6 @@ Excluded ops dispatched: (none)
 
 ## 捕获与验证边界
 
-在线捕获仍参考[上游 numerics_debugging](torchtitan/UPSTREAM.md)，本仓库未迁入 activation tracer 或临时 patch。其依赖 PyTorch 私有 DebugMode 和目标 Profiler 接入，须按版本审查；采集会改变内存和执行行为，不将采集性能用于正式 benchmark。临时改动只撤销本次引入的部分，保留用户已有修改。
+本仓库未迁入 activation tracer 或临时 patch。其依赖 PyTorch 私有 DebugMode 和目标 Profiler 接入，须按版本审查；采集会改变内存和执行行为，不将采集性能用于正式 benchmark。临时改动只撤销本次引入的部分，保留用户已有修改。
 
 本仓库仅验证合成日志的解析、配对、差异、HTML 转义与 CLI 文件保护；未执行真实模型、分布式或特定 PyTorch 版本捕获。交付时提供双方 revision、捕获配置、原始日志和 HTML，并列出未配对/排除项与待核实假设。

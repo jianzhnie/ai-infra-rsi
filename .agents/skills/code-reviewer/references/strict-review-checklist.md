@@ -23,7 +23,7 @@
 
 这些是调查方向，不是统一的实现方案。是否上转 FP32、融合算子、增加检查或保留预留参数，都需要根据目标算法、协议和硬件判断。
 
-状态归属的具体判断见[配置与运行状态](../../training-inference-change/references/training.md#配置与运行状态)，来源见[适配记录](UPSTREAM.md)。不要仅凭字段位于 `args` 就报告缺陷，需核对其语义、生命周期及实际后果。
+状态归属的具体判断见[配置与运行状态](../../training-inference-change/references/training.md#配置与运行状态)。不要仅凭字段位于 `args` 就报告缺陷，需核对其语义、生命周期及实际后果。
 
 ## 判断标准
 

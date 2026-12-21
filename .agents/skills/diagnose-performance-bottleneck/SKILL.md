@@ -1,26 +1,23 @@
 ---
 name: diagnose-performance-bottleneck
-description: Convert offline performance evidence into critical-path findings with confidence and a specialist next step. Use after a valid baseline and profile; not for guessing from kernel totals or claiming overlapping phases are additive.
-license: Apache-2.0
+description: 从完整基线和阶段证据识别关键路径并选择下一项验证。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# diagnose-performance-bottleneck
 
-- **适用范围**：将有效 baseline 和离线 profile 转为关键路径 findings；不凭 kernel 总耗时猜测根因。
-- **输入与前置条件**：固定性能契约、非 profiler 基线、原始逐 rank 产物和有效工作量完整。
-- **工作流程**：排除计量问题，按 compute/memory/communication/Host/imbalance 归因，以置信度和可证伪假设路由专项。
-- **验证**：统一 findings schema 与确定性离线回归；真实结论由完整 update 或 matched serving A/B 验证。
-- **交付证据**：findings、关键路径、置信度、反证、下一 Skill、正确性门禁和补采需求。
-<!-- END LOCAL CONTRACT -->
+## 职责边界
 
-# Diagnose performance bottleneck
+输出有反证条件的瓶颈假设。请求排队和服务阶段拆分优先用 diagnose-serving-bottleneck。
 
-## 输入与前置条件
+## 输入条件
 
 需要固定 performance contract、非 profiler baseline、原始 trace/DB、逐 rank 环境和有效工作量。缺少关键路径证据时输出 unknown 和补采建议，不直接推荐配置。
 
-## 工作流程
+## 执行步骤
+
+排除计量问题，按 compute/memory/communication/Host/imbalance 归因，以置信度和可证伪假设路由专项。
+<!-- END LOCAL CONTRACT -->
 
 1. 先排除计量错误： warmup、有效 token、失败请求、计时边界、profiler 扰动、rank 映射和设备分配。
 2. 按关键路径区分 compute、HBM/memory、communication、Host/data、load imbalance；只使用实际观察区间。
@@ -29,10 +26,12 @@ license: Apache-2.0
 5. 仅选择一到两个能验证最大暴露时间的专项：并行/内存、MoE、集合通信、Kernel/data/graph 或 Serving。
 6. 写出可证伪假设、预期指标、正确性门禁和回滚路径，再进入受控实验。
 
-## 验证
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
 
-用 `autoresearch.performance.findings.validate_findings` 检查统一结构。同一离线输入必须重复产生相同结论；合成测试不证明真实瓶颈，最终收益由完整 update 或 matched serving A/B 决定。
+用 `autoresearch.performance.findings.validate_findings` 检查统一结构。同一离线输入必须重复产生相同结论。合成测试不证明真实瓶颈，最终收益由完整 update 或 matched serving A/B 决定。
 
-## 交付证据
+## 交付内容
 
 交付 findings、关键路径区间、置信度、反证、下一步 Skill 和补采需求。保留无法解释的尾部与其他假设，避免把相关性写成根因。
+<!-- END ACCEPTANCE -->

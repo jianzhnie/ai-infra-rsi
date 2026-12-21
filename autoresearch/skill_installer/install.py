@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Install complete GitHub skills into this collection.
 
-Adapted from OpenAI skill-installer; local changes documented in .agents/skills/install-skill-from-github/UPSTREAM.md.
+Adapted from OpenAI skill-installer; local changes documented in docs/skill-catalog.md.
 """
 
 from __future__ import annotations

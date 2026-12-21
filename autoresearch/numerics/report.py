@@ -2,7 +2,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the BSD-style license found in the
-# .agents/skills/training-inference-change/references/torchtitan/LICENSE file.
+# docs/skill-catalog.md file.
 
 """Render an offline, self-contained activation comparison report."""
 

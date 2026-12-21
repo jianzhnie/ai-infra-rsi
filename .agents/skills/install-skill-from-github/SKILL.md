@@ -1,24 +1,27 @@
 ---
 name: install-skill-from-github
-description: 从 GitHub 仓库目录或 SKILL.md 链接迁入完整 Agent Skill，保留资源、许可与来源记录。用于安装外部技能到本仓库或显式指定目录，不用于安装 Python 包或执行刚下载的代码。
-license: Apache-2.0
+description: 从明确指定的 GitHub 仓库与路径安装 Skill 并核验来源。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# install-skill-from-github
 
-- **适用范围**：按 install-skill-from-github 的 SKILL.md description 和正文选择任务；排除正文未支持的框架与运行模式，不用于无关改动。
-- **输入与前置条件**：读取目标代码 revision、任务输入与项目指令；依赖、设备和允许操作以该 Skill 正文为准，缺失时报告而非自动安装。
-- **工作流程**：先读取 skills/install-skill-from-github/SKILL.md，只加载其与当前任务相关的附属参考，遵守本地适配和用户授权。
-- **验证**：检查完整资源、许可、路径与来源，运行结构和相关离线安装器回归；不执行下载代码。
-- **交付证据**：交付准确命令、结果、代码版本、日志/产物位置、适用设备及未执行项和原因；纯分析报告证据来源与覆盖范围。
+## 职责边界
+
+负责下载和静态检查。接入共享清单、执行附属程序和授予权限分别处理。
+
+## 输入条件
+
+明确的仓库、路径、版本、目标目录及安装授权。
+
+## 执行步骤
+
+先区分独立安装和纳入本仓共享目录。共享迁入先在独立目录审查，再整理入口与附属资源。
 <!-- END LOCAL CONTRACT -->
-
-# 从 GitHub 安装 Skill
 
 使用 [install.py](../../../autoresearch/skill_installer/install.py)。从本仓根目录运行，默认安装到 `.agents/skills/`；不写入用户的 `~/.codex/skills`。
 
-## 输入与运行
+### 输入与运行
 
 接受仓库与路径，或 GitHub `tree` / `blob/.../SKILL.md` 链接：
 
@@ -37,7 +40,7 @@ python3 -m autoresearch.skill_installer.install \
 - `--name` 仅用于单个技能，不改写其 Frontmatter；需要改名时同步核对发现名称，不能假装原文未变。
 - `--method auto|download|git`：默认先下载 ZIP，401/403/404 时尝试 Git HTTPS/SSH。私有下载读取 `GITHUB_TOKEN` 或 `GH_TOKEN`，Git 使用已有凭证；不要输出凭证。
 
-## 安装边界
+### 安装边界
 
 先检查上游技能内容、附属文件、许可和工具依赖。安装会复制完整技能目录（不复制 `.git`），不会安装第三方工具、启用 Hooks、改写权限或执行下载的脚本。
 
@@ -47,8 +50,18 @@ python3 -m autoresearch.skill_installer.install \
 
 每个技能生成 `INSTALL_SOURCE.json`，记录仓库、路径、请求版本与可确认的 commit。下载可变分支时 `resolved_commit` 可能为 `null`，不得将其描述为固定快照。来源自带同名文件时停止，避免覆盖其元数据。
 
-## 完成迁入
+### 完成迁入
 
-检查相对引用、元数据和真实依赖，更新本仓库 README 与 Claude 资源索引，再运行相关检查。保持上游原文或记录本地适配，不自动迁入无关技能或整套仓库规则。
+纳入共享目录时核对相对资源与依赖，按[维护流程](../../../docs/skills.md)在清单中登记源文件和提交，集中保留许可与署名。安装器原始副本留在暂存目录。
 
 报告安装位置、版本、改动和未验证范围。下轮可发现新技能；实际客户端加载按其发现与显式调用策略确认。
+
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
+
+检查完整资源、许可、路径与来源，运行结构和相关离线安装器回归。不执行下载代码。
+
+## 交付内容
+
+安装路径、版本与校验信息、保留的资源、未验证依赖及客户端发现状态。
+<!-- END ACCEPTANCE -->

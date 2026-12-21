@@ -3,7 +3,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the BSD-style license found in the
-# .agents/skills/llm-torch-profiler-analysis/references/torchtitan/LICENSE.
+# docs/skill-catalog.md.
 
 """Tests for the CUDA graph trace compactor.
 

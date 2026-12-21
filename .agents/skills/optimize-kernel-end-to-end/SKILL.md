@@ -1,23 +1,25 @@
 ---
 name: optimize-kernel-end-to-end
-description: Optimize a real model kernel from workload extraction through numerics and microbenchmark to layer, model, update, or serving validation. Use to prevent kernel-only speedup claims; not for optimizing synthetic shapes unrelated to production.
-license: Apache-2.0
+description: 判断局部算子变化能否改善真实训练更新或推理请求。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# optimize-kernel-end-to-end
 
-- **适用范围**：从真实模型 shape 到模型/update/service 的 Kernel 优化；不用于无关合成 shape 或局部收益外推。
-- **输入与前置条件**：真实 workload、独立 reference、缓存/计时契约和端到端验收明确。
-- **工作流程**：shape 提取→micro baseline→roofline→后端专项→correctness→micro/layer/end-to-end A/B。
-- **验证**：forward/backward、边界、多 rank、代表性 shape 和非 profiler 独立复测。
-- **交付证据**：workload、reference、数值、micro/layer/end-to-end 原始结果、环境与账本。
-- **组合依赖**：`kernel-microbenchmark`, `triton-kernel-writing`, `ascend-kernel-optimization`, `optimize-kernel-fusion`, `run-bounded-optimization-loop`
+## 职责边界
+
+连接代表形状、调用频次和端到端结果。只需隔离计时时用 kernel-microbenchmark。
+
+按需组合 [`kernel-microbenchmark`](../kernel-microbenchmark/SKILL.md)、[`triton-kernel-writing`](../triton-kernel-writing/SKILL.md)、[`ascend-kernel-optimization`](../ascend-kernel-optimization/SKILL.md)、[`optimize-kernel-fusion`](../optimize-kernel-fusion/SKILL.md)、[`run-bounded-optimization-loop`](../run-bounded-optimization-loop/SKILL.md)。
+
+## 输入条件
+
+真实 workload、独立 reference、缓存/计时契约和端到端验收明确。
+
+## 执行步骤
+
+先确定算子在真实关键路径上的贡献，再决定是否保留替换实现。
 <!-- END LOCAL CONTRACT -->
-
-# Optimize kernel end to end
-
-## 组合工作流
 
 1. 从真实模型提取 shape/dtype/layout、调用频率、forward/backward 和缓存行为，固定独立 reference。
 2. 用 `kernel-microbenchmark` 建立 baseline，分别记录 eager/graph、warm/cold cache、编译和稳态。
@@ -27,10 +29,12 @@ license: Apache-2.0
 6. 在相同口径下比较 microbenchmark，然后逐层、模型、完整 update 或 matched serving 验证。
 7. 用 `run-bounded-optimization-loop` 记录候选；局部变快但端到端不变时只报告局部收益并保留/回滚由契约决定。
 
-## 验证
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
 
-先 correctness 后计时，双方合理调优并保留原始样本。性能门禁关闭 profiler；独立复测代表性 shape，检查其他 shape 退化。
+先 correctness 后计时，双方合理调优并保留原始样本。性能门禁关闭 profiler。独立复测代表性 shape，检查其他 shape 退化。
 
-## 交付证据
+## 交付内容
 
-交付真实 workload、reference、数值、micro/layer/end-to-end 原始结果、环境和账本。K01 未执行时标 not_run，不用 Skill 结构检查宣称 Kernel 收益。
+交付真实 workload、reference、数值、micro/layer/end-to-end 原始结果、环境和账本。未执行时标 not_run，不用 Skill 结构检查宣称 Kernel 收益。
+<!-- END ACCEPTANCE -->

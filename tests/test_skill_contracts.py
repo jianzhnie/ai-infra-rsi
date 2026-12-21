@@ -187,11 +187,12 @@ def test_generated_skill_catalog_detects_stale_content(tmp_path) -> None:
     (tmp_path / ".agents/README.md").write_text("Roles are indexed separately.\n")
     document = tmp_path / OUTPUT
     document.parent.mkdir()
+    document.write_text("# Skill 清单\n\n## 上游参考\n")
     document.write_text(render_catalog(tmp_path))
     synchronize_blocks(tmp_path)
     assert check(tmp_path) == []
 
-    document.write_text(document.read_text() + "stale\n")
+    document.write_text("stale\n" + document.read_text())
     assert any("stale generated Skill catalog" in error for error in check(tmp_path))
 
 
@@ -203,3 +204,40 @@ def test_invalid_dependencies_are_reported_before_traversal(tmp_path, dependenci
     path = tmp_path / ".agents/local-skill-contracts.json"
     path.write_text(json.dumps({"example": contract}))
     assert any("Invalid requires_skills" in error for error in check(tmp_path))
+
+
+def test_manual_catalog_sources_survive_regeneration(tmp_path):
+    fixture(tmp_path)
+    path = tmp_path / OUTPUT
+    path.parent.mkdir()
+    sha = "a" * 40
+    appendix = f"## 上游参考\n\n### example\n\n- [`aaaaaaa`](https://github.com/example/project/blob/{sha}/skills/x/SKILL.md)\n\n## 署名与许可\n\nAttribution.\n"
+    path.write_text("# Skill 清单\n\n" + appendix)
+    rendered = render_catalog(tmp_path)
+    assert rendered.endswith(appendix)
+    assert "[源文件](#example)" in rendered
+    path.write_text(rendered)
+    assert render_catalog(tmp_path) == rendered
+
+    for broken in (
+        rendered.replace(sha, "main"),
+        rendered.replace("### example", "### absent"),
+        rendered.replace("aaaaaaa`", "bbbbbbb`"),
+        rendered.replace("## 上游参考", "## Lost"),
+    ):
+        path.write_text(broken)
+        with pytest.raises(ValueError):
+            render_catalog(tmp_path)
+
+
+def test_all_sources_require_pinned_links_even_for_multi_source_skill(tmp_path):
+    fixture(tmp_path)
+    path = tmp_path / OUTPUT
+    path.parent.mkdir()
+    path.write_text(
+        "# Skill 清单\n\n## 上游参考\n\n### example\n\n"
+        f"- [`aaaaaaa`](https://github.com/example/project/blob/{'a' * 40}/skills/x/SKILL.md)\n"
+        "- [extra](https://github.com/example/project/blob/main/skills/y/SKILL.md)\n"
+    )
+    with pytest.raises(ValueError, match="pinned"):
+        render_catalog(tmp_path)

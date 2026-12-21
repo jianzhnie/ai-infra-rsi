@@ -21,5 +21,3 @@ python3 -m autoresearch.profile_analyzer triage --mapping-input <mapping-trace> 
 python3 -m autoresearch.profile_analyzer triage --input trace.json.gz > analysis.txt
 python3 -m autoresearch.profile_analyzer bundle --analysis-file analysis.txt -o report.md
 ```
-
-上游历史在线流程见 [固定版本原文](https://github.com/sgl-project/sglang/blob/049bf85d931c9633d26094ae5ff9a7dbac6723b4/.agents/skills/llm-torch-profiler-analysis/SKILL.md)，其中机器、模型和验证记录不构成本仓结果。

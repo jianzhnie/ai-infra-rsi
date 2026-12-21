@@ -1,23 +1,25 @@
 ---
 name: optimize-moe-system
-description: Optimize the MoE router-to-dispatch-to-grouped-GEMM-to-combine path using measured load, topology, overlap, and token/gradient conservation. Use for end-to-end MoE training or inference; not for assuming MegaMoE or Ascend kernel support.
-license: Apache-2.0
+description: 联合诊断路由、专家计算、派发和合并的整体成本。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
-## 本仓使用契约
+# optimize-moe-system
 
-- **适用范围**：组合优化 router/dispatch/Grouped GEMM/combine；不默认 MegaMoE 或 Ascend fused kernel 可用。
-- **输入与前置条件**：路由契约、负载分布、EP mesh、通信与 GEMM trace、数值 reference 完整。
-- **工作流程**：负载→dispatcher/mesh→通信 overlap→按需 Kernel→守恒/backward→端到端 A/B。
-- **验证**：token/weight/grad 守恒、路由数值、尾块/backward、完整 update；T02/M01 未执行标 not_run。
-- **交付证据**：负载、阶段区间、拓扑、守恒与数值、慢 rank、内存、A/B 和不支持项。
-- **组合依赖**：`optimize-moe-load-balance`, `moe-ep-communication`, `profile-collective-communication`, `optimize-communication-overlap`, `kernel-microbenchmark`
+## 职责边界
+
+负责跨环节取舍。单项守恒检查走 distributed-validation，热点分布走 optimize-moe-load-balance。
+
+按需组合 [`optimize-moe-load-balance`](../optimize-moe-load-balance/SKILL.md)、[`moe-ep-communication`](../moe-ep-communication/SKILL.md)、[`profile-collective-communication`](../profile-collective-communication/SKILL.md)、[`optimize-communication-overlap`](../optimize-communication-overlap/SKILL.md)、[`kernel-microbenchmark`](../kernel-microbenchmark/SKILL.md)。
+
+## 输入条件
+
+路由契约、负载分布、EP mesh、通信与 GEMM trace、数值 reference 完整。
+
+## 执行步骤
+
+先核对路由结果，再把负载差异映射到各阶段的耗时。
 <!-- END LOCAL CONTRACT -->
-
-# Optimize MoE system
-
-## 组合工作流
 
 1. 固定 router top-k、capacity、aux loss、专家数、dtype 和训练/推理语义。
 2. 用 `optimize-moe-load-balance` 获取 expert/rank 分布和热点。
@@ -27,6 +29,12 @@ license: Apache-2.0
 6. 先验证 token conservation、路由权重、forward/dgrad/wgrad、专家/梯度映射，再比较完整 update 或服务 goodput。
 7. MegaMoE 属于后续候选，必须先证明目标后端、尾块、异常路由和训练 backward 支持；不可用时保持 blocked。
 
-## 验证与交付
+<!-- BEGIN ACCEPTANCE -->
+## 验收标准
 
-交付原始路由分布、dispatch/GEMM/combine 区间、EP 拓扑、守恒与数值、慢 rank、内存和端到端 A/B。算法路由变更与纯系统优化分开报告，T02/M01 未执行时标 not_run。
+核对 token、权重和梯度守恒，覆盖零 token、容量尾块及反向。区分算法路由变更与纯系统优化，未运行的路径标记 not_run。
+
+## 交付内容
+
+原始路由分布、dispatch/GEMM/combine 区间、EP 拓扑、数值结果、最慢 rank、显存和端到端对照。
+<!-- END ACCEPTANCE -->
