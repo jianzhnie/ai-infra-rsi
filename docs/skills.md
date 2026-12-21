@@ -82,7 +82,7 @@ python3 -m autoresearch.workflow.scenario scenario.json
 
 ## 入口合并与分工
 
-按[技能清单](skill-catalog.md)选取主入口。跨域工作先确定最终验收指标，再按缺失证据调用专项。单个明确问题直接进入专项，无需加载整条工作流。
+按[领域清单](skill-catalog.md)选取主入口。跨域工作先确定最终验收指标，再按缺失证据调用专项。单个明确问题直接进入专项，无需加载整条工作流。
 
 - 旧入口 `algorithm-extraction`、`reference-implementation`、`kernel-correctness`、`backward-validation` 合入 [define-accelerator-reference](../.agents/skills/define-accelerator-reference/SKILL.md#数值基准工具)。原 CLI 名称和报告键保持不变，资源迁至该入口的 `references/<子命令>/`。
 - 采集和离线分析分开。已有 trace 从分析入口开始，缺少设备证据时标明缺测。
@@ -93,7 +93,7 @@ python3 -m autoresearch.workflow.scenario scenario.json
 
 每个目录只有一个 `SKILL.md` 入口。Frontmatter 中的 `name` 与目录一致，`description` 说明任务触发条件。显式调用限制等运行设置单独保留。正文依次写职责边界、输入条件、执行步骤、验收标准、交付内容。
 
-在 `.agents/local-skill-contracts.json` 维护分工、输入、流程引导、验收和交付。组合技能用 `kind` 和 `requires_skills` 声明依赖。在 SKILL.md 两个生成区块之间写具体步骤，长示例放 references/，命令与模板保持可达。
+在 `.agents/local-skill-contracts.json` 维护主领域 `domain`、分工、输入、流程引导、验收和交付。组合技能用 `kind` 和 `requires_skills` 声明依赖。在 SKILL.md 两个生成区块之间写具体步骤，长示例放 references/，命令与模板保持可达。
 
 新增或调整 Skill 时维护侧车和本页路由，并运行：
 
