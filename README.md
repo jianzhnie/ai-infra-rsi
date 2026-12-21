@@ -19,7 +19,7 @@
 
 ## 性能优化入口
 
-[训练与推理优化调研及路线图](docs/infra-optimization-roadmap.md)汇总上游实践、项目优先级和 Ascend 910C 验收计划。[离线示例](autoresearch/README.md#模型接入与配置筛选)可直接检查模型映射、并行组合、训练 MFU 和多负载推理表现。 还可生成 HyperParallel 配置补丁，检查跨节点组和预估显存，转换训练与请求结构化日志。
+[训练与推理优化调研及路线图](docs/infra-optimization-roadmap.md)汇总上游实践、项目优先级和 Ascend 910C 验收计划。[离线示例](autoresearch/README.md#模型接入与配置筛选)可直接检查模型映射、并行组合、训练 MFU 和多负载推理表现。 还可生成 HyperParallel 配置补丁，检查跨节点组和预估显存，转换训练与请求结构化日志。 [目标解析与预算回放](autoresearch/README.md#目标解析与预算回放)提供已有日志复核和候选建议。
 
 | 任务 | 组合入口 | 主要交付 |
 | --- | --- | --- |

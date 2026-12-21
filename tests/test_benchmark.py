@@ -1,11 +1,14 @@
 """Benchmark records reject ambiguous or invalid measurements."""
 
 import copy
+from pathlib import Path
 
 import pytest
 
 from autoresearch.benchmarks.gemm import bf16_row, gemm_tflops, median_latency_us
+from autoresearch.common.json_io import read_json
 from autoresearch.workflow.benchmark import validate
+from autoresearch.workflow.replay import recommend, replay
 
 
 def sample():
@@ -288,3 +291,94 @@ def test_invalid_quantiles_are_rejected(quantile):
 
     with pytest.raises(ValueError, match="percentile"):
         linear_percentile([1, 2], quantile)
+
+
+def replay_spec():
+    return read_json(
+        Path(__file__).resolve().parents[1]
+        / ".agents/skills/run-bounded-optimization-loop/templates/replay.json"
+    )
+
+
+def test_budget_replay_includes_failures_and_exact_limits():
+    spec = replay_spec()
+    result = replay(spec)
+    assert result["grid"]["confirmed"] == ["b"]
+    assert result["grid"]["device_hours"] == pytest.approx(1 / 30)
+    spec["budget"]["max_wall_seconds"] = 119
+    result = replay(spec)
+    assert not result["grid"]["confirmed"]
+    assert result["priority"]["confirmed"] == ["b"]
+
+
+@pytest.mark.parametrize(
+    ("status", "decision"), [("failed", "rejected"), ("unknown", "inconclusive")]
+)
+def test_replay_semantic_gate_dominates_improvement(status, decision):
+    spec = replay_spec()
+    spec["trials"][1]["evidence"]["checks"]["grad"] = status
+    result = replay(spec)
+    assert result["trials"]["b"]["decision"] == decision
+    assert result["priority"]["confirmed"] == []
+
+
+def test_replay_requires_independent_evidence_and_same_pool():
+    spec = replay_spec()
+    evidence = spec["trials"][1]["evidence"]
+    evidence["confirmation_id"] = evidence["screen_id"]
+    with pytest.raises(ValueError, match="Duplicate"):
+        replay(spec)
+    spec = replay_spec()
+    spec["forecast"].pop()
+    with pytest.raises(ValueError, match="same grid"):
+        replay(spec)
+
+
+def test_replay_rejects_contract_drift_and_duplicate_candidates():
+    spec = replay_spec()
+    spec["trials"][0] = copy.deepcopy(spec["trials"][1])
+    spec["trials"][0]["id"] = "a"
+    ev = spec["trials"][0]["evidence"]
+    ev.update(screen_id="other", confirmation_id="other-confirm")
+    with pytest.raises(ValueError, match="Duplicate candidate"):
+        replay(spec)
+    ev["benchmark"]["workload"]["dataset_revision"] = "other"
+    with pytest.raises(ValueError, match="Incompatible"):
+        replay(spec)
+
+
+def test_replay_zero_device_budget_does_not_claim_rate():
+    spec = replay_spec()
+    spec["budget"]["max_device_hours"] = 0
+    result = replay(spec)
+    assert result["priority"]["confirmed_per_device_hour"] is None
+    assert result["grid"]["stop_reason"] == "max_device_hours"
+
+
+def test_replay_serving_goodput():
+    spec = replay_spec()
+    ev = spec["trials"][1]["evidence"]
+    ev["checks"] = {
+        "quality": "passed",
+        "tail_latency": "failed",
+        "failure_rate": "passed",
+    }
+    ev["benchmark"]["objective"]["metric"] = "goodput"
+    for arm in ev["benchmark"]["arms"]:
+        arm["raw_metrics"]["unit"] = "requests/s"
+    assert replay(spec)["trials"]["b"]["decision"] == "rejected"
+
+
+def test_forecast_never_reads_trial_outcomes():
+    spec = replay_spec()
+    with pytest.raises(ValueError, match="fields"):
+        recommend(spec)
+    spec.pop("trials")
+    assert recommend(spec)["next_candidate"] == "b"
+    spec["forecast"][1]["seconds"] = 180
+    assert recommend(spec)["next_candidate"] == "a"
+    spec["budget"]["max_wall_seconds"] = 59
+    assert recommend(spec)["next_candidate"] is None
+    spec["forecast"][1]["pass_probability"] = 1.1
+    with pytest.raises(ValueError, match="probability"):
+        recommend(spec)

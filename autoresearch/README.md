@@ -93,6 +93,15 @@ python3 -m autoresearch.performance serving-sweep "$skills/optimize-serving-sche
 
 退出码非零表示参数、输入或计算出错。有效报告仍可能是 `blocked`、`no_candidate` 或空 `retest_order`，调用方要读取 JSON 后决定下一步。复测排序仅用于分配验证预算。
 
+### 目标解析与预算回放
+
+| 命令 | 输入和边界 |
+| --- | --- |
+| [hp-parser](../.agents/skills/choose-parallel-layout/references/search.md) | 并行计划、可信 YAML、固定版本 HyperParallel checkout，支持核对已有组成员 |
+| [hp-progress](../.agents/skills/compute-model-mfu/references/sweep.md) | 逐步文本日志，复算窗口吞吐与预留显存峰值 |
+| [vllm-details](../.agents/skills/optimize-serving-scheduler/references/sweep.md) | 详细结果 JSON，交叉核对失败数、token 与首 token 延迟 |
+| [python3 -m autoresearch.workflow.replay](../.agents/skills/run-bounded-optimization-loop/SKILL.md) | 仅用预测建议候选，或按相同预算回放两种次序。运行方法和模板见 Skill |
+
 ## 离线性能分析
 
 工作流与性能分析命令通过 [json_io.py](common/json_io.py) 读写 UTF-8 JSON。输入拒绝重复键和非有限数值，JSONL 解析错误包含文件路径与行号。计算结果含非有限数值时，命令返回失败，避免输出无效 JSON。

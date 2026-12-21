@@ -16,3 +16,7 @@ python3 -m autoresearch.performance serving-sweep .agents/skills/optimize-servin
 运行 `python3 -m autoresearch.performance serving-log .agents/skills/optimize-serving-scheduler/templates/serving-log.json`。按[脱敏样例](../templates/serving-log.json)从 vLLM-Ascend 客户端导出逐请求记录。vllm-ascend-request-v1 是本仓交换格式，窗口、TTFT 和端到端耗时均以秒计。失败或超时保留唯一 ID 和状态，三项测量填 null。工具将成功请求延迟转为毫秒，沿用 serving 的校验。
 
 将 requests、window_seconds 放入 serving-sweep 的对应 point，另填原始回放 ID 和到达率。人工核对示例的两秒窗口内有一次超时、4 个成功输出 token，成功请求的 TTFT 和端到端延迟分别为 50 和 200 ms。仅有汇总分位数时无法恢复请求明细。
+
+### 核对已有 vLLM 详细结果
+
+`python3 -m autoresearch.performance vllm-details detail.json` 支持 [vLLM 0.10.2 bench serve](https://github.com/vllm-project/vllm/blob/v0.10.2/vllm/benchmarks/serve.py) 兼容的单次详细 JSON。核对 output_lens、ttfts、itls、errors 的长度和 completed、total_output_tokens。时间按秒读取，成功请求的平均 TTFT 输出毫秒。errors 非空按失败统计，输出不含原始错误和生成文本。仅有汇总数据时拒绝推算明细。没有逐请求端到端耗时与稳定请求 ID 时，不用分块间隔还原 E2E 或构造配对回放。
