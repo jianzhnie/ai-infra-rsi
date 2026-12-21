@@ -12,3 +12,9 @@ python3 -m autoresearch.performance training-sweep .agents/skills/compute-model-
 - 每设备峰值用 FLOP/s，推导口径和来源写入 `peak_source`。激活重计算不计入理论 FLOPs。无法提供可信账本时先补证据，禁止填 0 或把 MoE 总参数直接套入 6N。
 - 显存按每步最紧张 rank 的峰值填写，GiB 与上限同口径。语义验收填 `passed`、`failed` 或 `unknown`，须另存 loss、梯度、恢复验证记录。非 passed、显存超限或 MFU 超过 1 时保留结果，排除复测排序。
 - 用吞吐降序、峰值显存升序和标签确定复测顺序。样例基线为 400 / 7 / 2 tokens/s/device，MFU 为 8000 / (7 × 2000)。单次排名不能证明收益，按独立重复窗口做 Benchmark v2，不能把相关的相邻步直接当独立重复。
+
+## 转换逐 rank 训练记录
+
+运行 `python3 -m autoresearch.performance training-log .agents/skills/compute-model-mfu/templates/training-log.json`。按[结构化样例](../templates/training-log.json)脱敏导出完整更新。hyperparallel-rank-v1 是本仓交换格式，需从同一运行提取 step、rank、duration_ms、peak_bytes，并附上已去重的全局有效 token 和理论 FLOPs。仅有 rank 0 心跳无法补齐其他 rank。各 rank 的全局工作量必须一致，不能累加重复计数。
+
+每步取最慢 rank 耗时并累加，按 step 升序将 updates 放入 training-sweep 的对应 run，另填 label 和独立验证的 semantics。示例人工核算为 0.25 秒、512 token、峰值 2 GiB。核对原报告的步号范围和单位。完全缺失的整步及仅改数值未改字段的单位错误需要对照采集清单识别。

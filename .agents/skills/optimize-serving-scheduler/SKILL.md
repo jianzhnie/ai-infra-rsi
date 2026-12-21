@@ -28,7 +28,7 @@ license: Apache-2.0
 4. 全曲线检查高到达率退化、长尾、失败/超时和质量，不只选择低负载或最佳点。
 5. 对最佳观测点做独立重复和 Benchmark v2 A/B；未测到达率标 unknown，不插值宣称容量。
 
-跨配置对比时，按[固定请求回放](references/sweep.md)核对全曲线门槛与目标点排名。
+跨配置对比时，按[固定请求回放](references/sweep.md)核对全曲线门槛与目标点排名。可先用 `serving-log` 转换 vLLM-Ascend 逐请求结构化导出。
 
 ## 验证
 

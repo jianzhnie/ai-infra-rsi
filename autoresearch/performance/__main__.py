@@ -6,8 +6,10 @@ from pathlib import Path
 from autoresearch.common.json_io import print_json, read_json
 from autoresearch.performance import (
     kernels,
+    logs,
     onboarding,
     parallel,
+    planning,
     rl,
     serving,
     training,
@@ -16,6 +18,21 @@ from autoresearch.performance import (
 from autoresearch.performance.serving.sweep import screen_serving
 
 COMMANDS = {
+    "training-log": (
+        logs.training_log,
+        "training log",
+        "Convert HyperParallel rank exports.",
+    ),
+    "serving-log": (
+        logs.serving_log,
+        "serving log",
+        "Convert vLLM-Ascend request exports.",
+    ),
+    "parallel-plan": (
+        planning.plan_layouts,
+        "parallel plan",
+        "Export HyperParallel config patches and rank groups.",
+    ),
     "parallel-search": (
         parallel.search_layouts,
         "parallel search",
@@ -116,6 +133,8 @@ def make_parser() -> argparse.ArgumentParser:
         command = subparsers.add_parser(name, help=description, description=description)
         command.add_argument("input", type=Path, help="JSON input records")
         command.set_defaults(handler=handler, label=label)
+        if name == "parallel-plan":
+            command.add_argument("--evidence", type=Path)
         if name == "model-preflight":
             command.add_argument("--config", type=Path, required=True)
             command.add_argument("--index", type=Path, required=True)
@@ -130,7 +149,12 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         record = read_json(args.input)
-        if args.command == "model-preflight":
+        if args.command == "parallel-plan" and args.evidence:
+            evidence = read_json(args.evidence)
+            if evidence is None:
+                raise ValueError("Expected evidence object")
+            result = args.handler(record, evidence)
+        elif args.command == "model-preflight":
             result = args.handler(record, read_json(args.config), read_json(args.index))
         elif args.command == "serving":
             slo = read_json(args.slo)

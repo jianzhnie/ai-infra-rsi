@@ -25,7 +25,7 @@ metadata:
 本 Skill 为 InfraRSI 上游流程的本地迁入版本。先读[来源与本地适配边界](UPSTREAM.md)：下文 harness 接口、固定阈值、允许动作与历史案例只适用于其原环境，不自动成为本仓库要求或执行授权。没有目标设备或工具时报告未验证，不伪造 receipt。
 
 
-使用本仓 [并行筛选工具](references/search.md)列出可复测布局和失败原因。目标 mesh 的约束优先于下文上游案例。
+使用本仓 [并行筛选工具](references/search.md)列出可复测布局和失败原因。用 `parallel-plan` 生成 HyperParallel 配置补丁，核对 HSDP 分片、节点映射、显存余量和目标解析器证据。目标 mesh 的约束优先于下文上游案例。
 
 # Choose a parallel layout
 

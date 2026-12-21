@@ -1,0 +1,7 @@
+{
+  "format": "vllm-ascend-request-v1", "window_seconds": 2,
+  "records": [
+    {"request_id":"a", "status":"success", "ttft_seconds":0.05, "latency_seconds":0.2, "output_tokens":4},
+    {"request_id":"b", "status":"timeout", "ttft_seconds":null, "latency_seconds":null, "output_tokens":null}
+  ]
+}

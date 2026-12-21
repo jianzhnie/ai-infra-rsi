@@ -1,0 +1,7 @@
+{
+  "format": "hyperparallel-rank-v1", "world_size": 2,
+  "records": [
+    {"step": 10, "rank": 1, "duration_ms": 250, "peak_bytes": 2147483648, "global_effective_tokens": 512, "global_model_flops": 1024000},
+    {"step": 10, "rank": 0, "duration_ms": 200, "peak_bytes": 1073741824, "global_effective_tokens": 512, "global_model_flops": 1024000}
+  ]
+}

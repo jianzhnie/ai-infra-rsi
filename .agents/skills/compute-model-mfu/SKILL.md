@@ -41,7 +41,7 @@ python3 -m autoresearch.performance mfu mfu-ledger.json
 
 用合成 dense、MoE、长序列和 recompute 示例做纯 CPU 算术检查，核对单位、设备数、重复 token 与重计算边界。硬件峰值和真实 workload 必须引用实际采集；未运行不能产生实测 MFU。
 
-对比多组同步更新时，按[训练候选复测顺序](references/sweep.md)汇总原始记录。
+对比多组同步更新时，按[训练候选复测顺序](references/sweep.md)汇总原始记录。可先用 `training-log` 转换 HyperParallel 逐 rank 结构化导出。
 
 ## 交付证据
 

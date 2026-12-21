@@ -22,3 +22,40 @@ python3 -m autoresearch.performance parallel-search .agents/skills/choose-parall
 每个失败组合只记第一项冲突，并保留一例。`necessarily_cross_node` 仅标出单组大于每节点 rank 数的轴。组更小也可能跨节点。理想填排空比例 `(PP−1)/(M+PP−1)` 假设单次均衡非交错流水，不能预测实际时延。
 
 复测前在目标解析器核验 KV 分片或复制、层数与 stage 映射、SP、ETP、CP mask 及真实进程组。用逐 rank 显存、互联和可用预算筛选少量候选，再做完整更新对照。示例应得到 144 组中的 114 组，前者为搜索空间，后者仍需设备验证。
+
+## 从候选导出 HyperParallel 配置
+
+使用[双节点合成输入](../templates/parallel-plan.json)。适配 HyperParallel `1cf468691e80dee6249afee2f3851b59c071d8ac` 的 `hyper_parallel/distributed/mesh.py` 中的 `ParallelTopologySpec.from_config`、`resolve_parallel_layout` 和 `MeshContext`。只支持 stage 专家域、ETP=1、普通连续流水段和默认 VP=1。其他版本先对照源码并更新适配与回归，不要替换版本号绕过校验。
+
+```bash
+input=.agents/skills/choose-parallel-layout/templates/parallel-plan.json
+out=$(mktemp -d)
+python3 -m autoresearch.performance parallel-plan "$input" > "$out/plans.json"
+jq -e '.plans[0].config' "$out/plans.json" > "$out/patch.json"
+```
+
+将补丁按字段合入目标 Trainer 配置的 accelerator、fsdp_config 和 training 三节，保留其他字段。示例的 4 个算术可行布局中有 2 个超过 12 GiB 预算，另有 1 个原始组合因批量不能整除被排除。导出的 MBS 为 1 和 2，预估含预留分别为 10 和 11 GiB。
+
+- 每个搜索轴可给列表或 `"auto"`。自动从 world 的正因数生成，MBS 用 GBS 的正因数，ETP 取 1。先过原有算术检查。world 上限 4096，GBS 上限 100 万，算术可行数乘 world 不超过 200 万，导出上限 limit 乘 world 不超过 32768。超限先缩小轴范围。
+- 采用均匀层切分、KV heads 均分且不复制、SP 需要 TP 大于 1 的保守策略。每种实际输入长度必须整除到 CP 和对齐粒度，启用 SP 时额外按 TP 切。需自行核验实际 packing、padding、mask 和位置语义。专家数据并行度为 world / PP / EP，必须能被 edp_shard_size 整除。
+- 拓扑用 rank_nodes 的下标表示全局 rank，值是节点标识。三个行优先视图依次为 (PP, DP, CP, TP)、(PP, FSDP 副本, FSDP 分片, TP)、(PP, EDP 副本, EDP 分片, EP)。保留 DP 副本数，FSDP 分片数取布局 dp_shard × CP。groups 按轴列出所有成员列表，单元素组也保留。同一 rank 在每个轴只出现一次。
+- require_local 中任一轴有跨节点组即排除，空列表只统计。先按各轴跨节点组数之和升序，再按预估显存和理想空泡升序，最多输出 limit 个。candidate_count 是截断前数量。组数只表示跨节点范围，不反映链路带宽、消息大小或实测性能。
+
+### 核对显存账目
+
+使用每设备可用容量的最小值。参数量是全模型互斥的 dense 和 routed expert 两部分。state_bytes_per_param 包含权重、梯度和优化器状态，假设全部按对应组均匀分片。dense 除以 PP × TP × FSDP 分片，expert 除以 PP × EP × EDP 分片。激活字节估算用最长输入 / CP × MBS × min(PP, 每次更新微批数) × 每段层数 × 每 token 每层激活字节。按非交错 1F1B 估算，不提前计入 SP 节省。
+
+用同模型、精度和重计算策略的历史峰值校准系数。workspace_gib 覆盖临时聚合、路由、通信和非均匀层开销，reserve_gib 留给碎片及误差。required 包含两者，headroom 为容量减 required。估算不足以保证不会 OOM，实际以最坏 rank 峰值为准。
+
+### 复核解析器与组成员
+
+默认状态为 `requires_parser_and_groups`。在目标版本独立解析合并后的配置，并从已有框架记录按上述顺序整理各轴成员，保留组内 rank 顺序。将以下五项写入同一个 JSON，运行 `python3 -m autoresearch.performance parallel-plan "$input" --evidence evidence.json`。
+
+| 字段 | 来源 |
+| --- | --- |
+| revision、input_sha256 | 核对框架版本与原计划输入摘要 |
+| parser_accepted | 解析器成功时的布尔值 true |
+| config | 从解析后的有效配置中提取补丁对应字段 |
+| groups | 目标框架实际组成员，轴名和顺序与计划格式一致 |
+
+只有完全匹配的候选才标记为 `parser_and_groups_matched`。不能将计划输出当作观察证据。工具不会调用目标框架，也不能证明证据来源。没有独立记录时保留待验证状态，禁止据此宣称已通过短跑。

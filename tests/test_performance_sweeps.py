@@ -8,8 +8,10 @@ from pathlib import Path
 import pytest
 
 from autoresearch.common.json_io import read_json
+from autoresearch.performance.logs import serving_log, training_log
 from autoresearch.performance.onboarding import check_model
 from autoresearch.performance.parallel import search_layouts
+from autoresearch.performance.planning import plan_layouts
 from autoresearch.performance.serving.sweep import screen_serving
 from autoresearch.performance.updates import summarize_training_sweep
 
@@ -27,6 +29,9 @@ def template(name):
     ("command", "expected"),
     [
         ("parallel-search", "candidates"),
+        ("parallel-plan", "plans"),
+        ("training-log", "updates"),
+        ("serving-log", "requests"),
         ("training-sweep", "runs"),
         ("serving-sweep", "configs"),
         ("model-preflight", "runtime_checks"),
@@ -273,3 +278,173 @@ def test_duplicate_targets_or_consumed_keys(target):
     spec["mappings"].append({"target": target, "sources": ["q.weight"]})
     with pytest.raises(ValueError):
         check_model(spec, config, index)
+
+
+def test_plan_hsdp_and_orthogonal_expert_groups():
+
+    spec = read_json(template("parallel-plan"))
+    result = plan_layouts(spec)
+    plan = result["plans"][0]
+    assert plan["config"]["fsdp_config"] == {"dp_shard_size": 2, "edp_shard_size": 2}
+    assert plan["groups"]["cp"] == [[0, 1], [2, 3], [4, 5], [6, 7]]
+    assert plan["groups"]["pp"] == [[0, 4], [1, 5], [2, 6], [3, 7]]
+    assert plan["groups"]["fsdp_replicate"] == [[0, 2], [1, 3], [4, 6], [5, 7]]
+    assert plan["cross_node_groups"]["pp"] == 4
+    assert plan["memory_gib"]["dense_state"] == 4
+    assert plan["memory_gib"]["expert_state"] == 2
+    assert plan["status"] == "requires_parser_and_groups"
+
+
+def test_auto_divisors_and_rank_permutations():
+    spec = read_json(template("parallel-plan"))
+    result = plan_layouts(spec)
+    assert [p["layout"]["mbs"] for p in result["plans"]] == [1, 2]
+    assert result["rejected_by_first_reason"] == {
+        "non_integral_micro_batches": 1,
+        "memory_budget": 2,
+    }
+    spec["topology"]["rank_nodes"] = ["A", "B"] * 4
+    result = plan_layouts(spec)
+    assert result["status"] == "no_candidate"
+    assert result["rejected_by_first_reason"]["nonlocal_group"] == 2
+    spec["topology"]["require_local"] = []
+    plan = plan_layouts(spec)["plans"][0]
+    assert plan["cross_node_groups"]["ep"] == 4
+    assert plan["cross_node_groups"]["pp"] == 0
+    for partition in plan["groups"].values():
+        assert sorted(rank for group in partition for rank in group) == list(range(8))
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("layers", 7, "uneven_pipeline_layers"),
+        ("sequence_lengths", [4095], "variable_length_alignment"),
+        ("edp_shard_size", 3, "edp_shard_mismatch"),
+        ("sequence_parallel", True, "sequence_parallel_requires_tp"),
+    ],
+)
+def test_framework_rejections(field, value, reason):
+    spec = read_json(template("parallel-plan"))
+    spec["model"][field] = value
+    report = plan_layouts(spec)
+    assert not report["plans"]
+    assert report["rejected_by_first_reason"][reason] == 4
+
+
+def test_parser_evidence_is_bound_to_inputs_and_rank_order():
+    spec = read_json(template("parallel-plan"))
+    plan = plan_layouts(spec)["plans"][0]
+    evidence = {key: plan[key] for key in ("input_sha256", "config", "groups")}
+    evidence.update(revision=spec["revision"], parser_accepted=True)
+    first, second = plan_layouts(spec, evidence)["plans"]
+    assert first["status"] == "parser_and_groups_matched"
+    assert second["status"] == "requires_parser_and_groups"
+    with pytest.raises(ValueError, match="acceptance"):
+        plan_layouts(spec, evidence | {"parser_accepted": 1})
+    with pytest.raises(ValueError, match="acceptance"):
+        plan_layouts(spec | {"limit": 1}, evidence)
+    evidence["groups"]["ep"][0].reverse()
+    with pytest.raises(ValueError, match="rank groups"):
+        plan_layouts(spec, evidence)
+
+
+def test_structured_log_units_and_global_ownership():
+    spec = read_json(template("training-log"))
+    run = training_log(spec)
+    assert run["updates"][0]["rank_seconds"] == [0.2, 0.25]
+    assert run["updates"][0]["max_rank_memory_gib"] == 2
+    assert run["wall_seconds"] == 0.25 and run["effective_tokens"] == 512
+    rows = spec["records"]
+    with pytest.raises(ValueError, match="Missing rank"):
+        training_log(spec | {"records": rows[:1]})
+    with pytest.raises(ValueError, match="duplicate rank"):
+        training_log(spec | {"records": rows * 2})
+    rows[0]["global_effective_tokens"] = 1
+    with pytest.raises(ValueError, match="Inconsistent"):
+        training_log(spec)
+    rows[0]["duration_seconds"] = rows[0].pop("duration_ms")
+    with pytest.raises(ValueError, match="fields"):
+        training_log(spec)
+
+
+def test_request_export_keeps_timeouts():
+    spec = read_json(template("serving-log"))
+    result = serving_log(spec)
+    assert result["output_tokens"] == 4 and result["failed_or_timeout_requests"] == 1
+    assert result["requests"][0]["ttft_ms"] == 50
+    assert result["requests"][0]["latency_ms"] == 200
+    spec["records"][1]["latency_seconds"] = 0.3
+    with pytest.raises(ValueError, match="null"):
+        serving_log(spec)
+
+
+def test_generate_all_axes_and_keep_bounded_shortlist():
+    spec = read_json(template("parallel-plan"))
+    spec["search"]["axes"] = dict.fromkeys(spec["search"]["axes"], "auto")
+    spec["limit"] = 2
+    report = plan_layouts(spec)
+    assert report["candidate_count"] > len(report["plans"]) == 2
+    assert report["examined"] == report["candidate_count"] + sum(
+        report["rejected_by_first_reason"].values()
+    )
+    for plan in report["plans"]:
+        row = plan["layout"]
+        assert row["mbs"] * row["dp"] * row["micro_batches_per_update"] == 16
+        assert plan["memory_gib"]["headroom"] >= 0
+        assert (
+            plan["config"]["fsdp_config"]["dp_shard_size"] * row["dp_replicate"]
+            == row["dp"] * row["cp"]
+        )
+    with pytest.raises(ValueError, match="limit"):
+        plan_layouts(spec | {"limit": 4097})
+
+
+def test_profile_and_topology_are_explicit():
+    spec = read_json(template("parallel-plan"))
+    with pytest.raises(ValueError, match="revision"):
+        plan_layouts(spec | {"revision": "main"})
+    spec["topology"]["rank_nodes"][0] = "B"
+    with pytest.raises(ValueError, match="uniform"):
+        plan_layouts(spec)
+
+
+def test_parser_rejects_changed_config_and_null_evidence(tmp_path):
+    spec = read_json(template("parallel-plan"))
+    plan = plan_layouts(spec)["plans"][0]
+    plan["config"]["training"]["micro_batch_size"] = 99
+    evidence = {k: plan[k] for k in ("input_sha256", "groups", "config")}
+    evidence.update(parser_accepted=True, revision=spec["revision"])
+    path = tmp_path / "evidence.json"
+    for value, message in (
+        (None, "evidence object"),
+        (evidence, "matching exported config"),
+    ):
+        path.write_text(json.dumps(value), encoding="utf-8")
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "autoresearch.performance",
+                "parallel-plan",
+                str(template("parallel-plan")),
+                "--evidence",
+                str(path),
+            ],
+            cwd=ROOT,
+            text=True,
+            capture_output=True,
+        )
+        assert result.returncode == 1 and message in result.stderr
+
+
+def test_tp_pp_and_expert_mesh_use_independent_strides():
+    spec = read_json(template("parallel-plan"))
+    spec["search"]["axes"].update(tp=[2], dp_replicate=[1], mbs=[1])
+    spec["model"]["sequence_parallel"] = True
+    plan = plan_layouts(spec)["plans"][0]
+    assert plan["groups"]["tp"] == [[0, 1], [2, 3], [4, 5], [6, 7]]
+    assert plan["groups"]["cp"] == [[0, 2], [1, 3], [4, 6], [5, 7]]
+    assert plan["groups"]["edp_shard"] == plan["groups"]["cp"]
+    spec["model"]["kv_heads"] = 1
+    assert plan_layouts(spec)["rejected_by_first_reason"] == {"uneven_kv_heads": 1}

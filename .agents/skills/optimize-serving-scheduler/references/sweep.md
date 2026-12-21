@@ -10,3 +10,9 @@ python3 -m autoresearch.performance serving-sweep .agents/skills/optimize-servin
 2. `quality` 来自独立质量评测，仅 `passed` 可入选，`unknown` 和 `failed` 都需留档。成功请求同时满足所有启用的 SLO 才计入 goodput。单 token 无 TPOT，在启用 TPOT 门槛时不计为达标。
 3. 达标率的分母为所有请求，含失败与超时。每个点同时满足最小达标率和最大失败率后，按实测 `target_rps` 点的达标请求数/秒排序。同分按标签排序，空列表表示无候选合格。
 4. 示例 candidate 在目标点达标 2 req/s，baseline 为 1 req/s。candidate 在低负载发生超时，超过预设零失败上限，故只复测 baseline。正式实验需扩大样本并复测全曲线，不能按示例样本量解读 p99。
+
+## 转换请求记录
+
+运行 `python3 -m autoresearch.performance serving-log .agents/skills/optimize-serving-scheduler/templates/serving-log.json`。按[脱敏样例](../templates/serving-log.json)从 vLLM-Ascend 客户端导出逐请求记录。vllm-ascend-request-v1 是本仓交换格式，窗口、TTFT 和端到端耗时均以秒计。失败或超时保留唯一 ID 和状态，三项测量填 null。工具将成功请求延迟转为毫秒，沿用 serving 的校验。
+
+将 requests、window_seconds 放入 serving-sweep 的对应 point，另填原始回放 ID 和到达率。人工核对示例的两秒窗口内有一次超时、4 个成功输出 token，成功请求的 TTFT 和端到端延迟分别为 50 和 200 ms。仅有汇总分位数时无法恢复请求明细。
