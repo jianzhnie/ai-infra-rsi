@@ -67,6 +67,29 @@ python3 -m autoresearch.workflow.task_results compare contract.json baseline.jso
 
 [decisions.py](common/decisions.py) 汇总离线比较的判定规则。Benchmark v2、Kernel 融合和量化在已知失败时优先判为 `rejected`。Graph Replay 和推测解码缺少输出一致性证据时返回 `inconclusive`。任务报告比较始终保留人工审核。
 
+## 模型接入与配置筛选
+
+在仓库根目录运行，示例均为合成记录。把模板复制到独立工作目录再填写真实证据。
+
+```bash
+skills=.agents/skills
+model="$skills/onboard-model/templates"
+python3 -m autoresearch.performance model-preflight "$model/model-preflight.json" \
+  --config "$model/config.json" --index "$model/model.safetensors.index.json"
+python3 -m autoresearch.performance parallel-search "$skills/choose-parallel-layout/templates/parallel-search.json"
+python3 -m autoresearch.performance training-sweep "$skills/compute-model-mfu/templates/training-sweep.json"
+python3 -m autoresearch.performance serving-sweep "$skills/optimize-serving-scheduler/templates/serving-sweep.json"
+```
+
+| 输入与规则 | 结果如何使用 |
+| --- | --- |
+| [模型清单](../.agents/skills/onboard-model/SKILL.md) | 检查 `status` 与 `gaps`，键覆盖后验证运行时 |
+| [并行组合](../.agents/skills/choose-parallel-layout/references/search.md) | 对照 `rejected_by_first_reason` 与样例，按实际进程组验证候选 |
+| [训练更新](../.agents/skills/compute-model-mfu/references/sweep.md) | 逐步取最慢 rank，汇总有效吞吐与 MFU，按 `blocked_by` 排查 |
+| [推理回放](../.agents/skills/optimize-serving-scheduler/references/sweep.md) | 全曲线过关后按目标点 goodput 排复测顺序 |
+
+退出码非零表示参数、输入或计算出错。有效报告仍可能是 `blocked`、`no_candidate` 或空 `retest_order`，调用方要读取 JSON 后决定下一步。复测排序仅用于分配验证预算。
+
 ## 离线性能分析
 
 工作流与性能分析命令通过 [json_io.py](common/json_io.py) 读写 UTF-8 JSON。输入拒绝重复键和非有限数值，JSONL 解析错误包含文件路径与行号。计算结果含非有限数值时，命令返回失败，避免输出无效 JSON。

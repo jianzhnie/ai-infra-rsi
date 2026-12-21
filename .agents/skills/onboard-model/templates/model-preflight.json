@@ -1,0 +1,9 @@
+{
+  "model_revision": "toy-model-v1",
+  "framework_revision": "toy-loader-v1",
+  "mode": "serving",
+  "architecture": "ToyForCausalLM",
+  "expected_config": {"hidden_size": 512, "num_attention_heads": 8, "num_key_value_heads": 2},
+  "target_keys": ["embed.weight", "qkv.weight"],
+  "mappings": [{"target": "qkv.weight", "sources": ["q.weight", "k.weight", "v.weight"]}]
+}

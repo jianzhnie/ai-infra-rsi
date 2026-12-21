@@ -14,6 +14,7 @@
 
 ## 模板与调研
 
+- [训练与推理优化调研及路线图](infra-optimization-roadmap.md)覆盖模型接入、并行搜索和实测复核。
 - [训练优化任务模板](templates/training-optimization-task.md)：固定 workload、授权、预算和验收。
 - [性能场景模板](templates/performance-scenario.json)：结构化场景路由输入。
 - [调研与来源](research.md)：上游快照、采用结论及未实现 Runtime 的边界。

@@ -1,0 +1,35 @@
+{
+  "workload_id": "synthetic-open-loop-v1",
+  "target_rps": 2,
+  "min_attainment": 0.5,
+  "max_failure_ratio": 0,
+  "slo": {"max_ttft_ms":50,"max_tpot_ms":20,"max_latency_ms":200},
+  "configs": [
+    {
+      "label":"baseline","quality":"passed",
+      "points":[
+        {"replay_id":"light","arrival_rate_rps":1,"window_seconds":2,"requests":[
+          {"request_id":"a","status":"success","ttft_ms":20,"latency_ms":80,"output_tokens":5},
+          {"request_id":"b","status":"success","ttft_ms":20,"latency_ms":90,"output_tokens":5}
+        ]},
+        {"replay_id":"target","arrival_rate_rps":2,"window_seconds":1,"requests":[
+          {"request_id":"a","status":"success","ttft_ms":20,"latency_ms":90,"output_tokens":5},
+          {"request_id":"b","status":"success","ttft_ms":70,"latency_ms":150,"output_tokens":5}
+        ]}
+      ]
+    },
+    {
+      "label":"candidate","quality":"passed",
+      "points":[
+        {"replay_id":"light","arrival_rate_rps":1,"window_seconds":2,"requests":[
+          {"request_id":"a","status":"success","ttft_ms":20,"latency_ms":80,"output_tokens":5},
+          {"request_id":"b","status":"timeout","ttft_ms":null,"latency_ms":null,"output_tokens":null}
+        ]},
+        {"replay_id":"target","arrival_rate_rps":2,"window_seconds":1,"requests":[
+          {"request_id":"a","status":"success","ttft_ms":20,"latency_ms":80,"output_tokens":5},
+          {"request_id":"b","status":"success","ttft_ms":30,"latency_ms":95,"output_tokens":5}
+        ]}
+      ]
+    }
+  ]
+}

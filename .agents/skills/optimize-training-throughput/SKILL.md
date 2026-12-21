@@ -12,7 +12,7 @@ license: Apache-2.0
 - **工作流程**：contract→discovery/配置 schema 与模型原生路径预检→MFU/whole-update baseline→finding→专项候选→语义/生命周期→matched A/B→独立复测。
 - **验证**：正确性先于性能，报告有效 token、MFU、step、内存和 loss/grad；真实 T01 未执行时标 not_run。
 - **交付证据**：契约、环境、Benchmark v2、findings、实验账本、Validation Report 和 rollback；人工审查后采用。
-- **组合依赖**：`define-performance-contract`, `discover-training-system`, `compute-model-mfu`, `profile-whole-update`, `diagnose-performance-bottleneck`, `run-bounded-optimization-loop`, `verify-training-semantics`, `validate-training-lifecycle`, `optimize-pipeline-schedule`, `optimize-context-parallel`, `optimize-graph-execution`, `optimize-precision-and-quantization`, `compare-performance-runs`
+- **组合依赖**：`define-performance-contract`, `onboard-model`, `discover-training-system`, `choose-parallel-layout`, `compute-model-mfu`, `profile-whole-update`, `diagnose-performance-bottleneck`, `run-bounded-optimization-loop`, `verify-training-semantics`, `validate-training-lifecycle`, `optimize-pipeline-schedule`, `optimize-context-parallel`, `optimize-graph-execution`, `optimize-precision-and-quantization`, `compare-performance-runs`
 <!-- END LOCAL CONTRACT -->
 
 # Optimize training throughput
@@ -20,6 +20,8 @@ license: Apache-2.0
 ## 输入与前置条件
 
 需要目标 checkout、已验证启动入口、模型/数据/config revisions、设备授权、允许修改、预算和固定验收。先读取目标任务指令；缺少 baseline 或关键能力时停止受影响实验。
+
+新模型先用 `onboard-model` 核对加载器。并行搜索时按 `choose-parallel-layout` 预筛，复测时用 `compute-model-mfu` 对齐各布局的完整更新。
 
 ## 组合工作流
 

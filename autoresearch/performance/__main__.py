@@ -4,9 +4,38 @@ import argparse
 from pathlib import Path
 
 from autoresearch.common.json_io import print_json, read_json
-from autoresearch.performance import kernels, rl, serving, training
+from autoresearch.performance import (
+    kernels,
+    onboarding,
+    parallel,
+    rl,
+    serving,
+    training,
+    updates,
+)
+from autoresearch.performance.serving.sweep import screen_serving
 
 COMMANDS = {
+    "parallel-search": (
+        parallel.search_layouts,
+        "parallel search",
+        "Screen dense and MoE parallel layouts.",
+    ),
+    "training-sweep": (
+        updates.summarize_training_sweep,
+        "training sweep",
+        "Compare matched complete updates.",
+    ),
+    "serving-sweep": (
+        screen_serving,
+        "serving sweep",
+        "Screen configurations across matched request replays.",
+    ),
+    "model-preflight": (
+        onboarding.check_model,
+        "model manifest",
+        "Audit HF config and checkpoint key mappings.",
+    ),
     "mfu": (training.compute_utilization, "MFU ledger", "Compute model MFU/HFU."),
     "context-parallel": (
         training.summarize_context_parallel,
@@ -87,6 +116,9 @@ def make_parser() -> argparse.ArgumentParser:
         command = subparsers.add_parser(name, help=description, description=description)
         command.add_argument("input", type=Path, help="JSON input records")
         command.set_defaults(handler=handler, label=label)
+        if name == "model-preflight":
+            command.add_argument("--config", type=Path, required=True)
+            command.add_argument("--index", type=Path, required=True)
         if name == "serving":
             command.add_argument("--window-seconds", type=float, required=True)
             command.add_argument("--slo", type=Path, required=True)
@@ -98,7 +130,9 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         record = read_json(args.input)
-        if args.command == "serving":
+        if args.command == "model-preflight":
+            result = args.handler(record, read_json(args.config), read_json(args.index))
+        elif args.command == "serving":
             slo = read_json(args.slo)
             result = args.handler(record, args.window_seconds, slo)
         else:

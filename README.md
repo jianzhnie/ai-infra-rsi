@@ -19,6 +19,8 @@
 
 ## 性能优化入口
 
+[训练与推理优化调研及路线图](docs/infra-optimization-roadmap.md)汇总上游实践、项目优先级和 Ascend 910C 验收计划。[离线示例](autoresearch/README.md#模型接入与配置筛选)可直接检查模型映射、并行组合、训练 MFU 和多负载推理表现。
+
 | 任务 | 组合入口 | 主要交付 |
 | --- | --- | --- |
 | 训练吞吐/MFU | [optimize-training-throughput](.agents/skills/optimize-training-throughput/SKILL.md) | 完整 update、有效 tokens/s、MFU、数值与内存证据 |

@@ -122,3 +122,30 @@ def test_invalid_scenario_names_raise_validation_errors(field, invalid) -> None:
     value[field] = invalid
     with pytest.raises(ValueError, match=field):
         route_scenario(value)
+
+
+@pytest.mark.parametrize(
+    ("domain", "symptoms", "expected"),
+    [
+        (
+            "training",
+            ["low_mfu", "parallel_search", "model_onboarding"],
+            ["onboard-model", "choose-parallel-layout"],
+        ),
+        ("serving", ["model_onboarding", "serving_sweep"], ["onboard-model"]),
+        ("training", ["parallel_search"], ["choose-parallel-layout"]),
+    ],
+)
+def test_preflight_routes_precede_baseline(domain, symptoms, expected):
+    case = scenario(domain)
+    case["symptoms"] = symptoms
+    result = route_scenario(case)
+    phases = result["phases"]
+    assert phases["preflight"] == expected
+    assert list(phases).index("preflight") < list(phases).index("baseline")
+    assert not set(expected).intersection(phases["specialists"])
+    assert result["next_action"].startswith(
+        "check_model" if "model_onboarding" in symptoms else "screen_parallel"
+    )
+    if domain == "serving":
+        assert "optimize-serving-scheduler" in phases["specialists"]

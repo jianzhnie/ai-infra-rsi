@@ -1,0 +1,8 @@
+{
+  "weight_map": {
+    "embed.weight": "part1.safetensors",
+    "q.weight": "part1.safetensors",
+    "k.weight": "part2.safetensors",
+    "v.weight": "part2.safetensors"
+  }
+}
