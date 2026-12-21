@@ -111,11 +111,14 @@ python3 -m autoresearch.performance serving-sweep "$s/optimize-serving-scheduler
 | P2 · 有设备后 | 910C 端到端基线、短跑与独立复测 | 固定样本和环境，训练报告 loss/grad、吞吐、MFU 与峰值，推理报告质量、达标率、goodput 与尾延迟。保留 OOM、超时和退化点 |
 | P3 · 样本积累后 | 按预算选择下一组实验，归档可复用经验 | 与同预算网格或随机搜索比较，在留出任务上评价达到目标的设备小时、有效候选率、重复失败次数和错误推荐次数 |
 
-### P1 离线交付与未完成验收
+### 离线开发与实测边界
 
-[配置规划](../.agents/skills/choose-parallel-layout/references/search.md)已支持自动生成候选、目标版本静态约束、逐轴组成员、节点映射和显存预算。用 `--evidence` 对照外部解析结果和组成员。当前只验证合成输入，尚未接入真实解析器和运行时组记录。
+命令与输入见[目标解析与预算回放](../autoresearch/README.md#目标解析与预算回放)。
 
-[训练日志](../.agents/skills/compute-model-mfu/references/sweep.md)与[请求日志](../.agents/skills/optimize-serving-scheduler/references/sweep.md)支持本仓定义的脱敏结构化导出。真实采集格式映射及与人工报告交叉验证仍待完成。命令见[工具索引](../autoresearch/README.md#模型接入与配置筛选)。
+- P1 配置。HyperParallel `1cf46869` 的 Trainer 解析器和布局求解器已接受合成计划的两个配置补丁。使用训练示例 train_parallel_offline.yaml，分别覆盖 MBS 1、2。尚无真实组成员与逐 rank 峰值，不能据此认定可运行。
+- P1 记录。已有 HyperParallel 基线日志 baseline_8nodes_20layers_12steps.log 的 12 步共 786432 个记录 token，累计步时 28.91999 秒，预留显存峰值 7.21484 GiB。逐字段独立汇总一致。没有证据将这些 token 全部认定为有效 token。vLLM 详细导出只验证合成样例，真实请求及人工报告仍待核对。
+- P2 复核。可归档失败成本、数值或质量门槛和独立 Benchmark v2 结果。尚未运行 910C 基线和短跑，不报告收益。
+- P3 回放。可按预估合格率与成本建议下一项，按相同限制回放网格和建议顺序。合成数据只验证判定逻辑，预测校准和留出任务比较尚待真实样本。
 
 ### 910C 首轮验证建议
 

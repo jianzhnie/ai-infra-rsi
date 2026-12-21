@@ -46,3 +46,19 @@ python3 -m autoresearch.workflow.experiments experiments.jsonl --budget budget.j
 ## 交付证据
 
 交付完整 JSONL、预算状态、最优候选独立复测、失败原因和回滚说明。预算耗尽或无法验证时如实停止，不循环空跑。
+
+## 预算建议与离线回放
+
+使用[合成示例](templates/replay.json)。forecast 的每个 ID 填入实验前估算的完整秒数和通过全部门槛的概率。只用其他历史任务校准，保留估算版本和证据。固定 device_count，单次候选含筛选和完整独立复核。使用剩余预算，先预留其他必要工作。以下示例只读取文件。
+
+```bash
+demo=.agents/skills/run-bounded-optimization-loop/templates/replay.json
+dir=$(mktemp -d)
+jq 'del(.trials)' "$demo" > "$dir/forecast.json"
+python3 -m autoresearch.workflow.replay "$dir/forecast.json" --forecast-only
+python3 -m autoresearch.workflow.replay "$demo"
+```
+
+- 建议模式拒绝结果字段。优先预算可容纳的候选，按通过概率除以预计秒数降序，同分保持输入顺序。都放不下时 next_candidate 为 null。不要用留出任务结果反填预测。
+- 回放模式将 trials 顺序视为冻结的网格顺序，必须与预测覆盖同一候选集合。只适用固定设备数、串行、成本可按候选独立相加的任务。seconds 是含失败、筛选和复核的实际总占用。oom、timeout 和 failed 的 evidence 填 null，completed 按[复核规则](../compare-performance-runs/SKILL.md)填证据。
+- 两个顺序都按实际成本逐项累计，遇到首次超出次数、设备小时或墙钟预算即停止，不跳过昂贵项。比较 confirmed_per_device_hour，同时查看 not_run、stop_reason 和每项 decision。没有消耗时比率为 null。示例两组都复核通过一个候选，若墙钟缩至 119 秒则仅能完成首项。这是合成回放，不能证明策略在新任务上更好。
