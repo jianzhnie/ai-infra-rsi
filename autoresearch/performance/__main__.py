@@ -5,6 +5,7 @@ from pathlib import Path
 
 from autoresearch.common.json_io import print_json, read_json
 from autoresearch.performance import (
+    hyperparallel,
     kernels,
     logs,
     onboarding,
@@ -18,6 +19,21 @@ from autoresearch.performance import (
 from autoresearch.performance.serving.sweep import screen_serving
 
 COMMANDS = {
+    "hp-parser": (
+        hyperparallel.check_parser,
+        "HyperParallel parser",
+        "Check a trusted YAML with the target parser.",
+    ),
+    "hp-progress": (
+        logs.read_progress,
+        "HyperParallel progress",
+        "Audit HyperParallel callback text.",
+    ),
+    "vllm-details": (
+        logs.audit_vllm,
+        "vLLM details",
+        "Audit detailed bench serve records.",
+    ),
     "training-log": (
         logs.training_log,
         "training log",
@@ -133,6 +149,10 @@ def make_parser() -> argparse.ArgumentParser:
         command = subparsers.add_parser(name, help=description, description=description)
         command.add_argument("input", type=Path, help="JSON input records")
         command.set_defaults(handler=handler, label=label)
+        if name == "hp-parser":
+            command.add_argument("--observed", type=Path)
+            command.add_argument("--yaml", type=Path, required=True)
+            command.add_argument("--index", type=int, default=0)
         if name == "parallel-plan":
             command.add_argument("--evidence", type=Path)
         if name == "model-preflight":
@@ -148,8 +168,14 @@ def main(argv: list[str] | None = None) -> None:
     parser = make_parser()
     args = parser.parse_args(argv)
     try:
+        if args.command == "hp-progress":
+            with args.input.open(encoding="utf-8") as lines:
+                print_json(args.handler(lines))
+            return
         record = read_json(args.input)
-        if args.command == "parallel-plan" and args.evidence:
+        if args.command == "hp-parser":
+            result = args.handler(record, args.yaml, args.index, args.observed)
+        elif args.command == "parallel-plan" and args.evidence:
             evidence = read_json(args.evidence)
             if evidence is None:
                 raise ValueError("Expected evidence object")

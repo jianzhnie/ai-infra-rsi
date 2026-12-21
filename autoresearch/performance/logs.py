@@ -1,5 +1,7 @@
 """Convert versioned, anonymized structured exports to sweep inputs."""
 
+import math
+
 from autoresearch.common.validation import (
     exact_fields,
     finite_number,
@@ -100,4 +102,109 @@ def serving_log(spec):
         "requests": requests,
         "output_tokens": summary["output_tokens"],
         "failed_or_timeout_requests": summary["failed_or_timeout_requests"],
+    }
+
+
+def read_progress(lines):
+    """Read HyperParallel's detailed callback fields, ignoring rounded tqdm text."""
+    rows = []
+    fields = {
+        "performance/step_time": "seconds",
+        "performance/tokens_per_second": "reported_rate",
+        "training/total_loss": "loss",
+        "training/grad_norm": "grad_norm",
+        "memory/device_max_allocated_gb": "allocated_gib",
+        "memory/device_max_reserved_gb": "reserved_gib",
+    }
+    for number, line in enumerate(lines, 1):
+        if "data/step_tokens=" not in line and "| step=" not in line:
+            continue
+        data = {}
+        for word in line.rsplit("|", 1)[-1].split():
+            name, sep, value = word.partition("=")
+            if sep and name in (*fields, "step", "data/step_tokens"):
+                if name in data:
+                    raise ValueError(f"Duplicate {name} on line {number}")
+                data[name] = value
+        exact_fields(
+            data, {*fields, "step", "data/step_tokens"}, f"progress line {number}"
+        )
+        step = nonnegative_integer(int(data["step"]), "step")
+        if rows and step != rows[-1]["step"] + 1:
+            raise ValueError(f"Missing or repeated step before {step}")
+        tokens = nonnegative_integer(
+            int(data["data/step_tokens"]), "tokens", positive=True
+        )
+        row = {
+            label: finite_number(
+                float(data[key]), label, allow_zero=label in ("loss", "grad_norm")
+            )
+            for key, label in fields.items()
+        }
+        if row["allocated_gib"] > row["reserved_gib"]:
+            raise ValueError("Allocated memory exceeds reserved memory")
+        # Callback prints six significant digits for both operands.
+        if not math.isclose(
+            tokens / row["seconds"], row["reported_rate"], rel_tol=1e-5
+        ):
+            raise ValueError(f"Inconsistent throughput at step {step}")
+        rows.append({"step": step, "tokens": tokens, **row})
+    require_list_size(rows, "progress steps", 1)
+    wall = math.fsum(row["seconds"] for row in rows)
+    total = sum(row["tokens"] for row in rows)
+    return {
+        "steps": rows,
+        "reported_tokens": total,
+        "wall_seconds": wall,
+        "tokens_per_second": total / wall,
+        "peak_reserved_gib": max(row["reserved_gib"] for row in rows),
+        "rank_coverage": "unknown",
+    }
+
+
+def audit_vllm(record):
+    """Audit the vLLM bench serve detailed export without retaining prompts/errors."""
+    arrays = ("output_lens", "ttfts", "itls", "errors")
+    if (
+        not isinstance(record, dict)
+        or not {*arrays, "duration", "completed", "total_output_tokens"}
+        <= record.keys()
+    ):
+        raise ValueError("Missing vLLM detailed fields")
+    for key in arrays:
+        require_list_size(record[key], key, 1)
+    count = len(record["errors"])
+    if any(len(record[k]) != count for k in arrays):
+        raise ValueError("Mismatched request counts")
+    tokens = completed = 0
+    ttfts = []
+    for length, first, gaps, error in zip(*(record[k] for k in arrays), strict=True):
+        length = nonnegative_integer(length, "output_lens")
+        if not isinstance(error, str) or not isinstance(gaps, list):
+            raise ValueError("Invalid errors or itls")
+        for gap in gaps:
+            finite_number(gap, "itl", allow_zero=True)
+        finite_number(first, "ttft", allow_zero=True)
+        if error:
+            if length:
+                raise ValueError("Failed request with counted tokens")
+            continue
+        tokens += length
+        completed += 1
+        ttfts.append(first * 1000)
+    if completed != nonnegative_integer(
+        record["completed"], "completed"
+    ) or tokens != nonnegative_integer(
+        record["total_output_tokens"], "total_output_tokens"
+    ):
+        raise ValueError("Request details disagree with summary")
+    duration = finite_number(record["duration"], "duration")
+    return {
+        "requests": count,
+        "failed": count - completed,
+        "completed": completed,
+        "output_tokens": tokens,
+        "output_tokens_per_second": tokens / duration,
+        "mean_ttft_ms": math.fsum(ttfts) / completed if completed else None,
+        "e2e_latency": "unknown",
     }

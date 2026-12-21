@@ -59,3 +59,15 @@ jq -e '.plans[0].config' "$out/plans.json" > "$out/patch.json"
 | groups | 目标框架实际组成员，轴名和顺序与计划格式一致 |
 
 只有完全匹配的候选才标记为 `parser_and_groups_matched`。不能将计划输出当作观察证据。工具不会调用目标框架，也不能证明证据来源。没有独立记录时保留待验证状态，禁止据此宣称已通过短跑。
+
+### 使用目标 Trainer 解析器
+
+在已安装目标依赖的环境中，把可信 HyperParallel checkout 加入 PYTHONPATH。仅对可信 YAML 使用此命令，框架解析会导入 Python 模块。命令核对 Git revision 和 hyper_parallel 目录已跟踪源码的差异，按导出补丁逐字段覆盖 YAML，再调用 load_training_config、ParallelTopologySpec.from_config 和 resolve_parallel_layout。不会初始化分布式进程组。
+
+```bash
+PYTHONPATH="$HP:${PYTHONPATH:-}" python3 -m autoresearch.performance hp-parser \
+  .agents/skills/choose-parallel-layout/templates/parallel-plan.json \
+  --index 0 --yaml "$HP/examples/training_demo/qwen3_moe/train_parallel_offline.yaml"
+```
+
+index 从 0 开始。核对原 YAML 摘要及解析后补丁。示例只验证字段和拓扑，另行检查模型、训练策略与实际输入是否适用。未传 `--observed` 时 runtime_groups 保持 not_run。已有独立采集时，可附加 `--observed capture.json`。文件只含 revision、input_sha256、yaml_sha256、config、groups 五项，最后一项来自运行时组成员记录。计划或 YAML 改动、成员不符都应拒绝。matched 只表示输入记录一致。

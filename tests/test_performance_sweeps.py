@@ -8,7 +8,12 @@ from pathlib import Path
 import pytest
 
 from autoresearch.common.json_io import read_json
-from autoresearch.performance.logs import serving_log, training_log
+from autoresearch.performance.logs import (
+    audit_vllm,
+    read_progress,
+    serving_log,
+    training_log,
+)
 from autoresearch.performance.onboarding import check_model
 from autoresearch.performance.parallel import search_layouts
 from autoresearch.performance.planning import plan_layouts
@@ -448,3 +453,66 @@ def test_tp_pp_and_expert_mesh_use_independent_strides():
     assert plan["groups"]["edp_shard"] == plan["groups"]["cp"]
     spec["model"]["kv_heads"] = 1
     assert plan_layouts(spec)["rejected_by_first_reason"] == {"uneven_kv_heads": 1}
+
+
+def test_hyperparallel_console_crosscheck():
+    line = (
+        "Training: 1 | step=4 data/step_tokens=128 performance/step_time=0.5 "
+        "performance/tokens_per_second=256 training/total_loss=2 training/grad_norm=0 "
+        "memory/device_max_allocated_gb=1 memory/device_max_reserved_gb=2"
+    )
+    result = read_progress(["header", line])
+    assert result["tokens_per_second"] == 256
+    with pytest.raises(ValueError, match="step"):
+        read_progress([line, line])
+    with pytest.raises(ValueError, match="throughput"):
+        read_progress([line.replace("=256", "=25")])
+
+
+def test_vllm_detail_summary_and_redaction():
+    record = {
+        "completed": 1,
+        "total_output_tokens": 2,
+        "duration": 2.0,
+        "output_lens": [2, 0],
+        "ttfts": [0.05, 0.0],
+        "itls": [[0.1], []],
+        "errors": ["", "private"],
+        "generated_texts": ["private", ""],
+    }
+    result = audit_vllm(record)
+    assert result["mean_ttft_ms"] == 50
+    assert result["failed"] == 1 and result["output_tokens_per_second"] == 1
+    assert "private" not in json.dumps(result)
+    with pytest.raises(ValueError, match="counts"):
+        audit_vllm(record | {"errors": [""]})
+    with pytest.raises(ValueError, match="disagree"):
+        audit_vllm(record | {"total_output_tokens": 3})
+
+
+def test_native_parser_bounds_before_optional_import(tmp_path):
+    from autoresearch.performance.hyperparallel import check_parser
+
+    with pytest.raises(ValueError, match="index"):
+        check_parser(read_json(template("parallel-plan")), tmp_path / "missing.yaml", 2)
+
+
+def test_observed_mesh_must_match_parsed_placement_and_yaml():
+    from autoresearch.performance.hyperparallel import verify_groups
+
+    spec = read_json(template("parallel-plan"))
+    plan = plan_layouts(spec)["plans"][0]
+    common = {
+        "revision": spec["revision"],
+        "input_sha256": plan["input_sha256"],
+        "config": plan["config"],
+        "yaml_sha256": "a" * 64,
+    }
+    receipt = {**common, "parser_accepted": True}
+    observed = {**common, "groups": plan["groups"]}
+    assert verify_groups(spec, receipt, observed) == "matched"
+    with pytest.raises(ValueError, match="receipt"):
+        verify_groups(spec, receipt, observed | {"yaml_sha256": "b" * 64})
+    observed["groups"]["dp"][0].reverse()
+    with pytest.raises(ValueError, match="rank groups"):
+        verify_groups(spec, receipt, observed)
