@@ -77,6 +77,9 @@ model="$skills/onboard-model/templates"
 python3 -m autoresearch.performance model-preflight "$model/model-preflight.json" \
   --config "$model/config.json" --index "$model/model.safetensors.index.json"
 python3 -m autoresearch.performance parallel-search "$skills/choose-parallel-layout/templates/parallel-search.json"
+python3 -m autoresearch.performance parallel-plan "$skills/choose-parallel-layout/templates/parallel-plan.json"
+python3 -m autoresearch.performance training-log "$skills/compute-model-mfu/templates/training-log.json"
+python3 -m autoresearch.performance serving-log "$skills/optimize-serving-scheduler/templates/serving-log.json"
 python3 -m autoresearch.performance training-sweep "$skills/compute-model-mfu/templates/training-sweep.json"
 python3 -m autoresearch.performance serving-sweep "$skills/optimize-serving-scheduler/templates/serving-sweep.json"
 ```

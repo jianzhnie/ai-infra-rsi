@@ -1,0 +1,26 @@
+{
+  "revision": "1cf468691e80dee6249afee2f3851b59c071d8ac",
+  "search": {
+    "world_size": 8, "ranks_per_node": 4,
+    "global_batch_size": 16, "sequence_length": 4096, "cp_alignment": 2,
+    "attention_heads": 8, "num_experts": 8, "expert_mesh": "stage",
+    "axes": {
+      "tp": [1], "pp": [2], "cp": [2], "dp_replicate": [2],
+      "ep": [2], "etp": [1], "mbs": "auto"
+    }
+  },
+  "model": {
+    "layers": 8, "kv_heads": 4, "sequence_parallel": false,
+    "sequence_lengths": [2048, 4096], "edp_shard_size": 2
+  },
+  "topology": {
+    "rank_nodes": ["A","A","A","A","B","B","B","B"],
+    "require_local": ["tp","ep"]
+  },
+  "memory": {
+    "dense_params": 1073741824, "expert_params": 1073741824,
+    "state_bytes_per_param": 16, "activation_bytes_per_token_layer": 65536,
+    "workspace_gib": 2, "reserve_gib": 1, "capacity_gib": 12
+  },
+  "limit": 3
+}

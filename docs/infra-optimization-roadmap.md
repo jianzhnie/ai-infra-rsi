@@ -111,6 +111,12 @@ python3 -m autoresearch.performance serving-sweep "$s/optimize-serving-scheduler
 | P2 · 有设备后 | 910C 端到端基线、短跑与独立复测 | 固定样本和环境，训练报告 loss/grad、吞吐、MFU 与峰值，推理报告质量、达标率、goodput 与尾延迟。保留 OOM、超时和退化点 |
 | P3 · 样本积累后 | 按预算选择下一组实验，归档可复用经验 | 与同预算网格或随机搜索比较，在留出任务上评价达到目标的设备小时、有效候选率、重复失败次数和错误推荐次数 |
 
+### P1 离线交付与未完成验收
+
+[配置规划](../.agents/skills/choose-parallel-layout/references/search.md)已支持自动生成候选、目标版本静态约束、逐轴组成员、节点映射和显存预算。用 `--evidence` 对照外部解析结果和组成员。当前只验证合成输入，尚未接入真实解析器和运行时组记录。
+
+[训练日志](../.agents/skills/compute-model-mfu/references/sweep.md)与[请求日志](../.agents/skills/optimize-serving-scheduler/references/sweep.md)支持本仓定义的脱敏结构化导出。真实采集格式映射及与人工报告交叉验证仍待完成。命令见[工具索引](../autoresearch/README.md#模型接入与配置筛选)。
+
 ### 910C 首轮验证建议
 
 1. **单机。** 从 Qwen3-30B-A3B 或已有可复现实验开始，按实际逻辑 rank 计数。固定 BF16、输入顺序、GBS、序列和负载。记录驱动、CANN、torch_npu、框架 SHA、拓扑与实际执行路径。逐个验证模型加载、单步前反向或增量解码。
