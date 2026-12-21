@@ -169,13 +169,13 @@ python3 -m autoresearch.profile_analyzer rank 0 --profile-dir <trace-dir>
 
 ## Ascend migration
 
-从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。每项有独立 SKILL.md、参考、JSON 输入和验收单。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
+从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。数值基准的四项检查共用 define-accelerator-reference，其余检查各有独立入口。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
 
 在仓库根目录运行以下离线示例。正式任务替换模板中的输入和 revision，并将配置及输出保存在独立任务目录。
 
 ```bash
 python3 -m autoresearch.ascend_migration --help
-python3 -m autoresearch.ascend_migration kernel-correctness .agents/skills/kernel-correctness/templates/config.json > check-result.json
+python3 -m autoresearch.ascend_migration kernel-correctness .agents/skills/define-accelerator-reference/references/kernel-correctness/templates/config.json > check-result.json
 printf '%s\n' '{"revision":"example","required":["kernel-correctness"],"results":{"kernel-correctness":"check-result.json"}}' > report-input.json
 python3 -m autoresearch.ascend_migration migration-report report-input.json --markdown > report.md
 ```

@@ -1,21 +1,27 @@
 # Ascend 迁移验收与报告
 
-按任务选择下列入口。左列为可独立调用的专项 Skill，右侧给出关联的上层流程。依赖的专项只在命中时加载。
+按任务选择下列入口。左列是 CLI 子命令。数值基准的四个子命令共用 [define-accelerator-reference](../../define-accelerator-reference/SKILL.md)，其余命令各有专项入口。
+
+## 运行约定
+
+复制所选模板到独立任务目录，替换示例数据，保持各步 revision 一致。在仓库根目录执行命令，传入实际配置路径，分别保存 JSON、stderr 和退出码。0 表示本步完成，1 表示输入错误或检查失败，仅当 JSON 状态为 `not_run` 时，退出码 2 表示缺测。命令行参数解析失败也可能返回 2。无有效 JSON 时先排查输入与启动日志。torchrun 还需核对各节点退出码与全局结果。
+
+## 专项索引
 
 | 专项入口 | 关联流程 | 必留证据 |
 | --- | --- | --- |
 | [gpu-dependency-audit](../../gpu-dependency-audit/SKILL.md) | port-infra-to-ascend | 源码位置、调用链、替代路径 |
 | [ascend-environment-check](../../ascend-environment-check/SKILL.md) | port-infra-to-ascend | 配套版本、rank 映射 |
 | [ascend-capability-check](../../ascend-capability-check/SKILL.md) | port-infra-to-ascend | A3/A5 分开的运行探针 |
-| [algorithm-extraction](../../algorithm-extraction/SKILL.md) | define-accelerator-reference | 公式与不变量 |
-| [reference-implementation](../../reference-implementation/SKILL.md) | define-accelerator-reference | 独立输入输出、哈希 |
+| [algorithm-extraction](../../define-accelerator-reference/references/algorithm-extraction/references/guide.md) | define-accelerator-reference | 公式与不变量 |
+| [reference-implementation](../../define-accelerator-reference/references/reference-implementation/references/guide.md) | define-accelerator-reference | 独立输入输出、哈希 |
 | [pytorch-to-ascend](../../pytorch-to-ascend/SKILL.md) | port-framework-to-ascend | 插件、图执行和回退 |
 | [triton-to-ascend](../../triton-to-ascend/SKILL.md) | port-kernel-to-ascend | grid、编译产物 |
 | [cuda-to-ascendc](../../cuda-to-ascendc/SKILL.md) | port-kernel-to-ascend | tiling、流水依赖 |
 | [nccl-to-hccl](../../nccl-to-hccl/SKILL.md) | port-communication-to-ascend | 组序和收发矩阵 |
 | [shmem-migration](../../shmem-migration/SKILL.md) | port-communication-to-ascend | 可见性、远端完成 |
-| [kernel-correctness](../../kernel-correctness/SKILL.md) | define-accelerator-reference | 尾块和数值 |
-| [backward-validation](../../backward-validation/SKILL.md) | define-accelerator-reference | dX、dW、路由梯度 |
+| [kernel-correctness](../../define-accelerator-reference/references/kernel-correctness/references/guide.md) | define-accelerator-reference | 尾块和数值 |
+| [backward-validation](../../define-accelerator-reference/references/backward-validation/references/guide.md) | define-accelerator-reference | dX、dW、路由梯度 |
 | [distributed-validation](../../distributed-validation/SKILL.md) | port-communication-to-ascend | 守恒、拖尾、恢复 |
 | [ascend-profiling](../../ascend-profiling/SKILL.md) | ascend-profiler-analysis | 原始时间线和瓶颈 |
 | [kernel-autotuning](../../kernel-autotuning/SKILL.md) | ascend-kernel-optimization | 候选、预算、淘汰原因 |

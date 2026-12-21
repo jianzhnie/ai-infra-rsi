@@ -216,11 +216,42 @@ def render_catalog(root: Path = ROOT) -> str:
         "",
         "按[任务路由](skills.md)选择入口。状态表示维护阶段，设备、客户端与性能结论需另查验证记录。",
         "",
-        "| Skill | 类型 | 状态 | 适用任务 | 任务边界 | 上游 |",
-        "| --- | --- | --- | --- | --- | --- |",
     ]
     workflows = []
-    for entry in sorted((root / SKILLS).glob("*/SKILL.md")):
+    entries = (root / SKILLS).glob("*/SKILL.md")
+
+    def order(entry):
+        contract = contracts[entry.parent.name]
+        domain = contract.get("domain", "其他")
+        if (
+            not isinstance(domain, str)
+            or not domain
+            or not domain.isprintable()
+            or domain != domain.strip()
+            or domain in {"Workflow 依赖", "上游参考", "专项文档参考", "署名与许可"}
+        ):
+            raise ValueError(f"Invalid domain for {entry.parent.name}: {domain!r}")
+        return (
+            domain,
+            contract.get("kind") != "workflow",
+            entry.parent.name,
+        )
+
+    current = None
+    for entry in sorted(entries, key=order):
+        domain = order(entry)[0]
+        if domain != current:
+            if current is not None:
+                lines.append("")
+            lines.extend(
+                [
+                    f"## {domain}",
+                    "",
+                    "| Skill | 类型 | 状态 | 适用任务 | 任务边界 | 上游 |",
+                    "| --- | --- | --- | --- | --- | --- |",
+                ]
+            )
+            current = domain
         try:
             metadata = parse_metadata(entry.read_text())
         except (ValueError, yaml.YAMLError) as error:

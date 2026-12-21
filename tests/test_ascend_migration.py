@@ -12,8 +12,19 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
 
 
+def task_dir(skill):
+    if skill in {
+        "algorithm-extraction",
+        "reference-implementation",
+        "kernel-correctness",
+        "backward-validation",
+    }:
+        return SKILLS / "define-accelerator-reference/references" / skill
+    return SKILLS / skill
+
+
 def config(skill):
-    return json.loads((SKILLS / skill / "templates/config.json").read_text())
+    return json.loads((task_dir(skill) / "templates/config.json").read_text())
 
 
 @pytest.mark.parametrize("skill", sorted(m.TASKS))
@@ -21,8 +32,23 @@ def test_templates(skill, monkeypatch):
     monkeypatch.chdir(ROOT)
     monkeypatch.setitem(sys.modules, "torch", None)
     monkeypatch.setattr(m.importlib.metadata, "version", lambda name: "test")
-    for file in ("SKILL.md", "references/guide.md", "templates/acceptance.md"):
-        assert (SKILLS / skill / file).read_text().strip()
+    folder = task_dir(skill)
+    owner = folder if folder.parent == SKILLS else folder.parent.parent
+    entry = (owner / "SKILL.md").read_text()
+    index = (SKILLS / "port-infra-to-ascend/references/acceptance.md").read_text()
+    assert index.count(f"| [{skill}](") == 1
+    if folder != owner:
+        assert not (SKILLS / skill).exists()
+        for resource in (
+            "references/guide.md",
+            "templates/config.json",
+            "templates/acceptance.md",
+        ):
+            assert f"](references/{skill}/{resource})" in entry
+    else:
+        assert f"autoresearch.ascend_migration {skill} case.json" in entry
+    for file in ("references/guide.md", "templates/acceptance.md"):
+        assert (folder / file).read_text().strip()
     result = m.run(skill, config(skill))
     assert result["skill"] == skill
     expected = (

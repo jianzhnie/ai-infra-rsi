@@ -23,7 +23,7 @@ description: 统筹 GPU 工程向昇腾迁移的依赖、环境、语义和验�
 
 ### 专项工具
 
-从[17 个专项入口](references/acceptance.md)选取所需检查。先冻结 revision 和必测清单，再按各目录模板执行。汇总入口为 [migration-report](../migration-report/SKILL.md)。
+从[17 个迁移子命令](references/acceptance.md)选取所需检查。先冻结 revision 和必测清单，再按各目录模板执行。汇总入口为 [migration-report](../migration-report/SKILL.md)。
 
 1. 从训练或服务入口追到构建、注册、运行和反向。用 `rg -n 'torch\.cuda|\.cuda\(|CUDAExtension|CUDA_HOME|nvcc|sm_[0-9]+|cublas|cudnn|cutlass|__shfl|__syncthreads|cp\.async|inline_asm|num_warps|nccl|nvshmem|ibgda' .` 初筛，再查动态导入、间接依赖、生成代码和硬编码设备。逐处记录文件行号、调用方、依赖语义、复用/替换/重写/阻塞及验证用例。
 2. 对照[设备矩阵](../../../docs/backends.md#ascend-910c)和 [TorchNPU 配套表](https://github.com/Ascend/pytorch/blob/master/COMPATIBILITY.en.md)。记录 OS、芯片与 die、互联、驱动、固件、CANN、算子包、PyTorch、torch_npu、编译器和插件版本。按芯片 × dtype × shape × 模式记录声明、编译、运行三个证据。核对实际 worker 绑定，不能以包可导入推断算子可用。

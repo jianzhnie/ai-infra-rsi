@@ -241,3 +241,31 @@ def test_all_sources_require_pinned_links_even_for_multi_source_skill(tmp_path):
     )
     with pytest.raises(ValueError, match="pinned"):
         render_catalog(tmp_path)
+
+
+def test_catalog_groups_every_entry_by_domain():
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    contracts = json.loads((root / ".agents/local-skill-contracts.json").read_text())
+    catalog = render_catalog(root)
+    for name, contract in contracts.items():
+        section = catalog.split(f"## {contract['domain']}\n", 1)[1].split("\n## ", 1)[0]
+        link = f"](../.agents/skills/{name}/SKILL.md)"
+        assert section.count(link) == catalog.count(link) == 1
+
+
+@pytest.mark.parametrize(
+    "domain", [None, "", "  ", "上游参考", "Workflow 依赖", "a\n## b", 2]
+)
+def test_invalid_catalog_domain_cannot_break_regeneration(tmp_path, domain):
+    fixture(tmp_path)
+    path = tmp_path / OUTPUT
+    path.parent.mkdir()
+    path.write_text("# Skill 清单\n\n## 上游参考\n")
+    contracts = tmp_path / ".agents/local-skill-contracts.json"
+    data = json.loads(contracts.read_text())
+    data["example"]["domain"] = domain
+    contracts.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match="domain"):
+        render_catalog(tmp_path)
