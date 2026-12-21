@@ -9,7 +9,7 @@ license: Apache-2.0
 
 - **适用范围**：从模型 FLOPs 账本、有效 token、完整 update 和设备峰值计算模型 MFU/HFU；不等同算子 GEMM 利用率。
 - **输入与前置条件**：模型结构/dtype、并行布局、有效 token、墙钟窗口、设备数和峰值来源完整；缺失时输出 unknown。
-- **工作流程**：dense、MoE、长序列分别记账；MFU 排除重计算额外 FLOPs，HFU 包含实际执行 FLOPs。
+- **工作流程**：dense、MoE、长序列分别记账；MFU 排除重计算额外 FLOPs，HFU 包含实际执行 FLOPs。用 training-sweep 对比相同更新序列的时间加权结果。
 - **验证**：纯 CPU 合成算术覆盖 dense/MoE/长序列/recompute；真实结果须非 profiler benchmark 和实际峰值来源。
 - **交付证据**：FLOPs 账本、有效 token 明细、原始窗口、峰值来源、MFU/HFU 或 unknown，以及全部假设。
 <!-- END LOCAL CONTRACT -->
@@ -40,6 +40,8 @@ python3 -m autoresearch.performance mfu mfu-ledger.json
 理论 FLOPs 是整个测量窗口的有效模型计算，不是峰值，也不含额外重计算；实际 FLOPs 包含重计算且不能低于理论账本。无法可靠计数时设为 null，HFU 输出 unknown。
 
 用合成 dense、MoE、长序列和 recompute 示例做纯 CPU 算术检查，核对单位、设备数、重复 token 与重计算边界。硬件峰值和真实 workload 必须引用实际采集；未运行不能产生实测 MFU。
+
+对比多组同步更新时，按[训练候选复测顺序](references/sweep.md)汇总原始记录。
 
 ## 交付证据
 

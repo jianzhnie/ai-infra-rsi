@@ -4,6 +4,8 @@
 
 ## 共享资源
 
+运行[模型接入与配置筛选示例](../autoresearch/README.md#模型接入与配置筛选)时一并保留对应 Skill 的 `references/`、`templates/` 和同版本的 `autoresearch/`。四个离线命令仅需 Python 3.10+ 标准库，不要求模型权重或设备。
+
 - `AGENTS.md` 是通用开发指令唯一来源，`.agents/skills/` 是 Skills 唯一来源。
 - 本仓 Skill 的使用边界和依赖维护在 `.agents/local-skill-contracts.json`。在仓库根目录运行 `python3 scripts/sync_skills.py`，将契约同步到客户端共享的技能正文与 Skill 清单。
 - 使用带工具的 Skill 时，部署同一版本的 `.agents/` 和 `autoresearch/`，保留两者的同级关系。旧版 Skill 目录中的 `scripts/` 和 `benchmarks/` 路径已迁移，命令见[工具索引](../autoresearch/README.md)。从仓库根目录运行模块命令。

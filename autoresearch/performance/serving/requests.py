@@ -49,6 +49,13 @@ def _validate_slo(slo: dict) -> dict:
 
 
 def summarize_requests(requests: list[dict], window_seconds: float, slo: dict) -> dict:
+    return summarize_with_count(requests, window_seconds, slo)[0]
+
+
+def summarize_with_count(
+    requests: list[dict], window_seconds: float, slo: dict
+) -> tuple[dict, int]:
+    """Preserve the public curve schema and expose the exact passing count to sweeps."""
     window_seconds = finite_number(window_seconds, "window_seconds")
     limits = _validate_slo(slo)
     ttft = []
@@ -112,7 +119,7 @@ def summarize_requests(requests: list[dict], window_seconds: float, slo: dict) -
         "output_tokens_per_second": output_tokens / window_seconds,
         "goodput_requests_per_second": goodput_requests / window_seconds,
         "slo": limits,
-    }
+    }, goodput_requests
 
 
 def _validate_latency_summary(value, label: str) -> None:

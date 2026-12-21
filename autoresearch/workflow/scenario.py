@@ -34,6 +34,9 @@ DIAGNOSIS = {
     "kernel": ["optimize-kernel-end-to-end"],
 }
 SPECIALISTS = {
+    "model_onboarding": [],
+    "parallel_search": ["verify-training-semantics"],
+    "serving_sweep": ["optimize-serving-scheduler", "plan-serving-capacity"],
     "config_invalid": ["discover-training-system", "verify-training-semantics"],
     "low_mfu": ["choose-parallel-layout", "optimize-training-kernels"],
     "oom": ["manage-memory-lifetimes", "recompute-policy"],
@@ -68,6 +71,8 @@ SPECIALISTS = {
 }
 DOMAIN_SYMPTOMS = {
     "training": {
+        "model_onboarding",
+        "parallel_search",
         "config_invalid",
         "low_mfu",
         "oom",
@@ -79,6 +84,8 @@ DOMAIN_SYMPTOMS = {
         "precision_candidate",
     },
     "serving": {
+        "model_onboarding",
+        "serving_sweep",
         "high_ttft",
         "high_tpot",
         "p99",
@@ -148,20 +155,34 @@ def route_scenario(scenario: dict) -> dict:
         for skill in SPECIALISTS[symptom]:
             if skill not in specialists:
                 specialists.append(skill)
+    action = (
+        "collect_diagnostic_evidence_then_select_one_hypothesis"
+        if scenario["has_baseline"]
+        else "collect_matched_baseline"
+    )
+    preflight = []
+    if "model_onboarding" in symptoms:
+        preflight.append("onboard-model")
+        action = "check_model_mapping_then_verify_runtime"
+    if "parallel_search" in symptoms:
+        preflight.append("choose-parallel-layout")
+        if "choose-parallel-layout" in specialists:
+            specialists.remove("choose-parallel-layout")
+        if not scenario["has_baseline"] and "model_onboarding" not in symptoms:
+            action = "screen_parallel_layouts_then_validate_baseline"
     return {
         "scenario_id": scenario["scenario_id"],
         "primary_workflow": WORKFLOWS[domain],
         "phases": {
             "contract": ["define-performance-contract"],
+            **({"preflight": preflight} if preflight else {}),
             "baseline": BASELINES[domain],
             "diagnosis": DIAGNOSIS[domain],
             "specialists": specialists,
             "experiment": ["run-bounded-optimization-loop"],
             "decision": ["compare-performance-runs"],
         },
-        "next_action": "collect_matched_baseline"
-        if not scenario["has_baseline"]
-        else "collect_diagnostic_evidence_then_select_one_hypothesis",
+        "next_action": action,
         "hardware_status": "unknown_requires_actual_capability_discovery",
         "selection_policy": "best_valid_candidate_within_contract_not_guaranteed_global_optimum",
         "budget": budget,

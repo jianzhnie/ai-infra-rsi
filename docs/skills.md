@@ -11,6 +11,7 @@
 | PyTorch 设备与框架插件迁移 | [port-framework-to-ascend](../.agents/skills/port-framework-to-ascend/SKILL.md) | 隔离后端与回退 |
 | NCCL / NVSHMEM 迁移 | [port-communication-to-ascend](../.agents/skills/port-communication-to-ascend/SKILL.md) | 检查计数单位与远端完成 |
 | 训练、RL、推理或多模态行为变更 | [training-inference-change](../.agents/skills/training-inference-change/SKILL.md) | 只读取受影响契约和参考 |
+| 新模型接入 | [onboard-model](../.agents/skills/onboard-model/SKILL.md) | HF 配置、索引、融合键映射与分模式验收 |
 | 完整训练 update / MFU | [optimize-training-throughput](../.agents/skills/optimize-training-throughput/SKILL.md) | 组合入口，按诊断加载专项 |
 | 完整 RL iteration | [profile-rl-iteration](../.agents/skills/profile-rl-iteration/SKILL.md)、[optimize-rl-throughput](../.agents/skills/optimize-rl-throughput/SKILL.md) | accepted samples、freshness、训推一致性 |
 | MoE 系统 | [optimize-moe-system](../.agents/skills/optimize-moe-system/SKILL.md) | dispatch/GEMM/combine、负载与守恒 |
@@ -69,13 +70,15 @@ python3 -m autoresearch.workflow.scenario scenario.json
 
 | domain | 可用 symptoms |
 | --- | --- |
-| training | config_invalid、low_mfu、oom、pp_bubble、long_context、communication_exposed、host_bound、kernel_bound、precision_candidate |
-| serving | high_ttft、high_tpot、p99、low_goodput、kv_pressure、host_bound、capacity_planning、speculative_candidate、precision_candidate |
+| training | model_onboarding、parallel_search、config_invalid、low_mfu、oom、pp_bubble、long_context、communication_exposed、host_bound、kernel_bound、precision_candidate |
+| serving | model_onboarding、serving_sweep、high_ttft、high_tpot、p99、low_goodput、kv_pressure、host_bound、capacity_planning、speculative_candidate、precision_candidate |
 | rl | slow_iteration、rollout_bound、actor_bound、weight_sync、policy_staleness、communication_exposed |
 | moe | expert_imbalance、dispatch_bound、expert_compute_bound、communication_exposed、precision_candidate |
 | kernel | kernel_slow、fusion_candidate、ascend_port、memory_bound、precision_candidate |
 
-路由只生成 Workflow、专项和证据计划，不执行任务。没有 baseline 时先测 baseline；多个症状去重后仍应优先验证关键路径上的一到两个假设。
+新模型使用 `model_onboarding`，可与训练 `parallel_search` 或推理 `serving_sweep` 组合。出现 `preflight` 时先检查模型或布局，再采集可比基线。示例输入和命令见[模型接入与配置筛选](../autoresearch/README.md#模型接入与配置筛选)。
+
+路由只生成 Workflow、专项和证据计划，不执行任务。预检通过且没有 baseline 时先测 baseline；多个症状去重后仍应优先验证关键路径上的一到两个假设。
 
 ## Skill 最小契约
 

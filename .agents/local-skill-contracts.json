@@ -9,7 +9,7 @@
   "choose-parallel-layout": {
     "when_to_use": "选择并行布局、微批次与梯度累积；不用于无关文档/配置任务，不自动启动训练或接入上游 harness。",
     "preconditions": "目标 checkout/revision、输入、资源预算、硬件/框架和预先约定的验收；先读该 Skill 的 UPSTREAM.md，核对上游专用接口和未验证项。",
-    "workflow": "读取 skills/choose-parallel-layout/SKILL.md 和来源；按目标环境适配方法，保留对照与失败记录，不照搬固定阈值。",
+    "workflow": "核对上游适配边界，按目标 mesh 用 parallel-search 筛选，逐项验证进程组、显存、更新语义和实测吞吐。",
     "validation": "逐 rank 内存、进程组合法性、全局 batch 和数据语义不变；完整 update 与数值验证；无环境时列出 not_run/blocked，不以结构验证替代实际结果。",
     "deliverables": "实际命令、双方版本与环境、原始日志/样本、结果与限制、未执行原因；候选改进需人工审查，不自动提交发布。"
   },
@@ -201,7 +201,7 @@
   "compute-model-mfu": {
     "when_to_use": "从模型 FLOPs 账本、有效 token、完整 update 和设备峰值计算模型 MFU/HFU；不等同算子 GEMM 利用率。",
     "preconditions": "模型结构/dtype、并行布局、有效 token、墙钟窗口、设备数和峰值来源完整；缺失时输出 unknown。",
-    "workflow": "dense、MoE、长序列分别记账；MFU 排除重计算额外 FLOPs，HFU 包含实际执行 FLOPs。",
+    "workflow": "dense、MoE、长序列分别记账；MFU 排除重计算额外 FLOPs，HFU 包含实际执行 FLOPs。用 training-sweep 对比相同更新序列的时间加权结果。",
     "validation": "纯 CPU 合成算术覆盖 dense/MoE/长序列/recompute；真实结果须非 profiler benchmark 和实际峰值来源。",
     "deliverables": "FLOPs 账本、有效 token 明细、原始窗口、峰值来源、MFU/HFU 或 unknown，以及全部假设。"
   },
@@ -235,7 +235,7 @@
   },
   "optimize-training-throughput": {
     "kind": "workflow",
-    "requires_skills": ["define-performance-contract", "discover-training-system", "compute-model-mfu", "profile-whole-update", "diagnose-performance-bottleneck", "run-bounded-optimization-loop", "verify-training-semantics", "validate-training-lifecycle", "optimize-pipeline-schedule", "optimize-context-parallel", "optimize-graph-execution", "optimize-precision-and-quantization", "compare-performance-runs"],
+    "requires_skills": ["define-performance-contract", "onboard-model", "discover-training-system", "choose-parallel-layout", "compute-model-mfu", "profile-whole-update", "diagnose-performance-bottleneck", "run-bounded-optimization-loop", "verify-training-semantics", "validate-training-lifecycle", "optimize-pipeline-schedule", "optimize-context-parallel", "optimize-graph-execution", "optimize-precision-and-quantization", "compare-performance-runs"],
     "when_to_use": "固定训练语义与预算下优化完整 update 吞吐/MFU；不用于 Serving-only 或模型质量调优。",
     "preconditions": "目标 checkout、可运行 baseline、模型/数据/配置版本、设备授权、允许修改和固定验收完整。",
     "workflow": "contract→discovery/配置 schema 与模型原生路径预检→MFU/whole-update baseline→finding→专项候选→语义/生命周期→matched A/B→独立复测。",
@@ -267,7 +267,7 @@
   },
   "optimize-inference-serving": {
     "kind": "workflow",
-    "requires_skills": ["define-performance-contract", "benchmark-serving", "diagnose-serving-bottleneck", "optimize-serving-scheduler", "plan-serving-capacity", "optimize-kv-cache", "optimize-graph-execution", "optimize-speculative-decoding", "optimize-precision-and-quantization", "run-bounded-optimization-loop", "compare-performance-runs"],
+    "requires_skills": ["define-performance-contract", "onboard-model", "benchmark-serving", "diagnose-serving-bottleneck", "optimize-serving-scheduler", "plan-serving-capacity", "optimize-kv-cache", "optimize-graph-execution", "optimize-speculative-decoding", "optimize-precision-and-quantization", "run-bounded-optimization-loop", "compare-performance-runs"],
     "when_to_use": "固定质量、负载与资源下优化端到端 SLO goodput；不从局部 kernel 收益宣称服务提速。",
     "preconditions": "有效 serving baseline、SLO/质量门禁、设备授权、预算和回滚路径。",
     "workflow": "contract→benchmark→diagnosis→专项候选→质量/cache/graph 验证→matched A/B→独立复测。",
@@ -346,7 +346,7 @@
   "optimize-serving-scheduler": {
     "when_to_use": "用多到达率实测曲线优化 batching/chunked prefill/preemption/admission；不选择单点或拟合未测容量。",
     "preconditions": "固定负载/SLO/资源，至少两个到达率点的原始请求和汇总，确认调度位于关键路径。",
-    "workflow": "逐点测量→曲线比较→单变量调度候选→全曲线质量/失败检查→最佳观测点独立 A/B。",
+    "workflow": "逐点测量→曲线比较→单变量调度候选→全曲线质量/失败检查→最佳观测点独立 A/B。用 serving-sweep 排除任一负载点越界的配置。",
     "validation": "合成覆盖全失败和零 goodput；真实结果同负载同资源复测，未测容量标 unknown。",
     "deliverables": "原始请求、配置、完整曲线、最佳观测点、失败/质量、独立 A/B 和未测范围。"
   },
@@ -575,5 +575,13 @@
     "workflow": "冻结必测清单，按用例收集证据，核对版本和配置摘要后汇总状态。",
     "validation": "缺项保持 not_run。对绑定配置的多机或 MoE 实测核对各 rank、原始计时与所需长稳时长。日志真实性和启动器退出码另查。",
     "deliverables": "按 required 顺序给出 checks 和 Markdown，保留证据路径、摘要核对状态和缺测原因。"
+  },
+  "onboard-model": {
+    "maintenance_status": "experimental",
+    "when_to_use": "新架构接入训练或推理框架时，核对 HF 配置、分片索引与加载器映射。",
+    "preconditions": "固定源和目标版本，提供 config、weight_map、目标参数名与融合映射。",
+    "workflow": "离线键覆盖检查 → 原生加载路径 → 数值参考 → 训练或推理专项 → 分布式回归。",
+    "validation": "构造漏键、重复、错配和融合映射用例，运行时结果按目标设备另验。",
+    "deliverables": "配置差异、未覆盖键、分片统计、运行时验证清单和未执行原因。"
   }
 }

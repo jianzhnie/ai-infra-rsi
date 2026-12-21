@@ -1,0 +1,26 @@
+{
+  "workload_id": "synthetic-replay-v1",
+  "device_peak_flops_per_second": [1000, 1000],
+  "peak_source": "synthetic arithmetic example only",
+  "memory_limit_gib": 64,
+  "runs": [
+    {
+      "label": "baseline",
+      "semantics": "passed",
+      "updates": [
+        {"update_id":"s1","rank_seconds":[1,2],"effective_tokens":100,"theoretical_model_flops":2000,"max_rank_memory_gib":45},
+        {"update_id":"s2","rank_seconds":[3,1],"effective_tokens":200,"theoretical_model_flops":4000,"max_rank_memory_gib":48},
+        {"update_id":"s3","rank_seconds":[2,1],"effective_tokens":100,"theoretical_model_flops":2000,"max_rank_memory_gib":48}
+      ]
+    },
+    {
+      "label": "candidate",
+      "semantics": "passed",
+      "updates": [
+        {"update_id":"s1","rank_seconds":[1,1.5],"effective_tokens":100,"theoretical_model_flops":2000,"max_rank_memory_gib":54},
+        {"update_id":"s2","rank_seconds":[2.5,1],"effective_tokens":200,"theoretical_model_flops":4000,"max_rank_memory_gib":55},
+        {"update_id":"s3","rank_seconds":[2,1],"effective_tokens":100,"theoretical_model_flops":2000,"max_rank_memory_gib":55}
+      ]
+    }
+  ]
+}

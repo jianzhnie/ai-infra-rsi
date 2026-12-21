@@ -12,10 +12,12 @@ license: Apache-2.0
 - **工作流程**：contract→benchmark→diagnosis→专项候选→质量/cache/graph 验证→matched A/B→独立复测。
 - **验证**：全负载曲线和 goodput 硬约束；I01/vLLM-Ascend 未执行时标 not_run。
 - **交付证据**：契约、原始请求、失败、完整曲线、goodput、质量、账本和 rollback。
-- **组合依赖**：`define-performance-contract`, `benchmark-serving`, `diagnose-serving-bottleneck`, `optimize-serving-scheduler`, `plan-serving-capacity`, `optimize-kv-cache`, `optimize-graph-execution`, `optimize-speculative-decoding`, `optimize-precision-and-quantization`, `run-bounded-optimization-loop`, `compare-performance-runs`
+- **组合依赖**：`define-performance-contract`, `onboard-model`, `benchmark-serving`, `diagnose-serving-bottleneck`, `optimize-serving-scheduler`, `plan-serving-capacity`, `optimize-kv-cache`, `optimize-graph-execution`, `optimize-speculative-decoding`, `optimize-precision-and-quantization`, `run-bounded-optimization-loop`, `compare-performance-runs`
 <!-- END LOCAL CONTRACT -->
 
 # Optimize inference serving
+
+新模型先用 `onboard-model` 核对加载器和缓存语义。多组调度配置从 `benchmark-serving` 采集原始请求，交给 `optimize-serving-scheduler` 逐点比较。
 
 ## 组合工作流
 

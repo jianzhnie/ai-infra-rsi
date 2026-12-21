@@ -1,0 +1,19 @@
+{
+  "world_size": 128,
+  "ranks_per_node": 8,
+  "global_batch_size": 128,
+  "sequence_length": 4096,
+  "cp_alignment": 1,
+  "attention_heads": 32,
+  "num_experts": 128,
+  "expert_mesh": "stage",
+  "axes": {
+    "tp": [1, 2],
+    "pp": [2, 4],
+    "cp": [1, 2],
+    "dp_replicate": [1, 2],
+    "ep": [8, 32, 64],
+    "etp": [1],
+    "mbs": [1, 2, 4]
+  }
+}
