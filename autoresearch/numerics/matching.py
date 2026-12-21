@@ -2,7 +2,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the BSD-style license found in the
-# .agents/skills/training-inference-change/references/torchtitan/LICENSE file.
+# docs/skill-catalog.md file.
 
 """Align operations and compute diagnostic differences once per pair."""
 

@@ -15,4 +15,4 @@ python3 -m autoresearch.profile_analyzer compact trace_directory --merge-pp-rank
 
 PP 顺序优先使用上游 `torchtitan_real_pp` 或 `mesh_pp` 组说明，缺失时回退 global rank 顺序，只有它与 PP 顺序一致时才正确。通信箭头依赖 `PP:<stage><op><microbatch>` 注解；无注解、截断窗口或未匹配箭头不直接说明通信错误，也不能证明真实因果或重叠收益。
 
-默认拒绝已有输出；`--overwrite` 只允许替换输出副本，不能替换输入（包括链接别名）。保留输入与处理命令、版本、摘要及显示限制。来源、许可和本地修正见 [TorchTitan 来源](torchtitan/UPSTREAM.md)。回归使用合成 trace，尚未验证真实 GPU/多节点 trace 或 Perfetto 加载。
+默认拒绝已有输出；`--overwrite` 只允许替换输出副本，不能替换输入（包括链接别名）。保留输入与处理命令、版本、摘要及显示限制。回归使用合成 trace，尚未验证真实 GPU/多节点 trace 或 Perfetto 加载。

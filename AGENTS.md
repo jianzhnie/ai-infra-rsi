@@ -6,12 +6,12 @@
 
 - `.agents/` 只存放说明、配置、许可和静态资源，不放实现代码或指向代码的链接。Skill 工具代码统一维护在 `autoresearch/`。
 - `.agents/README.md`：资源索引；`.agents/roles/`：通用角色源文件。
-- `.agents/skills/`：共享 Skills，保留技能名、署名、许可和附属资源。
+- `.agents/skills/`：共享 Skills，保留发现名、调用限制和附属资源。署名、上游文件与版本集中在 `docs/skill-catalog.md`。
 - `.agents/local-skill-contracts.json`：本仓 Skill 使用契约和依赖的源文件。
 - `.codex/`：Codex 专用角色注册与生成适配。
 - `.claude/`：Claude 专用角色适配、Skills 链接、Hooks、脚本与配置示例。
 - `AGENTS.md`、`CLAUDE.md`、`GEMINI.md`：客户端入口，不复制通用规范正文。
-- `scripts/check.py`：本地与 CI 共用的检查入口；`scripts/sync_skills.py` 统一生成各 Skill 的本仓契约区块和 `docs/skill-catalog.md`。
+- `scripts/check.py`：本地与 CI 共用的检查入口；`scripts/sync_skills.py` 生成各 Skill 的契约区块和清单索引，保留清单的手写来源附录。
 - `autoresearch/`：集中维护本仓 Skill 的可执行代码，目录和命令见 [工具索引](autoresearch/README.md)。
 - `autoresearch/common/`：跨工具共享的 JSON 读写、输入校验、统计与判定规则，只依赖 Python 标准库。领域专用逻辑留在各自模块。
 - `autoresearch/workflow/`：场景路由、实验账本、基准和任务报告。
@@ -31,7 +31,7 @@
 - 生成文件先查找模板和生成命令，修改源文件后重新生成，不直接修补生成结果。
 - 运行时输入校验使用显式异常，不依赖会被 `python -O` 移除的 assert；测试断言沿用现有框架。
 - Python 格式和静态检查以 `pyproject.toml` 为准；Shell 运行语法检查与 shellcheck。
-- 迁移 Skill 时整体移动目录，保留 Frontmatter、来源和相对资源路径。
+- 引入 Skill 时核对完整资源与许可，按 docs/skills.md 的格式改写，保留相对路径和必要声明。
 - 修改 Hooks 或通知时，用隔离测试替换网络、桌面和语音命令。
 - `.claude/settings.example.json` 是可选模板。启用前按目标环境选择 Hook 事件与状态栏；不将其内容自动复制为活动配置。
 - 用户可见的路径、命令或部署方式变化，同步更新 README、部署文档及测试。

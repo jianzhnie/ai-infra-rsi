@@ -162,6 +162,6 @@ Kernel 契约至少明确数学语义、张量约束、边界行为、设备/str
 - [LLM profiler Skill](../.agents/skills/llm-torch-profiler-analysis/SKILL.md)：Kernel 归属、重叠与融合线索。
 - [CUDA Graph trace 整理](../.agents/skills/llm-torch-profiler-analysis/references/cuda-graph-trace.md)：生成显示副本，不改变原始证据。
 
-性能诊断方法参考 [vLLM 固定版本](https://github.com/vllm-project/vllm/blob/3f86db3b2df84dc2e4d10b81da43afad132d66c6/docs/contributing/profiling.md)，编译方法参考 [TorchTitan 固定版本](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/local_compile_perf/SKILL.md)；本仓未据此宣称设备采集或性能收益。
+性能诊断方法参考 [vLLM 固定版本](https://github.com/vllm-project/vllm/blob/3f86db3b2df84dc2e4d10b81da43afad132d66c6/docs/contributing/profiling.md)。编译方法的参考版本见[清单](skill-catalog.md#上游参考)。本仓未据此宣称设备采集或性能收益。
 
 批量评测应为每次运行和每个项目保留稳定 ID、命令、环境、原始结果与失败原因。独立项失败后可以继续，共享环境损坏时停止受影响项并记 blocked；smoke 不能更新完整评测基线，返回 0 不能替代结果完整性检查。

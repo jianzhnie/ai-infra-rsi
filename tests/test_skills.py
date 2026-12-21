@@ -61,6 +61,15 @@ class SkillResourcesTests(unittest.TestCase):
                 self.assertEqual(re.findall(r"^## (.+)$", text, re.M), sections)
                 self.assertNotIn("UPSTREAM.md", text)
 
+    def test_upstream_records_are_centralized(self) -> None:
+        for path in SKILLS.rglob("*"):
+            if path.is_file():
+                self.assertNotIn(
+                    path.name.upper(),
+                    {"UPSTREAM.MD", "LICENSE", "ATTUNE_LICENSE"},
+                    path,
+                )
+
     def test_tool_links_survive_rewrites(self) -> None:
         for name, tools in {
             "kernel-microbenchmark": [

@@ -28,7 +28,7 @@ Offload 与预取检查异步 copy 的完成依赖、buffer 复用、释放与�
 
 内部状态重构保持用户自定义 Hook 的签名、调用参数与返回约定，不让用户为了内部清理增加参数或修改实现。若任务确实需要改变扩展接口，单独说明兼容策略及验证范围。审查已有 Hook 调用和相关测试，确认错误处理、日志及失败可见性没有意外变化。
 
-本节提炼自 [slime 审查偏好](slime/UPSTREAM.md)，不迁入其 README 生态条目保护或重复的薄包装规则。
+
 
 ## 实验、模型接入与训练 Kernel
 
@@ -40,6 +40,6 @@ Offload 与预取检查异步 copy 的完成依赖、buffer 复用、释放与�
 
 训练 Kernel 依次验证独立算子 reference、forward/backward、模型训练对照和独立 benchmark。按受影响路径选择逐层 weights/logits/loss 或等价多步对照，容差需有依据。性能采样、吞吐/延迟和峰值内存单独保存，未复现的单次测量不构成收益证据。
 
-本参考提炼自 Megatron-LM、DeepSpeed、TorchTitan、ms-swift、Liger Kernel 的调研；Unsloth 部分仅采用报告列出的待验证数值风险，不将未经核实的配置当作事实。项目映射见[来源与项目映射](../UPSTREAM.md#调研方法的项目映射)。
 
-后续补充的 mesh、配置与实验边界提炼自 [TorchTitan 固定来源](torchtitan/UPSTREAM.md)，保留 BSD 许可；不将其专用 API 和兼容政策推广为通用约束。
+
+按目标版本核对 mesh、配置和兼容策略。

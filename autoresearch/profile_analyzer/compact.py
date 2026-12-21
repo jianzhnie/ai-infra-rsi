@@ -2,7 +2,7 @@
 # All rights reserved.
 #
 # This source code is licensed under the BSD-style license found in the
-# .agents/skills/llm-torch-profiler-analysis/references/torchtitan/LICENSE file.
+# docs/skill-catalog.md file.
 
 """Compact CUDA-graph replay streams without changing measured GPU slices.
 

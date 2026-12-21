@@ -31,6 +31,6 @@ Kernel 内 `printf` 只在少量合法线程上输出；warp-specialized 代码�
 
 ## 来源
 
-提炼自 FlashInfer [debug-cuda-crash](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/.claude/skills/debug-cuda-crash/SKILL.md)，固定 commit `4d5a6ce322587d247fb192f97a0d23eeba9e3412`。许可见[保留的全文](../.agents/skills/flashinfer-add-cuda-kernel/LICENSE)。不采用“最后一条日志就是故障位置”或“关闭日志必然零开销”的结论；未执行 CUDA 调试验证。
+最后一条日志不足以判定故障位置。关闭调试日志后仍需核对开销，相关方法未在本仓执行 CUDA 验证。
 
 日志导入时机与 graph 统计行为按同版本 [AGENTS.md](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/AGENTS.md) 补充；与旧教程描述不一致时核实目标版本实现。

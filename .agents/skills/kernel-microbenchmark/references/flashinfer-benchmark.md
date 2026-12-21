@@ -8,6 +8,6 @@
 4. 比较相同算子边界。autotuner 的 tactic 计时与公开 benchmark 的计时选择可能独立，不能把某个 timer 环境变量当作所有测量的设置。
 5. 保存原始结果、CSV 与复现命令，报告 baseline/candidate 的绝对耗时、波动、设备及输入规模，再给加速比。
 
-上游支持 testlist、`--output_path` 和 `--generate_repro_command` 等参数；具体命令与当前支持的 routine 见[固定版本教程](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/.claude/skills/benchmark-kernel/SKILL.md)。示例参数不是跨版本稳定 API，生成命令也需检查是否包含全部环境与配置。
+运行前用目标版本帮助核对 testlist、`--output_path` 和 `--generate_repro_command`。检查生成命令是否包含全部环境与配置。
 
-本文选择性提炼计时与结果报告流程；缓存、正确性及多卡方法统一见[主 Skill](../SKILL.md)。许可见 [LICENSE](../LICENSE)，未运行真实 GPU benchmark。
+本文选择性提炼计时与结果报告流程；缓存、正确性及多卡方法统一见[主 Skill](../SKILL.md)。未运行真实 GPU benchmark。
