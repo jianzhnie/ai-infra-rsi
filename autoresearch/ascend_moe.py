@@ -467,9 +467,16 @@ def validate_measurements(plan, result, opts):
         != 2 * plan["cross_node_rows"] * plan["hidden"] * 4
     ):
         raise ValueError("inconsistent MoE performance summary")
+    steps = expected["step_ms"]
     summary = {
         "performance": {
-            key: expected[key] for key in ("p50_ms", "p99_ms", "tokens_per_second")
+            "steps": len(steps),
+            "p50_ms": expected["p50_ms"],
+            "p99_ms": expected["p99_ms"],
+            "p999_ms": linear_percentile(steps, 0.999),
+            "max_ms": expected["max_ms"],
+            "slowest_step": steps.index(expected["max_ms"]),
+            "tokens_per_second": expected["tokens_per_second"],
         }
     }
     if not opts["soak_seconds"]:

@@ -293,6 +293,8 @@ python3 -m autoresearch.ascend_moe_profile analyze "$OUT/eager-profile.json" "$O
 python3 -m autoresearch.ascend_moe_profile analyze "$OUT/graph-profile.json" "$OUT/trace-b-trace" > "$OUT/trace-b.json"
 ```
 
+离线 `migration-report` 对绑定配置且通过校验的 MoE 结果，在 `checks[].performance` 中展示计时步数 `steps`、`p999_ms`（P99.9）、`max_ms` 和 `slowest_step`。最慢步按窗口顺序拼接计时样本后从 0 编号，不含预热，并列时取首次出现的位置。这些诊断字段不改变验收状态。
+
 当短窗口的 P99 随运行大幅波动时，可另做预定的长窗口对照。保留原始判定。下面的配置在一次启动中测量 6 个窗口，每个窗口独立预热、计时 10,000 步。继续用 `run_moe_case A7 eager-long` 和 `run_moe_case B7 graph-long` 等不同任务名，各启动至少三次。为运行时长和结果文件预留资源，按环境调整超时。
 
 ```bash

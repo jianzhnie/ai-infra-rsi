@@ -490,6 +490,13 @@ def test_multinode_report_replays_probe(tmp_path):
     assert report["checks"][0]["soak_ms"] == 3000
     assert "0.383" in report["markdown"]
     assert "0.406" in report["markdown"]
+    perf = report["checks"][0]["performance"]
+    assert perf["steps"] == 10
+    assert perf["p999_ms"] == pytest.approx(0.407847)
+    assert perf["max_ms"] == 0.408
+    assert perf["slowest_step"] == 7
+    assert "P99.9 (ms)" in report["markdown"]
+    assert "0.407847 | 0.408 | 7 |" in report["markdown"]
 
     with pytest.raises(ValueError, match="hostnames"):
         replay(row | {"ranks": [r | {"host": "same"} for r in row["ranks"]]})
@@ -637,7 +644,10 @@ def test_moe_windows_recompute_percentiles_and_validate_resources():
     assert perf["step_ms"] == [2, 1, 1, 1, 2, 10]
     assert perf["p99_ms"] == pytest.approx(9.6)
     row = {"moe": opts, "performance": perf}
-    assert validate_measurements(plan, row, opts)["performance"]["p50_ms"] == 1.5
+    summary = validate_measurements(plan, row, opts)["performance"]
+    assert summary["p50_ms"] == 1.5
+    assert summary["p999_ms"] == pytest.approx(9.96)
+    assert summary["slowest_step"] == 5
     perf["capture_us"][1] = 1
     with pytest.raises(ValueError, match="window"):
         validate_measurements(plan, row, opts)

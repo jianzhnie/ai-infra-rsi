@@ -603,8 +603,8 @@ def report(revision, required, results):
         lines.extend(
             [
                 "",
-                "| MoE case | P50 (ms) | P99 (ms) | tokens/s | Soak (s) |",
-                "| --- | ---: | ---: | ---: | ---: |",
+                "| MoE case | Steps | P50 (ms) | P99 (ms) | P99.9 (ms) | Max (ms) | Slowest step (0-based) | tokens/s | Soak (s) |",
+                "| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |",
             ]
         )
         for check in checks:
@@ -612,7 +612,9 @@ def report(revision, required, results):
                 seconds = check["soak_ms"] / 1000 if "soak_ms" in check else "not_run"
                 label = " ".join(check["id"].splitlines()).replace("|", r"\|")
                 lines.append(
-                    f"| {label} | {perf['p50_ms']:.3f} | {perf['p99_ms']:.3f} | {perf['tokens_per_second']:.1f} | {seconds} |"
+                    f"| {label} | {perf['steps']} | {perf['p50_ms']:.3f} | {perf['p99_ms']:.3f} | "
+                    f"{perf['p999_ms']:.6f} | {perf['max_ms']:.3f} | {perf['slowest_step']} | "
+                    f"{perf['tokens_per_second']:.1f} | {seconds} |"
                 )
     lines.extend(["", f"Selected checks: **{overall}**"])
     return {"status": overall, "checks": checks, "markdown": "\n".join(lines)}
