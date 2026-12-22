@@ -1,9 +1,6 @@
 """Validate paired benchmark samples and a non-sensitive environment record."""
 
 import argparse
-import hashlib
-import json
-import re
 from pathlib import Path
 from typing import Literal, TypedDict
 
@@ -14,7 +11,15 @@ from autoresearch.common.validation import (
     exact_fields,
     finite_number,
     nonnegative_integer,
+    required_mapping,
     required_text,
+)
+
+from .benchmark_arms import (
+    METRIC_REGISTRY,
+    environment_fingerprint,
+    summarize_arms,
+    validate_environment,
 )
 
 
@@ -82,13 +87,13 @@ def _validate_v1(value: BenchmarkRecord) -> dict[str, object]:
         required_text(value.get(field), field)
     if value["metric"] != "latency":
         raise ValueError("This format currently supports latency only")
-    if value["unit"] not in _METRIC_REGISTRY["latency"][0]:
+    if value["unit"] not in METRIC_REGISTRY["latency"][0]:
         raise ValueError("Latency samples require ns/us/ms/s units")
     nonnegative_integer(value.get("warmup"), "warmup")
-    environment = _validate_environment(value.get("environment"))
+    environment = validate_environment(value.get("environment"))
     measurements: dict[str, SampleStatistics] = {}
     for arm in ("baseline", "candidate"):
-        record = _require_mapping(value.get(arm), arm)
+        record = required_mapping(value.get(arm), arm)
         required_text(record.get("revision"), f"{arm} revision")
         measurements[arm] = summarize_samples(
             record.get("samples"), arm, allow_zero=False, minimum=2
@@ -98,42 +103,10 @@ def _validate_v1(value: BenchmarkRecord) -> dict[str, object]:
     return {
         "baseline": measurements["baseline"],
         "candidate": measurements["candidate"],
-        "environment_sha256": _environment_fingerprint(environment),
+        "environment_sha256": environment_fingerprint(environment),
         "latency_speedup": measurements["baseline"]["median"]
         / measurements["candidate"]["median"],
     }
-
-
-_METRIC_REGISTRY = {
-    "effective_tokens_per_second": (("tokens/s",), False),
-    "mfu": (("ratio",), False),
-    "goodput": (("requests/s",), True),
-    "latency": (("ns", "us", "ms", "s"), False),
-    "peak_memory_bytes": (("bytes",), True),
-}
-_ENVIRONMENT_FIELDS = {
-    "device",
-    "device_count",
-    "topology",
-    "driver",
-    "runtime",
-    "compiler",
-    "framework",
-}
-
-
-def _require_mapping(value, label: str) -> dict:
-    if not isinstance(value, dict):
-        raise ValueError(f"{label} must be an object")
-    return value
-
-
-def _validate_environment(value: object) -> dict:
-    environment = exact_fields(value, _ENVIRONMENT_FIELDS, "Environment")
-    for field in sorted(_ENVIRONMENT_FIELDS - {"device_count"}):
-        required_text(environment[field], f"environment {field}")
-    nonnegative_integer(environment["device_count"], "device_count", positive=True)
-    return environment
 
 
 def _require_strings(value: dict, fields: set[str], label: str) -> None:
@@ -142,23 +115,15 @@ def _require_strings(value: dict, fields: set[str], label: str) -> None:
         required_text(value[field], f"{label} {field}")
 
 
-def _environment_fingerprint(environment: dict) -> str:
-    encoded = json.dumps(
-        environment, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-    return hashlib.sha256(encoded.encode()).hexdigest()
-
-
 def _validate_v2(value: dict) -> dict[str, object]:
     required_text(value.get("task_id"), "task_id")
-    objective = _require_mapping(value.get("objective"), "objective")
+    objective = required_mapping(value.get("objective"), "objective")
     metric = required_text(objective.get("metric"), "objective metric")
-    if metric not in _METRIC_REGISTRY:
+    if metric not in METRIC_REGISTRY:
         raise ValueError(f"Unsupported objective metric: {metric!r}")
     if objective.get("direction") not in ("maximize", "minimize"):
         raise ValueError("objective direction must be maximize or minimize")
-    units, allow_zero = _METRIC_REGISTRY[metric]
-    acceptance = _require_mapping(
+    acceptance = required_mapping(
         objective.get("acceptance", {}), "objective acceptance"
     )
     if set(acceptance) - {"minimum_relative_improvement", "max_relative_spread"}:
@@ -176,19 +141,19 @@ def _validate_v2(value: dict) -> dict[str, object]:
     if not isinstance(constraints, list):
         raise ValueError("objective constraints must be a list")
     for constraint in constraints:
-        _require_mapping(constraint, "constraint")
+        required_mapping(constraint, "constraint")
         if set(constraint) != {"metric", "op", "value"}:
             raise ValueError("constraint requires metric, op and value")
         if (
             required_text(constraint["metric"], "constraint metric")
-            not in _METRIC_REGISTRY
+            not in METRIC_REGISTRY
         ):
             raise ValueError(f"Unsupported constraint metric: {constraint['metric']!r}")
         if constraint["op"] not in ("<=", ">="):
             raise ValueError("constraint op must be <= or >=")
         finite_number(constraint["value"], "constraint value", allow_zero=True)
 
-    workload = _require_mapping(value.get("workload"), "workload")
+    workload = required_mapping(value.get("workload"), "workload")
     _require_strings(
         workload,
         {
@@ -200,7 +165,7 @@ def _validate_v2(value: dict) -> dict[str, object]:
         },
         "workload",
     )
-    measurement = _require_mapping(value.get("measurement"), "measurement")
+    measurement = required_mapping(value.get("measurement"), "measurement")
     if set(measurement) != {"boundary", "warmup", "repeats", "profiler_enabled"}:
         raise ValueError("measurement requires exactly the documented fields")
     required_text(measurement["boundary"], "measurement boundary")
@@ -210,69 +175,9 @@ def _validate_v2(value: dict) -> dict[str, object]:
     if measurement["profiler_enabled"] is not False:
         raise ValueError("Formal benchmark measurements must disable the profiler")
 
-    required_constraints = {
-        item["metric"] for item in constraints if item["metric"] != metric
-    }
-    arms = value.get("arms")
-    if not isinstance(arms, list) or len(arms) != 2:
-        raise ValueError("v2 requires exactly baseline and candidate arms")
-    summaries = {}
-    environments = {}
-    fingerprints = {}
-    observed_constraints = {}
-    identities = set()
-    for expected_id, arm in zip(("baseline", "candidate"), arms, strict=True):
-        arm = _require_mapping(arm, expected_id)
-        required = {
-            "id",
-            "code_revision",
-            "config_hash",
-            "environment_artifact",
-            "environment",
-            "raw_metrics",
-        }
-        if set(arm) != required or arm["id"] != expected_id:
-            raise ValueError(f"Invalid {expected_id} arm fields or id")
-        for field in ("code_revision", "config_hash", "environment_artifact"):
-            required_text(arm[field], f"{expected_id} {field}")
-        if not re.fullmatch(r"[0-9a-fA-F]{64}", arm["config_hash"]):
-            raise ValueError(f"{expected_id} config_hash must be a SHA-256 hex digest")
-        identities.add((arm["code_revision"], arm["config_hash"]))
-        environment = _validate_environment(arm["environment"])
-        environments[expected_id] = environment
-        fingerprints[expected_id] = _environment_fingerprint(environment)
-        raw_metrics = _require_mapping(arm["raw_metrics"], f"{expected_id} raw_metrics")
-        if set(raw_metrics) != {"unit", "samples", "constraint_metrics"}:
-            raise ValueError(f"Invalid {expected_id} raw_metrics fields")
-        if raw_metrics["unit"] not in units:
-            raise ValueError(f"{expected_id} samples require {'/'.join(units)} units")
-        summaries[expected_id] = summarize_samples(
-            raw_metrics["samples"], expected_id, allow_zero
-        )
-        constraint_metrics = _require_mapping(
-            raw_metrics["constraint_metrics"], f"{expected_id} constraint_metrics"
-        )
-        if set(constraint_metrics) != required_constraints:
-            raise ValueError(
-                f"{expected_id} constraint_metrics do not match constraints"
-            )
-        for constraint_metric, observed in constraint_metrics.items():
-            finite_number(
-                observed,
-                f"{expected_id} {constraint_metric}",
-                allow_zero=_METRIC_REGISTRY[constraint_metric][1],
-            )
-        observed_constraints[expected_id] = constraint_metrics
-        if summaries[expected_id]["count"] != measurement["repeats"]:
-            raise ValueError(
-                f"{expected_id} sample count must equal measurement repeats"
-            )
-    if len(identities) != 2:
-        raise ValueError("Arms must differ in code_revision or config_hash")
-    for field in _ENVIRONMENT_FIELDS:
-        if environments["baseline"][field] != environments["candidate"][field]:
-            raise ValueError(f"Arm environments differ in {field}")
-
+    summaries, observed_constraints, fingerprints = summarize_arms(
+        value.get("arms"), metric, constraints, measurement["repeats"]
+    )
     baseline = summaries["baseline"]["median"]
     candidate = summaries["candidate"]["median"]
     if objective["direction"] == "maximize":

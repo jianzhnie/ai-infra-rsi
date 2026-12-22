@@ -133,3 +133,21 @@ def test_ledger_cli_identifies_duplicate_key_on_physical_line(tmp_path):
     assert result.returncode == 1
     assert f"{path}:2" in result.stderr
     assert "status" in result.stderr
+
+
+@pytest.mark.parametrize("status", ["failed", "blocked", "inconclusive"])
+def test_only_passed_records_can_be_accepted(status):
+    record = experiment() | {"status": status, "decision": "accepted"}
+    with pytest.raises(ValueError, match="passed"):
+        validate_records([record])
+
+
+def test_fractional_costs_stop_exactly_at_both_limits():
+    records = [
+        experiment(str(i)) | {"device_hours": cost, "wall_seconds": cost}
+        for i, cost in enumerate([0.7, 0.1])
+    ]
+    limits = {"max_experiments": 3, "max_device_hours": 0.8, "max_wall_seconds": 0.8}
+    result = budget_status(records, limits)
+    assert not result["can_start"]
+    assert result["stop_reasons"] == ["device_budget_reached", "wall_budget_reached"]

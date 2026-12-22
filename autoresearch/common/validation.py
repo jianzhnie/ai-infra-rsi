@@ -23,6 +23,12 @@ def required_text(value: object, label: str) -> str:
     return value
 
 
+def required_mapping(value: object, label: str) -> dict:
+    if not isinstance(value, dict):
+        raise ValueError(f"{label} must be an object")
+    return value
+
+
 def exact_fields(value: object, fields: set[str], label: str) -> dict:
     if not isinstance(value, dict) or set(value) != fields:
         raise ValueError(f"{label} has missing or unknown fields")

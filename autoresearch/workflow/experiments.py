@@ -6,7 +6,7 @@ from pathlib import Path
 from autoresearch.common.json_io import print_json, read_json, read_jsonl
 from autoresearch.common.validation import exact_fields, finite_number, required_text
 
-from .budget import validate_budget
+from .budget import ledger_usage
 
 STATUSES = {"planned", "running", "passed", "failed", "blocked", "inconclusive"}
 DECISIONS = {"accepted", "rejected", "not_decided"}
@@ -76,6 +76,8 @@ def validate_records(records: list[dict]) -> list[dict]:
             and record["decision"] != "not_decided"
         ):
             raise ValueError("Unfinished experiments must have not_decided")
+        if record["decision"] == "accepted" and record["status"] != "passed":
+            raise ValueError("Only passed experiments may be accepted")
         if record["status"] in ("failed", "blocked", "inconclusive") and record[
             "reason"
         ].strip().lower() in ("none", "n/a", "unknown"):
@@ -87,17 +89,8 @@ def validate_records(records: list[dict]) -> list[dict]:
 
 def budget_status(records: list[dict], budget: dict) -> dict:
     validate_records(records)
-    validate_budget(budget, allow_zero=True)
     started = [record for record in records if record["status"] != "planned"]
-    device_hours = sum(record["device_hours"] for record in started)
-    wall_seconds = sum(record["wall_seconds"] for record in started)
-    reasons = []
-    if len(started) >= budget["max_experiments"]:
-        reasons.append("experiment_limit_reached")
-    if device_hours >= budget["max_device_hours"]:
-        reasons.append("device_budget_reached")
-    if wall_seconds >= budget["max_wall_seconds"]:
-        reasons.append("wall_budget_reached")
+    device_hours, wall_seconds, reasons = ledger_usage(started, budget)
     if any(record["status"] == "running" for record in records):
         reasons.append("experiment_already_running")
     return {

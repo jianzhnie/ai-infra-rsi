@@ -382,3 +382,32 @@ def test_forecast_never_reads_trial_outcomes():
     spec["forecast"][1]["pass_probability"] = 1.1
     with pytest.raises(ValueError, match="probability"):
         recommend(spec)
+
+
+def test_v2_requires_matching_latency_units():
+    record = sample_v2()
+    record["objective"].update(metric="latency", direction="minimize")
+    for arm, unit in zip(record["arms"], ("ms", "s"), strict=True):
+        arm["raw_metrics"]["unit"] = unit
+    with pytest.raises(ValueError, match="same unit"):
+        validate(record)
+
+
+def test_v2_config_digest_case_does_not_create_a_candidate():
+    record = sample_v2()
+    record["arms"][1]["config_hash"] = record["arms"][0]["config_hash"].upper()
+    with pytest.raises(ValueError, match="code_revision or config_hash"):
+        validate(record)
+
+
+def test_forecast_keeps_integer_seconds_at_budget_boundary():
+    spec = {
+        "device_count": 1,
+        "budget": {
+            "max_device_hours": 10**16,
+            "max_experiments": 1,
+            "max_wall_seconds": 2**53,
+        },
+        "forecast": [{"id": "a", "seconds": 2**53 + 1, "pass_probability": 1}],
+    }
+    assert recommend(spec)["next_candidate"] is None

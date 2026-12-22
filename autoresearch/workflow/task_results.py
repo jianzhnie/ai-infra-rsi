@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Literal, TypedDict
 
 from autoresearch.common.json_io import print_json, read_json
-from autoresearch.common.validation import required_text
+from autoresearch.common.validation import required_mapping, required_text
 
 
 class TaskEvidence(TypedDict):
@@ -64,8 +64,7 @@ def _criteria_by_id(criteria: object, label: str) -> dict[str, str]:
         raise ValueError(f"{label} criteria must be a nonempty list")
     mapping = {}
     for item in criteria:
-        if not isinstance(item, dict):
-            raise ValueError(f"Each {label} criterion must be an object")
+        required_mapping(item, f"Each {label} criterion")
         identifier = required_text(item.get("id"), f"{label} criterion id")
         if identifier in mapping:
             raise ValueError(f"Duplicate {label} criterion id")

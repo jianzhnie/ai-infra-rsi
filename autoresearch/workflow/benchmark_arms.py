@@ -1,0 +1,121 @@
+"""Benchmark metric units, environment fingerprints and paired sample validation."""
+
+import hashlib
+import json
+import re
+
+from autoresearch.common.stats import summarize_samples
+from autoresearch.common.validation import (
+    exact_fields,
+    finite_number,
+    nonnegative_integer,
+    required_mapping,
+    required_text,
+)
+
+METRIC_REGISTRY = {
+    "effective_tokens_per_second": (("tokens/s",), False),
+    "mfu": (("ratio",), False),
+    "goodput": (("requests/s",), True),
+    "latency": (("ns", "us", "ms", "s"), False),
+    "peak_memory_bytes": (("bytes",), True),
+}
+_ENVIRONMENT_FIELDS = {
+    "device",
+    "device_count",
+    "topology",
+    "driver",
+    "runtime",
+    "compiler",
+    "framework",
+}
+
+
+def validate_environment(value: object) -> dict:
+    environment = exact_fields(value, _ENVIRONMENT_FIELDS, "Environment")
+    for field in sorted(_ENVIRONMENT_FIELDS - {"device_count"}):
+        required_text(environment[field], f"environment {field}")
+    nonnegative_integer(environment["device_count"], "device_count", positive=True)
+    return environment
+
+
+def environment_fingerprint(environment: dict) -> str:
+    encoded = json.dumps(
+        environment, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    )
+    return hashlib.sha256(encoded.encode()).hexdigest()
+
+
+def arm_identity(arm: dict) -> tuple[str, str]:
+    """A hexadecimal configuration digest identifies bytes independent of case."""
+    return arm["code_revision"], arm["config_hash"].lower()
+
+
+def summarize_arms(arms, metric, constraints, repeats):
+    required_constraints = {
+        item["metric"] for item in constraints if item["metric"] != metric
+    }
+    units, allow_zero = METRIC_REGISTRY[metric]
+    if not isinstance(arms, list) or len(arms) != 2:
+        raise ValueError("v2 requires exactly baseline and candidate arms")
+    summaries = {}
+    environments = {}
+    fingerprints = {}
+    observed_constraints = {}
+    identities = set()
+    observed_units = set()
+    for expected_id, arm in zip(("baseline", "candidate"), arms, strict=True):
+        arm = required_mapping(arm, expected_id)
+        required = {
+            "id",
+            "code_revision",
+            "config_hash",
+            "environment_artifact",
+            "environment",
+            "raw_metrics",
+        }
+        if set(arm) != required or arm["id"] != expected_id:
+            raise ValueError(f"Invalid {expected_id} arm fields or id")
+        for field in ("code_revision", "config_hash", "environment_artifact"):
+            required_text(arm[field], f"{expected_id} {field}")
+        if not re.fullmatch(r"[0-9a-fA-F]{64}", arm["config_hash"]):
+            raise ValueError(f"{expected_id} config_hash must be a SHA-256 hex digest")
+        identities.add(arm_identity(arm))
+        environment = validate_environment(arm["environment"])
+        environments[expected_id] = environment
+        fingerprints[expected_id] = environment_fingerprint(environment)
+        raw_metrics = required_mapping(arm["raw_metrics"], f"{expected_id} raw_metrics")
+        if set(raw_metrics) != {"unit", "samples", "constraint_metrics"}:
+            raise ValueError(f"Invalid {expected_id} raw_metrics fields")
+        if raw_metrics["unit"] not in units:
+            raise ValueError(f"{expected_id} samples require {'/'.join(units)} units")
+        observed_units.add(raw_metrics["unit"])
+        summaries[expected_id] = summarize_samples(
+            raw_metrics["samples"], expected_id, allow_zero
+        )
+        constraint_metrics = required_mapping(
+            raw_metrics["constraint_metrics"], f"{expected_id} constraint_metrics"
+        )
+        if set(constraint_metrics) != required_constraints:
+            raise ValueError(
+                f"{expected_id} constraint_metrics do not match constraints"
+            )
+        for constraint_metric, observed in constraint_metrics.items():
+            finite_number(
+                observed,
+                f"{expected_id} {constraint_metric}",
+                allow_zero=METRIC_REGISTRY[constraint_metric][1],
+            )
+        observed_constraints[expected_id] = constraint_metrics
+        if summaries[expected_id]["count"] != repeats:
+            raise ValueError(
+                f"{expected_id} sample count must equal measurement repeats"
+            )
+    if len(observed_units) != 1:
+        raise ValueError("Baseline and candidate must use the same unit")
+    if len(identities) != 2:
+        raise ValueError("Arms must differ in code_revision or config_hash")
+    for field in _ENVIRONMENT_FIELDS:
+        if environments["baseline"][field] != environments["candidate"][field]:
+            raise ValueError(f"Arm environments differ in {field}")
+    return summaries, observed_constraints, fingerprints

@@ -15,7 +15,8 @@ from autoresearch.common.validation import (
 )
 
 from .benchmark import validate
-from .budget import validate_budget
+from .benchmark_arms import arm_identity
+from .budget import serial_budget_limit, validate_budget
 
 GATES = {
     "effective_tokens_per_second": {"loss", "grad", "recovery"},
@@ -60,17 +61,13 @@ def _confirmation(evidence, devices, artifacts):
     ]
     contract.extend(
         [
-            baseline["code_revision"],
-            baseline["config_hash"].lower(),
+            arm_identity(baseline),
             baseline["environment"],
         ]
     )
-    identity = (candidate["code_revision"], candidate["config_hash"].lower())
-    if identity == (baseline["code_revision"], baseline["config_hash"].lower()):
-        raise ValueError("Candidate repeats baseline")
     return (
         contract,
-        identity,
+        arm_identity(candidate),
         {"decision": decision, "checks": checks, "comparison": summary},
     )
 
@@ -84,10 +81,8 @@ def _prefix(order, cost, decisions, budget, devices):
         end = elapsed + cost[key]
         if len(visited) >= budget["max_experiments"]:
             stopped = "max_experiments"
-        elif end > Decimal(str(budget["max_wall_seconds"])):
-            stopped = "max_wall_seconds"
-        elif end * devices > Decimal(str(budget["max_device_hours"])) * 3600:
-            stopped = "max_device_hours"
+        else:
+            stopped = serial_budget_limit(end, devices, budget)
         if stopped:
             break
         visited.append(key)
@@ -117,19 +112,16 @@ def recommend(spec):
     for row in unique_records(
         spec["forecast"], {"id", "seconds", "pass_probability"}, "forecast", "id"
     ):
-        seconds = finite_number(row["seconds"], "estimated seconds")
+        finite_number(row["seconds"], "estimated seconds")
+        seconds = Decimal(str(row["seconds"]))
         probability = finite_number(
             row["pass_probability"], "pass_probability", allow_zero=True
         )
         if probability > 1:
             raise ValueError("pass_probability exceeds one")
         key = row["id"]
-        scores[key] = Decimal(str(probability)) / Decimal(str(seconds))
-        if (
-            seconds <= budget["max_wall_seconds"]
-            and Decimal(str(seconds)) * devices
-            <= Decimal(str(budget["max_device_hours"])) * 3600
-        ):
+        scores[key] = Decimal(str(probability)) / seconds
+        if serial_budget_limit(seconds, devices, budget) is None:
             fits.add(key)
     order = sorted(scores, key=lambda key: (key not in fits, -scores[key]))
     return {
@@ -140,11 +132,10 @@ def recommend(spec):
 
 def replay(spec):
     exact_fields(spec, {"device_count", "budget", "trials", "forecast"}, "replay")
-    devices = nonnegative_integer(spec["device_count"], "device_count", positive=True)
-    validate_budget(spec["budget"], allow_zero=True)
     priority = recommend({k: spec[k] for k in ("device_count", "budget", "forecast")})[
         "order"
     ]
+    devices = spec["device_count"]
     decisions = {}
     cost = {}
     artifacts = set()

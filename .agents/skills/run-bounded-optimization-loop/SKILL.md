@@ -34,7 +34,7 @@ python3 -m autoresearch.workflow.experiments experiments.jsonl --budget budget.j
 
 ### 账本字段
 
-每行 JSON 包含 `experiment_id, parent_id, hypothesis, skill_ids, code_revision, config_hash, environment_hash, workload_hash, command_artifact, status, metrics_artifact, correctness_artifact, device_hours, wall_seconds, decision, reason, rollback_ref`。父记录必须先出现；passed 必须有指标和正确性产物。
+每行 JSON 包含 `experiment_id, parent_id, hypothesis, skill_ids, code_revision, config_hash, environment_hash, workload_hash, command_artifact, status, metrics_artifact, correctness_artifact, device_hours, wall_seconds, decision, reason, rollback_ref`。父记录必须先出现；passed 必须有指标和正确性产物。只有 passed 可标记 accepted，planned 和 running 保持 not_decided。按十进制累计已启动项的成本，达到任一上限即停止启动新任务。
 
 ### 预算建议与离线回放
 

@@ -38,7 +38,7 @@ Benchmark v2 模式下，校验环境和单位，计算 median、相对改善和
 
 比较固定 workload 下的训练、Serving、RL 或 Kernel 结果。先读取 `define-performance-contract`；语义或质量验证失败时，性能结果不能使候选通过。
 
-1. 核对 workload、计时边界、设备/拓扑/软件、样本数和单位。环境不同、字段缺失或样本非法时拒绝比较，不把缺失事件视为零。
+1. 核对 workload、计时边界、设备/拓扑/软件、样本数和单位。Benchmark v2 两组样本必须使用同一单位，先统一秒和毫秒。相同代码版本下，仅改变配置哈希的字母大小写不能构成新候选。环境不同、字段缺失或样本非法时拒绝比较，不把缺失事件视为零。
 2. 主指标使用 median；maximize 的改善为 `(candidate-baseline)/baseline`，minimize 为 `(baseline-candidate)/baseline`。baseline 为零时不伪造相对改善。
 3. 硬约束同时检查 baseline 和 candidate。主指标之外的约束在 `raw_metrics.constraint_metrics` 提供同单位实测汇总值；不得从主指标样本推导另一种指标。
 4. 相对波动为 `(max-min)/median`。改善未超过最小阈值或任一 arm 超过波动门限时为 `inconclusive`；约束失败或无正向改善为 `rejected`，其余为 `accepted`。
