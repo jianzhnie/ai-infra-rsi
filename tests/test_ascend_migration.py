@@ -1,7 +1,10 @@
 """Offline migration contracts and CLI regression tests."""
 
+import importlib.metadata
 import json
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -35,7 +38,7 @@ def config(skill):
 def test_templates(skill, monkeypatch):
     monkeypatch.chdir(ROOT)
     monkeypatch.setitem(sys.modules, "torch", None)
-    monkeypatch.setattr(m.importlib.metadata, "version", lambda name: "test")
+    monkeypatch.setattr(importlib.metadata, "version", lambda name: "test")
     folder = task_dir(skill)
     owner = folder if folder.parent == SKILLS else folder.parent.parent
     entry = (owner / "SKILL.md").read_text()
@@ -187,7 +190,7 @@ def test_cli_report(tmp_path, monkeypatch, capsys, value, code):
 
 def test_bounded_trials(monkeypatch):
     ticks = iter(range(0, 6_000_000, 1_000_000))
-    monkeypatch.setattr(m.time, "perf_counter_ns", lambda: next(ticks))
+    monkeypatch.setattr(time, "perf_counter_ns", lambda: next(ticks))
     built = []
     calls = []
 
@@ -227,9 +230,9 @@ def test_bounded_trials(monkeypatch):
 
 def test_environment_missing(monkeypatch):
     def missing(name):
-        raise m.importlib.metadata.PackageNotFoundError(name)
+        raise importlib.metadata.PackageNotFoundError(name)
 
-    monkeypatch.setattr(m.importlib.metadata, "version", missing)
+    monkeypatch.setattr(importlib.metadata, "version", missing)
     assert m.environment()["status"] == "not_run"
 
 
@@ -315,7 +318,7 @@ def test_report_missing_probe_reason(tmp_path, monkeypatch):
 
 
 def test_hccl_payload_order_and_empty_rank():
-    from autoresearch.ascend_hccl import payload_ids
+    from autoresearch.ascend.hccl_exchange import payload_ids
 
     send = [[1, 2, 0], [1, 0, 0], [0, 0, 0]]
     assert payload_ids(send, 2, 0) == ([0, 1, 2, 3, 4, 5], [0, 1, 6, 7])
@@ -417,7 +420,7 @@ def test_cross_node_plan_requires_remote_traffic():
 
 
 def test_moe_times_use_per_step_slowest_worker():
-    from autoresearch.ascend_moe import summarize_times
+    from autoresearch.ascend.moe_forward import summarize_times
 
     metrics = summarize_times([[1000, 2000, 1000], [3000, 1000, 1000]], 6)
     assert metrics["step_ms"] == [3, 2, 1]
@@ -564,7 +567,7 @@ def test_multinode_report_replays_probe(tmp_path):
 
 
 def test_moe_trace_preserves_local_waits_and_rejects_missing_events():
-    from autoresearch.ascend_moe_profile import trace_steps
+    from autoresearch.ascend.moe_trace import trace_steps
 
     # Level1 rank 1, step 187. Only the relevant X events, in export order.
     events = [
@@ -611,7 +614,7 @@ def test_moe_trace_preserves_local_waits_and_rejects_missing_events():
 
 
 def test_graph_evidence_requires_capture_and_memory_per_rank():
-    from autoresearch.ascend_moe import validate_measurements
+    from autoresearch.ascend.moe_forward import validate_measurements
 
     pilot = json.loads((ROOT / "tests/fixtures/hccl-pilot.json").read_text())
     result = pilot["result"]
@@ -642,7 +645,7 @@ def test_profile_is_separate_from_timing(tmp_path, monkeypatch):
 
 
 def test_moe_windows_recompute_percentiles_and_validate_resources():
-    from autoresearch.ascend_moe import (
+    from autoresearch.ascend.moe_forward import (
         merge_windows,
         summarize_times,
         validate_measurements,
@@ -702,7 +705,7 @@ def test_moe_windows_do_not_repeat_soak_or_profile(tmp_path, monkeypatch):
 
 
 def test_rotating_hotspot(monkeypatch):
-    from autoresearch.ascend_moe import route_plans
+    from autoresearch.ascend.moe_forward import route_plans
 
     monkeypatch.delenv("LOCAL_RANK", raising=False)
     cfg = json.loads((SKILLS / "nccl-to-hccl/templates/hotspot16.json").read_text())
@@ -727,3 +730,26 @@ def test_rotate_rejects_no_change_or_different_volume(monkeypatch):
     ):
         with pytest.raises(ValueError, match="rotate"):
             m.run("nccl-to-hccl", cfg | {"send": matrix})
+
+
+@pytest.mark.parametrize(
+    "module", ["ascend_migration", "ascend_moe_profile", "performance"]
+)
+def test_cli_help_needs_only_standard_library(module):
+    result = subprocess.run(
+        [sys.executable, "-S", "-m", f"autoresearch.{module}", "--help"],
+        cwd=ROOT,
+        text=True,
+        capture_output=True,
+        check=True,
+    )
+    assert "usage:" in result.stdout
+
+
+def test_interval_union_preserves_validation_and_exposed_time():
+    ranks = {"0": {"compute": [[2, 6], [0, 4], [2, 6]], "comm": [[4, 8], [8, 10]]}}
+    result = m.run("ascend-profiling", {"unit": "us", "ranks": ranks})
+    assert result["ranks"]["0"] == {"compute": 6, "comm": 6, "overlap": 2, "exposed": 4}
+    ranks["0"]["comm"] = [[2, 2]]
+    with pytest.raises(ValueError, match="nonpositive interval"):
+        m.run("ascend-profiling", {"unit": "us", "ranks": ranks})

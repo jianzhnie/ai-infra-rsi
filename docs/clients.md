@@ -4,6 +4,16 @@
 
 ## 共享资源
 
+保留完整的 `autoresearch/` 目录。原有 `python3 -m` 命令不变，直接导入内部模块的工具需同步调整路径。
+
+| 原模块（相对 autoresearch） | 当前模块 |
+| --- | --- |
+| `ascend_hccl`、`ascend_moe` | `ascend.hccl_exchange`、`ascend.moe_forward` |
+| `ascend_moe_profile.trace_steps`、`collect`、`analyze` | `ascend.moe_trace` 下的同名函数 |
+| `performance.parallel`、`performance.planning`、`performance.hyperparallel` | `performance.layouts.search`、`performance.layouts.hyperparallel_plan`、`performance.layouts.parser_check` |
+| `performance.onboarding`、`performance.logs`、`performance.updates` | `performance.model_preflight`、`performance.log_adapters`、`performance.training_sweep` |
+| `performance.metrics` | 负载分布移至 `performance.training`，区间合并移至 `common.stats` |
+
 运行[模型接入与配置筛选示例](../autoresearch/README.md#模型接入与配置筛选)时一并保留对应 Skill 的 `references/`、`templates/` 和同版本的 `autoresearch/`。合成筛选示例仅需 Python 3.10+ 标准库。目标解析器 hp-parser 另需固定版本的 HyperParallel 及其依赖。
 
 - `AGENTS.md` 是通用开发指令唯一来源，`.agents/skills/` 是 Skills 唯一来源。

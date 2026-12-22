@@ -8,17 +8,17 @@ from pathlib import Path
 import pytest
 
 from autoresearch.common.json_io import read_json
-from autoresearch.performance.logs import (
+from autoresearch.performance.layouts.hyperparallel_plan import plan_layouts
+from autoresearch.performance.layouts.search import search_layouts
+from autoresearch.performance.log_adapters import (
     audit_vllm,
     read_progress,
     serving_log,
     training_log,
 )
-from autoresearch.performance.onboarding import check_model
-from autoresearch.performance.parallel import search_layouts
-from autoresearch.performance.planning import plan_layouts
+from autoresearch.performance.model_preflight import check_model
 from autoresearch.performance.serving.sweep import screen_serving
-from autoresearch.performance.updates import summarize_training_sweep
+from autoresearch.performance.training_sweep import summarize_training_sweep
 
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents/skills"
@@ -491,14 +491,14 @@ def test_vllm_detail_summary_and_redaction():
 
 
 def test_native_parser_bounds_before_optional_import(tmp_path):
-    from autoresearch.performance.hyperparallel import check_parser
+    from autoresearch.performance.layouts.parser_check import check_parser
 
     with pytest.raises(ValueError, match="index"):
         check_parser(read_json(template("parallel-plan")), tmp_path / "missing.yaml", 2)
 
 
 def test_observed_mesh_must_match_parsed_placement_and_yaml():
-    from autoresearch.performance.hyperparallel import verify_groups
+    from autoresearch.performance.layouts.parser_check import verify_groups
 
     spec = read_json(template("parallel-plan"))
     plan = plan_layouts(spec)["plans"][0]

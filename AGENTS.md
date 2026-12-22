@@ -14,6 +14,8 @@
 - `scripts/check.py`：本地与 CI 共用的检查入口；`scripts/sync_skills.py` 生成各 Skill 的契约区块和清单索引，保留清单的手写来源附录。
 - `autoresearch/`：集中维护本仓 Skill 的可执行代码，目录和命令见 [工具索引](autoresearch/README.md)。
 - `autoresearch/common/`：跨工具共享的 JSON 读写、输入校验、统计与判定规则，只依赖 Python 标准库。领域专用逻辑留在各自模块。
+- `autoresearch/ascend/`：迁移检查、通信计划、HCCL 和 MoE 采集分析。根目录保留 `ascend_migration.py` 和 `ascend_moe_profile.py` 命令入口。
+- `autoresearch/performance/layouts/`：并行布局搜索、HyperParallel 规划和解析器验证。
 - `autoresearch/workflow/`：场景路由、实验账本、基准和任务报告。
 - `autoresearch/performance/`：按 training、serving、kernels、RL 分域的离线记录汇总，以及记录校验和 findings。`autoresearch/profile_analyzer/` 负责 PyTorch trace 分析。
 - `tests/`：布局、技能发现与隔离运行回归。

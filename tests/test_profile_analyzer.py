@@ -221,7 +221,7 @@ def test_peer_ranges_exclude_only_the_current_rank(values):
 
 
 def test_offline_and_profiler_interval_unions_agree():
-    from autoresearch.performance.metrics import occupied_duration
+    from autoresearch.common.stats import occupied_duration
 
     windows = [[10, 20], [0, 5], [5, 12], [2, 3], [30, 31], [30, 31]]
     starts, ends = zip(*windows, strict=True)

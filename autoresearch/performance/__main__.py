@@ -5,57 +5,55 @@ from pathlib import Path
 
 from autoresearch.common.json_io import print_json, read_json
 from autoresearch.performance import (
-    hyperparallel,
     kernels,
-    logs,
-    onboarding,
-    parallel,
-    planning,
+    log_adapters,
+    model_preflight,
     rl,
     serving,
     training,
-    updates,
+    training_sweep,
 )
+from autoresearch.performance.layouts import hyperparallel_plan, parser_check, search
 from autoresearch.performance.serving.sweep import screen_serving
 
 COMMANDS = {
     "hp-parser": (
-        hyperparallel.check_parser,
+        parser_check.check_parser,
         "HyperParallel parser",
         "Check a trusted YAML with the target parser.",
     ),
     "hp-progress": (
-        logs.read_progress,
+        log_adapters.read_progress,
         "HyperParallel progress",
         "Audit HyperParallel callback text.",
     ),
     "vllm-details": (
-        logs.audit_vllm,
+        log_adapters.audit_vllm,
         "vLLM details",
         "Audit detailed bench serve records.",
     ),
     "training-log": (
-        logs.training_log,
+        log_adapters.training_log,
         "training log",
         "Convert HyperParallel rank exports.",
     ),
     "serving-log": (
-        logs.serving_log,
+        log_adapters.serving_log,
         "serving log",
         "Convert vLLM-Ascend request exports.",
     ),
     "parallel-plan": (
-        planning.plan_layouts,
+        hyperparallel_plan.plan_layouts,
         "parallel plan",
         "Export HyperParallel config patches and rank groups.",
     ),
     "parallel-search": (
-        parallel.search_layouts,
+        search.search_layouts,
         "parallel search",
         "Screen dense and MoE parallel layouts.",
     ),
     "training-sweep": (
-        updates.summarize_training_sweep,
+        training_sweep.summarize_training_sweep,
         "training sweep",
         "Compare matched complete updates.",
     ),
@@ -65,7 +63,7 @@ COMMANDS = {
         "Screen configurations across matched request replays.",
     ),
     "model-preflight": (
-        onboarding.check_model,
+        model_preflight.check_model,
         "model manifest",
         "Audit HF config and checkpoint key mappings.",
     ),

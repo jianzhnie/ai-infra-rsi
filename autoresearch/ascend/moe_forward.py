@@ -8,6 +8,8 @@ import time
 from autoresearch.common.stats import linear_percentile
 from autoresearch.common.validation import exact_fields, nonnegative_integer
 
+from .communication import exchange_plan
+
 
 def validate_workload(plan, options):
     limits = {
@@ -157,14 +159,13 @@ def capture_forward(forward, device, stride=0):
 def route_plans(plan):
     if plan["moe"].get("routing") != "rotate":
         return [plan]
-    from autoresearch.ascend_migration import splits
 
     send = plan["send"]
     half = len(send) // 2
     shifted = [row[half:] + row[:half] for row in send]
     if shifted == send:
         raise ValueError("rotate requires distinct routing matrices")
-    other = splits(shifted, plan["hidden"], nodes=plan["nodes"])
+    other = exchange_plan(shifted, plan["hidden"], nodes=plan["nodes"])
     if other["cross_node_rows"] != plan["cross_node_rows"]:
         raise ValueError("rotate requires equal cross-node traffic")
     return [plan, other]

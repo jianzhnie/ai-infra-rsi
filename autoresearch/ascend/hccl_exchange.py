@@ -6,8 +6,25 @@ import os
 import socket
 from datetime import timedelta
 
+from .communication import exchange_plan
+
 # Keep probe allocations small even if a production traffic matrix is supplied.
 MAX_ELEMENTS = 1_048_576
+
+
+def splits(send, hidden, mode="plan", nodes=1, moe=None):
+    if mode not in ("plan", "hccl"):
+        raise ValueError("invalid exchange mode")
+    plan = exchange_plan(send, hidden, nodes)
+    plan["mode"] = mode
+    if moe is not None:
+        from autoresearch.ascend.moe_forward import validate_workload
+
+        validate_workload(plan, moe)
+        plan["moe"] = moe
+    if mode == "hccl":
+        plan.update(verify_exchange(plan))
+    return plan
 
 
 def payload_ids(send, hidden, rank):
@@ -124,7 +141,7 @@ def verify_exchange(plan, *, workload=None):
             return {**result, "status": "failed", "reason": "payload mismatch"}
         if "moe" in plan:
             if workload is None:
-                from autoresearch.ascend_moe import benchmark
+                from autoresearch.ascend.moe_forward import benchmark
 
                 workload = benchmark
             metrics = workload(plan, rank, device, gather)
@@ -163,7 +180,7 @@ def validate_evidence(plan, result, options):
         raise ValueError("incomplete HCCL exchange evidence")
     validate_hosts([r["host"] for r in ranks], plan["nodes"])
     if options is not None:
-        from autoresearch.ascend_moe import validate_measurements
+        from autoresearch.ascend.moe_forward import validate_measurements
 
         return validate_measurements(plan, result, options)
     return {}

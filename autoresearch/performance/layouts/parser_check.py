@@ -7,7 +7,7 @@ from pathlib import Path
 from autoresearch.common.json_io import read_json
 from autoresearch.common.validation import exact_fields, nonnegative_integer
 
-from .planning import REVISION, plan_layouts
+from .hyperparallel_plan import REVISION, plan_layouts
 
 
 def check_parser(spec, yaml_path, index, observed_path=None):

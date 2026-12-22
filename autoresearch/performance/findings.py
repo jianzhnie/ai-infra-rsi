@@ -1,12 +1,11 @@
 """Backend-neutral findings and collective timing helpers for offline artifacts."""
 
+from autoresearch.common.stats import occupied_duration
 from autoresearch.common.validation import (
     finite_number,
     nonnegative_integer,
     required_text,
 )
-
-from .metrics import occupied_duration
 
 FINDING_FIELDS = {
     "phase",

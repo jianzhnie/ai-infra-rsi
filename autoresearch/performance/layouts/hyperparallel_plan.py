@@ -12,7 +12,7 @@ from autoresearch.common.validation import (
     required_text,
 )
 
-from .parallel import AXES, search_layouts
+from .search import AXES, search_layouts
 
 REVISION = "1cf468691e80dee6249afee2f3851b59c071d8ac"
 GROUPS = (

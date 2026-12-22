@@ -1,13 +1,13 @@
 """Training throughput, parallelism, and MoE summaries from offline records."""
 
-from autoresearch.common.stats import linear_percentile
+import math
+
+from autoresearch.common.stats import linear_percentile, ratio
 from autoresearch.common.validation import (
     finite_number,
     nonnegative_integer,
     required_text,
 )
-
-from .metrics import load_distribution
 
 MFU_INPUT_FIELDS = {
     "effective_tokens",
@@ -19,6 +19,21 @@ MFU_INPUT_FIELDS = {
 }
 CP_RANK_FIELDS = {"rank", "query_tokens", "key_tokens", "causal_work_units"}
 MOE_RECORD_FIELDS = {"expert", "rank", "node", "tokens"}
+
+
+def load_distribution(values: list[int]) -> dict:
+    """Population statistics for nonempty CP rank or MoE token counts."""
+    total = sum(values)
+    mean = total / len(values)
+    maximum = max(values)
+    variance = sum((value - mean) ** 2 for value in values) / len(values)
+    return {
+        "total": total,
+        "mean": mean,
+        "maximum": maximum,
+        "max_over_mean": ratio(maximum, mean),
+        "coefficient_of_variation": ratio(math.sqrt(variance), mean),
+    }
 
 
 def compute_utilization(record: dict) -> dict:

@@ -1,14 +1,12 @@
 """RL rollout and complete-iteration summaries from offline records."""
 
-from autoresearch.common.stats import ratio
+from autoresearch.common.stats import occupied_duration, ratio
 from autoresearch.common.validation import (
     finite_number,
     nonnegative_integer,
     required_text,
     unique_records,
 )
-
-from .metrics import occupied_duration
 
 ROLLOUT_RECORD_FIELDS = {
     "workload_key",

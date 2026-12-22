@@ -1,9 +1,11 @@
 # Skill 工具与性能分析
 
-从仓库根目录运行以下命令，`python3` 需指向 Python 3.10 或更高版本。Skill 正文、来源记录和许可保存在对应的 `.agents/skills/<name>/`，部署时一并保留。
+从仓库根目录运行以下命令，`python3` 需指向 Python 3.10 或更高版本。Skill 正文与模板位于 `.agents/skills/<name>/`，来源与许可见[技能清单](../docs/skill-catalog.md#上游参考)。
 
 | 目录 | 用途 | 入口与说明 |
 | --- | --- | --- |
+| `ascend/` | 迁移检查、HCCL 验证、MoE 前向和采集分析 | [17 个子命令](#ascend-migration)与[采集说明](#双节点-16-rank-尾延迟) |
+| `workflow/` | 场景路由、预算、实验账本与任务证据 | [场景路由](../docs/skills.md#场景路由) |
 | `performance/` | 训练、推理、Kernel 和 RL 指标 | `python3 -m autoresearch.performance --help` |
 | `profile_analyzer/` | 按 rank 分析计算、通信、内存和流水线 | `python3 -m autoresearch.profile_analyzer --help` |
 | `profile_analyzer/triage/` | Kernel 归因、重叠与融合 | `python3 -m autoresearch.profile_analyzer triage --help` · [分析流程](../.agents/skills/llm-torch-profiler-analysis/SKILL.md) |
@@ -17,7 +19,7 @@
 
 ## 公共模块
 
-`common/` 仅依赖 Python 标准库。直接从对应模块导入，例如 `from autoresearch.common.stats import ratio`。原来位于 `autoresearch/` 根目录的四个模块已迁移，命令行入口不变。
+`common/` 仅依赖 Python 标准库。直接从对应模块导入，例如 `from autoresearch.common.stats import ratio`。命令行入口与内部模块路径分开维护。
 
 | 模块 | 维护内容 |
 | --- | --- |
@@ -112,7 +114,10 @@ Serving 分析按职责拆分为[请求与负载曲线](performance/serving/requ
 
 | 维护内容 | 代码位置 |
 | --- | --- |
-| CP 与 MoE 负载分布、时间区间并集 | [metrics.py](performance/metrics.py) |
+| 模型键与形状预检 | [model_preflight.py](performance/model_preflight.py) |
+| 布局搜索、框架约束和目标解析器 | [search.py](performance/layouts/search.py)、[hyperparallel_plan.py](performance/layouts/hyperparallel_plan.py)、[parser_check.py](performance/layouts/parser_check.py) |
+| 日志转换和完整训练更新比较 | [log_adapters.py](performance/log_adapters.py)、[training_sweep.py](performance/training_sweep.py) |
+| CP 与 MoE 负载分布、时间区间并集 | [training.py](performance/training.py)、[stats.py](common/stats.py) |
 | 训练与并行、推理、Kernel、RL 记录 | [training.py](performance/training.py)、[serving/](performance/serving/__init__.py)、[kernels.py](performance/kernels.py)、[rl.py](performance/rl.py) |
 | 诊断结果与集合通信时间 | [findings.py](performance/findings.py) |
 
@@ -168,6 +173,15 @@ python3 -m autoresearch.profile_analyzer rank 0 --profile-dir <trace-dir>
 多 rank 分析工具的来源和许可见[技能清单](../docs/skill-catalog.md#profile-whole-update)。
 
 ## Ascend migration
+
+[迁移 CLI](ascend_migration.py) 维护任务注册、证据汇总与退出码。[MoE 采集 CLI](ascend_moe_profile.py) 分开处理 collect 与 analyze。两者保留原模块命令。维护具体行为时从下表定位实现。
+
+| 任务 | 模块与边界 |
+| --- | --- |
+| 源码、设备与输入 | [源码分析](ascend/source_analysis.py) 只解析文件，[环境和探针](ascend/device_probes.py) 按需导入设备库，[输入契约](ascend/inputs.py) 保持证据摘要算法 |
+| 数值与内核 | [数值检查](ascend/numerical_checks.py) 处理参考和梯度，[内核规划](ascend/kernel_planning.py) 处理分块与调优，[测量](ascend/measurements.py) 处理区间与退化率 |
+| 通信与前向 | [通信计划](ascend/communication.py) 只计算矩阵和守恒条件，[HCCL](ascend/hccl_exchange.py) 在指定模式下执行载荷验证，[MoE 前向](ascend/moe_forward.py) 负责路由、计时与长稳 |
+| 采集与分析 | [MoE trace](ascend/moe_trace.py) 隔离有采集开销的运行，离线分析只读既有产物 |
 
 从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。数值基准的四项检查共用 define-accelerator-reference，pytorch-to-ascend 和 performance-regression 分别见 port-framework-to-ascend 和 compare-performance-runs，其余 11 项保留独立入口。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
 
