@@ -9,6 +9,8 @@
 import argparse
 from pathlib import Path
 
+from autoresearch.common.validation import output_aliases_input
+
 from . import generate_html, match_entries, parse_log
 
 
@@ -53,11 +55,8 @@ def main():
     inputs = [Path(args.eager), Path(args.traced)]
     if args.override:
         inputs.append(Path(args.override))
-    for path in inputs:
-        if output.resolve() == path.resolve() or (
-            output.exists() and path.exists() and output.samefile(path)
-        ):
-            parser.error("output must not replace an input log or override file")
+    if output_aliases_input(output, inputs):
+        parser.error("output must not replace an input log or override file")
     if output.exists() and not args.overwrite:
         parser.error("output already exists; use a new path or --overwrite")
 

@@ -8,6 +8,8 @@ from collections.abc import Sequence
 from datetime import datetime, timezone
 from pathlib import Path
 
+from autoresearch.common.validation import output_aliases_input
+
 from .frameworks import FRAMEWORK_LABELS
 
 FRAMEWORK_ORDER = {
@@ -250,6 +252,8 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     if args.output:
         output_path = Path(args.output).expanduser().resolve()
+        if output_aliases_input(output_path, (path for _, path in existing)):
+            raise SystemExit("output must not replace an input analysis file")
         output_path.parent.mkdir(parents=True, exist_ok=True)
         output_path.write_text(markdown, encoding="utf-8")
     else:

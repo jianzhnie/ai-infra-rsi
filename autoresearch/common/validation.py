@@ -1,7 +1,19 @@
-"""Validate offline JSON measurements and record identities."""
+"""Validate offline inputs, record identities and report destinations."""
 
 import math
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
+from pathlib import Path
+
+
+def output_aliases_input(output: Path, inputs: Iterable[Path]) -> bool:
+    """Check both resolved paths and file identities to catch hard links."""
+    destination = output.resolve()
+    exists = destination.exists()
+    return any(
+        destination == source.resolve()
+        or (exists and source.exists() and destination.samefile(source))
+        for source in inputs
+    )
 
 
 def required_text(value: object, label: str) -> str:

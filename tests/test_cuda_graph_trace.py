@@ -732,6 +732,16 @@ class TestTraceCli(unittest.TestCase):
             timeout=10,
         )
 
+    def test_missing_rank_inputs_are_cli_errors(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            result = self.run_cli(folder, "--merge-pp-ranks")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("fewer than two rank traces", result.stderr)
+            self.assertNotIn("Traceback", result.stderr)
+            missing = self.run_cli(Path(folder) / "missing.json", "--merge-pp-ranks")
+            self.assertEqual(missing.returncode, 2)
+            self.assertIn("missing.json", missing.stderr)
+
     def test_file_roundtrip_preserves_input_and_refuses_overwrite(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             source = Path(folder) / "原始 trace.json.gz"
