@@ -70,7 +70,7 @@ python3 -m autoresearch.workflow.scenario scenario.json
 
 | domain | 可用 symptoms |
 | --- | --- |
-| training | model_onboarding、parallel_search、config_invalid、low_mfu、oom、pp_bubble、long_context、communication_exposed、host_bound、kernel_bound、precision_candidate |
+| training | model_onboarding、parallel_search、config_invalid、low_mfu、oom、activation_peak、pp_bubble、long_context、communication_exposed、host_bound、kernel_bound、precision_candidate |
 | serving | model_onboarding、serving_sweep、high_ttft、high_tpot、p99、low_goodput、kv_pressure、host_bound、capacity_planning、speculative_candidate、precision_candidate |
 | rl | slow_iteration、rollout_bound、actor_bound、weight_sync、policy_staleness、communication_exposed |
 | moe | expert_imbalance、dispatch_bound、expert_compute_bound、communication_exposed、precision_candidate |
@@ -81,6 +81,9 @@ python3 -m autoresearch.workflow.scenario scenario.json
 场景路由支持上表所列的五类性能任务，其余任务直接查领域清单。路由只生成加载顺序，不执行任务。同一 Skill 只在首次使用的阶段出现，后续阶段复用其证据。`specialists` 为空表示主流程或其他阶段已覆盖该症状。
 
 - `config_invalid` 先检查训练系统与配置语义。即使同时接入模型或搜索布局，也要在测基线前完成预检。
+- `oom` 先核对分配和释放，确认激活主导后加 `activation_peak`。算子 `memory_bound` 看实际字节、缓存和带宽，有可消除的中间读写再加 `fusion_candidate`。
+- `high_tpot` 先定位解码关键路径。证据指向缓存压力时加 `kv_pressure`，已有推测解码候选时加 `speculative_candidate`。
+- MoE 先记录专家分布，按业务选择训练更新或服务请求作为基线，不默认推断为训练。
 - `host_bound` 在训练中检查数据供应，在服务中检查请求调度。两者都需核对图执行和主机下发。
 - `rollout_bound` 由 RL 主流程处理资源分配，服务基准只测生成阶段。策略过期优先核对权重与训推一致性。
 

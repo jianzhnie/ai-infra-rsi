@@ -269,3 +269,30 @@ def test_invalid_catalog_domain_cannot_break_regeneration(tmp_path, domain):
     contracts.write_text(json.dumps(data))
     with pytest.raises(ValueError, match="domain"):
         render_catalog(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "target", ["detail.md#pytorch 补丁预览", "detail.md#obsolete", "#missing"]
+)
+def test_skill_links_require_live_sections(tmp_path, target):
+    folder = fixture(tmp_path)
+    (folder / "detail.md").write_text("### PyTorch 补丁预览\n")
+    entry = folder / "SKILL.md"
+    valid = entry.read_text() + "[preview](detail.md#pytorch-补丁预览)\n"
+    entry.write_text(valid)
+    assert not check(tmp_path)
+    entry.write_text(valid + f"[broken]({target})\n")
+    assert any(target in error for error in check(tmp_path))
+
+
+def test_multiline_role_dependencies_are_checked(tmp_path):
+    fixture(tmp_path)
+    roles = tmp_path / ".agents/roles"
+    roles.mkdir()
+    role = roles / "review.md"
+    role.write_text(
+        "---\nname: review\nmetadata:\n  related_skills:\n    - removed-skill\n---\n"
+    )
+    assert any("removed-skill" in error for error in check(tmp_path))
+    role.write_text(role.read_text().replace("removed-skill", "example"))
+    assert not check(tmp_path)

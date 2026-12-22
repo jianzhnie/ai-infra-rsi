@@ -23,7 +23,7 @@ description: 判断局部算子变化能否改善真实训练更新或推理请�
 
 1. 从真实模型提取 shape/dtype/layout、调用频率、forward/backward 和缓存行为，固定独立 reference。
 2. 用 `kernel-microbenchmark` 建立 baseline，分别记录 eager/graph、warm/cold cache、编译和稳态。
-3. 根据 FLOPs、实际字节和 roofline 判断 compute/memory 瓶颈；峰值只作 sanity check。
+3. 根据 FLOPs、实际字节和 roofline 判断 compute/memory 瓶颈；访存受限时核对缓存命中和重复读写，不能从显存占用推断带宽饱和。
 4. 融合候选使用 [`optimize-kernel-fusion`](../optimize-kernel-fusion/SKILL.md)；其他按后端选择 [`triton-kernel-writing`](../triton-kernel-writing/SKILL.md)、[`ascend-kernel-optimization`](../ascend-kernel-optimization/SKILL.md)、FlashInfer 或目标框架专项，不复制不兼容实现。
 5. 验证 forward/backward、尾块、stride、非连续、极端输入、梯度累积和适用的多 rank 语义。
 6. 在相同口径下比较 microbenchmark，然后逐层、模型、完整 update 或 matched serving 验证。

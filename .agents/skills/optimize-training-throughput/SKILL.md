@@ -28,7 +28,7 @@ description: 组织训练环境核对、完整更新分析、单变量优化与�
 1. 用 `define-performance-contract` 固定有效 token、完整 optimizer update、主指标、数值/内存门禁和噪声带。
 2. 用 `discover-training-system` 核对实际设备、拓扑、版本、rank 和执行路径。启动完整训练前，先用目标 checkout 的配置解析器检查历史配置/API 是否兼容，并确认模型原生模块路径可用；schema 通过不等于模型构建通过。
 3. 用 `compute-model-mfu` 与 `profile-whole-update` 建立非 profiler baseline；诊断 trace 单独采集。
-4. 用 `diagnose-performance-bottleneck` 形成 findings，只选择一到两个相关专项：并行、内存/recompute、MoE/集合通信、Kernel/data；Pipeline 调度使用 [`optimize-pipeline-schedule`](../optimize-pipeline-schedule/SKILL.md)，长上下文 CP 使用 [`optimize-context-parallel`](../optimize-context-parallel/SKILL.md)，Graph 执行使用 [`optimize-graph-execution`](../optimize-graph-execution/SKILL.md)，精度/量化使用 [`optimize-precision-and-quantization`](../optimize-precision-and-quantization/SKILL.md)。
+4. 用 `diagnose-performance-bottleneck` 形成 findings，只选择一到两个相关专项：并行、[显存生命周期](../manage-memory-lifetimes/SKILL.md)（激活主导时再查[重计算](../recompute-policy/SKILL.md)）、MoE/集合通信、Kernel/data；Pipeline 调度使用 [`optimize-pipeline-schedule`](../optimize-pipeline-schedule/SKILL.md)，长上下文 CP 使用 [`optimize-context-parallel`](../optimize-context-parallel/SKILL.md)，Graph 执行使用 [`optimize-graph-execution`](../optimize-graph-execution/SKILL.md)，精度/量化使用 [`optimize-precision-and-quantization`](../optimize-precision-and-quantization/SKILL.md)。
 5. 用 `run-bounded-optimization-loop` 记录单变量假设、candidate diff/config、成本、预期效果和 rollback。
 6. 性能验收前运行 `verify-training-semantics`；涉及驻留、启动、通信或 allocator 时运行 `validate-training-lifecycle`。
 7. 在相同 workload 下关闭 profiler，用 `compare-performance-runs` 判定 accepted/rejected/inconclusive。最后独立复测并交由人工审查。

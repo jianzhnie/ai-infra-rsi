@@ -31,10 +31,7 @@ def scenario(domain="training"):
 def test_training_scenario_selects_memory_specialists_and_baseline() -> None:
     result = route_scenario(scenario())
     assert result["primary_workflow"] == "optimize-training-throughput"
-    assert result["phases"]["specialists"] == [
-        "manage-memory-lifetimes",
-        "recompute-policy",
-    ]
+    assert result["phases"]["specialists"] == ["manage-memory-lifetimes"]
     assert result["next_action"] == "collect_matched_baseline"
 
 
@@ -184,3 +181,41 @@ def test_combined_preflight_does_not_change_next_route():
     assert (
         "discover-training-system" in route_scenario(scenario())["phases"]["baseline"]
     )
+
+
+@pytest.mark.parametrize(
+    ("domain", "symptom", "excluded"),
+    [
+        ("kernel", "memory_bound", "manage-memory-lifetimes"),
+        ("moe", "expert_imbalance", "profile-whole-update"),
+        ("serving", "high_tpot", "optimize-speculative-decoding"),
+        ("training", "oom", "recompute-policy"),
+    ],
+)
+def test_symptom_alone_does_not_imply_specialization(domain, symptom, excluded):
+    case = scenario(domain)
+    case["symptoms"] = [symptom]
+    phases = route_scenario(case)["phases"]
+    assert all(excluded not in names for names in phases.values())
+
+
+@pytest.mark.parametrize(
+    ("domain", "symptoms", "expected"),
+    [
+        (
+            "training",
+            ["oom", "activation_peak"],
+            ["manage-memory-lifetimes", "recompute-policy"],
+        ),
+        (
+            "serving",
+            ["high_tpot", "kv_pressure", "speculative_candidate"],
+            ["optimize-kv-cache", "optimize-speculative-decoding"],
+        ),
+        ("kernel", ["memory_bound", "fusion_candidate"], ["optimize-kernel-fusion"]),
+    ],
+)
+def test_evidence_selects_specialists(domain, symptoms, expected):
+    case = scenario(domain)
+    case["symptoms"] = symptoms
+    assert route_scenario(case)["phases"]["specialists"] == expected

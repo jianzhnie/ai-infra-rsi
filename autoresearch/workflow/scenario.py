@@ -23,7 +23,7 @@ BASELINES = {
     ],
     "serving": ["benchmark-serving"],
     "rl": ["profile-rl-iteration"],
-    "moe": ["profile-whole-update", "optimize-moe-load-balance"],
+    "moe": ["optimize-moe-load-balance"],
     "kernel": ["kernel-microbenchmark"],
 }
 DIAGNOSIS = {
@@ -40,7 +40,8 @@ DOMAIN_SYMPTOMS = {
         "parallel_search": ["verify-training-semantics"],
         "config_invalid": [],
         "low_mfu": ["choose-parallel-layout", "optimize-training-kernels"],
-        "oom": ["manage-memory-lifetimes", "recompute-policy"],
+        "oom": ["manage-memory-lifetimes"],
+        "activation_peak": ["manage-memory-lifetimes", "recompute-policy"],
         "pp_bubble": ["optimize-pipeline-schedule"],
         "long_context": ["optimize-context-parallel", "manage-memory-lifetimes"],
         "communication_exposed": [
@@ -56,7 +57,7 @@ DOMAIN_SYMPTOMS = {
         "serving_sweep": ["optimize-serving-scheduler", "plan-serving-capacity"],
         "host_bound": ["optimize-serving-scheduler", "optimize-graph-execution"],
         "high_ttft": ["optimize-serving-scheduler"],
-        "high_tpot": ["optimize-kv-cache", "optimize-speculative-decoding"],
+        "high_tpot": [],
         "p99": ["optimize-serving-scheduler"],
         "low_goodput": ["optimize-serving-scheduler", "plan-serving-capacity"],
         "kv_pressure": ["optimize-kv-cache"],
@@ -86,7 +87,7 @@ DOMAIN_SYMPTOMS = {
         "kernel_slow": [],
         "fusion_candidate": ["optimize-kernel-fusion"],
         "ascend_port": ["port-kernel-to-ascend", "ascend-kernel-optimization"],
-        "memory_bound": ["manage-memory-lifetimes", "optimize-kernel-fusion"],
+        "memory_bound": [],
         "precision_candidate": ["optimize-precision-and-quantization"],
     },
 }

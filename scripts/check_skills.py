@@ -14,6 +14,22 @@ else:
 
 ROOT = sync_skills.ROOT
 CONTRACT_FIELDS = sync_skills.CONTRACT_FIELDS
+FENCED_BLOCK = re.compile(r"(?ms)^(`{3,}|~{3,}).*?^\1\s*$")
+
+
+def markdown_anchors(text: str) -> set[str]:
+    """Resolve local ATX headings and explicit anchors used in Skill guides."""
+    text = FENCED_BLOCK.sub("", text)
+    anchors = set(re.findall(r"""<a\s+(?:name|id)=["']([^"']+)["']""", text))
+    for heading in re.findall(r"^#{1,6}[ \t]+(.+)$", text, re.M):
+        base = re.sub(r"[^\w -]", "", heading.strip().lower()).replace(" ", "-")
+        slug = base
+        suffix = 0
+        while slug in anchors:
+            suffix += 1
+            slug = f"{base}-{suffix}"
+        anchors.add(slug)
+    return anchors
 
 
 def check(root: Path = ROOT) -> list[str]:
@@ -28,6 +44,7 @@ def check(root: Path = ROOT) -> list[str]:
 
     names = set()
     dependencies = {}
+    metadata_by_path = {}
     entries = sorted(skills.glob("*/SKILL.md"))
     if not entries:
         errors.append("No skills discovered")
@@ -43,6 +60,7 @@ def check(root: Path = ROOT) -> list[str]:
         try:
             text = entry.read_text()
             metadata = sync_skills.parse_metadata(text)
+            metadata_by_path[entry] = metadata
             name = metadata.get("name")
             if not isinstance(name, str) or not re.fullmatch(
                 r"[a-z0-9]+(?:-[a-z0-9]+)*", name
@@ -164,18 +182,38 @@ def check(root: Path = ROOT) -> list[str]:
         errors.append("Sidecar catalog differs from discovered skills")
     if set(indexed) != names or len(indexed) != len(set(indexed)):
         errors.append("Skill index is incomplete or duplicated")
-    for doc in skills.rglob("*.md"):
+    roles = list((root / ".agents/roles").glob("*.md"))
+    for role in roles:
+        try:
+            metadata_by_path[role] = sync_skills.parse_metadata(role.read_text())
+        except (ValueError, yaml.YAMLError) as error:
+            errors.append(f"{role}: {error}")
+    for entry, header in metadata_by_path.items():
+        metadata = header.get("metadata")
+        if isinstance(metadata, dict):
+            related = metadata.get("related_skills", [])
+            if not isinstance(related, list) or any(
+                not isinstance(item, str) or item not in names for item in related
+            ):
+                errors.append(f"{entry}: Invalid related_skills {related}")
+
+    anchors = {}
+    for doc in [*skills.rglob("*.md"), *roles, *(root / "docs").glob("skills.md")]:
         text = doc.read_text()
         # Ignore fenced examples: example paths are not resource declarations.
-        text = re.sub(r"(?ms)^(`{3,}|~{3,}).*?^\1\s*$", "", text)
+        text = FENCED_BLOCK.sub("", text)
         targets = re.findall(r"\]\(([^)\n]+)\)", text)
         targets += re.findall(r"^\[[^]]+\]:\s+(\S+)", text, re.M)
         for target in targets:
             target = target.strip().strip("<>")
             parsed = urlsplit(target)
-            if parsed.scheme or not parsed.path:
+            if parsed.scheme or parsed.netloc:
                 continue
-            resource = (doc.parent / unquote(parsed.path)).resolve()
+            resource = (
+                (doc.parent / unquote(parsed.path)).resolve()
+                if parsed.path
+                else doc.resolve()
+            )
             if parsed.path.startswith((".claude/", ".codex/")) or any(
                 part in (".claude", ".codex") for part in Path(parsed.path).parts
             ):
@@ -184,6 +222,11 @@ def check(root: Path = ROOT) -> list[str]:
                 )
             if not resource.is_relative_to(root.resolve()) or not resource.exists():
                 errors.append(f"{doc}: Missing or escaping resource {target}")
+            elif parsed.fragment and resource.suffix == ".md" and resource.is_file():
+                if resource not in anchors:
+                    anchors[resource] = markdown_anchors(resource.read_text())
+                if unquote(parsed.fragment) not in anchors[resource]:
+                    errors.append(f"{doc}: Missing Markdown section {target}")
     if generated_index.exists() and not errors:
         try:
             if generated_index.read_text() != sync_skills.render_catalog(root):

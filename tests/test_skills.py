@@ -41,18 +41,6 @@ class SkillResourcesTests(unittest.TestCase):
                     (doc.parent / target.split("#")[0]).exists(), (doc, target)
                 )
 
-    def test_related_skills_exist(self) -> None:
-        available = {entry.parent.name for entry in SKILLS.glob("*/SKILL.md")}
-        entries = [
-            *SKILLS.glob("*/SKILL.md"),
-            *(ROOT / ".agents/roles").glob("*.md"),
-        ]
-        for entry in entries:
-            match = re.search(r"^  related_skills: \[(.*?)\]$", entry.read_text(), re.M)
-            if match:
-                for name in filter(None, map(str.strip, match[1].split(","))):
-                    self.assertIn(name, available, (entry, name))
-
     def test_uniform_sections(self) -> None:
         sections = ["职责边界", "输入条件", "执行步骤", "验收标准", "交付内容"]
         for path in SKILLS.glob("*/SKILL.md"):

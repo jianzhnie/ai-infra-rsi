@@ -15,7 +15,7 @@
 | [ascend-capability-check](../../ascend-capability-check/SKILL.md) | port-infra-to-ascend | A3/A5 分开的运行探针 |
 | [algorithm-extraction](../../define-accelerator-reference/references/algorithm-extraction/references/guide.md) | define-accelerator-reference | 公式与不变量 |
 | [reference-implementation](../../define-accelerator-reference/references/reference-implementation/references/guide.md) | define-accelerator-reference | 独立输入输出、哈希 |
-| [pytorch-to-ascend](../../port-framework-to-ascend/SKILL.md#pytorch 补丁预览) | port-framework-to-ascend | 插件、图执行和回退 |
+| [pytorch-to-ascend](../../port-framework-to-ascend/SKILL.md#pytorch-补丁预览) | port-framework-to-ascend | 插件、图执行和回退 |
 | [triton-to-ascend](../../triton-to-ascend/SKILL.md) | port-kernel-to-ascend | grid、编译产物 |
 | [cuda-to-ascendc](../../cuda-to-ascendc/SKILL.md) | port-kernel-to-ascend | tiling、流水依赖 |
 | [nccl-to-hccl](../../nccl-to-hccl/SKILL.md) | port-communication-to-ascend | 组序和收发矩阵 |

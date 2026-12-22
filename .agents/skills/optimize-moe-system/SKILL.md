@@ -22,7 +22,7 @@ description: 联合诊断路由、专家计算、派发和合并的整体成本�
 <!-- END LOCAL CONTRACT -->
 
 1. 固定 router top-k、capacity、aux loss、专家数、dtype 和训练/推理语义。
-2. 用 `optimize-moe-load-balance` 获取 expert/rank 分布和热点。
+2. 用 `optimize-moe-load-balance` 获取 expert/rank 分布和热点。训练任务对齐[完整更新](../profile-whole-update/SKILL.md)，在线推理对齐[请求基线](../benchmark-serving/SKILL.md)。
 3. 用 `moe-ep-communication` 核对目标框架 dispatcher、EP mesh、Grouped GEMM 和 combine 数值。
 4. 用 `profile-collective-communication` 分析 dispatch/combine 的到达偏差与暴露通信，必要时选择 [`optimize-communication-overlap`](../optimize-communication-overlap/SKILL.md)。
 5. 只有真实 shape 证明专家计算受限时进入 [`kernel-microbenchmark`](../kernel-microbenchmark/SKILL.md)/目标后端 Kernel 专项；CUDA fused/persistent 设计不能直接移植为 910C 支持结论。
