@@ -117,6 +117,7 @@ Serving 分析按职责拆分为[请求统计](performance/serving/requests.py)�
 | 维护内容 | 代码位置 |
 | --- | --- |
 | 模型键与形状预检 | [model_preflight.py](performance/model_preflight.py) |
+| 物理节点映射与显存分项估算 | [topology.py](performance/layouts/topology.py)、[memory.py](performance/layouts/memory.py) |
 | 布局搜索、框架约束和目标解析器 | [search.py](performance/layouts/search.py)、[hyperparallel_plan.py](performance/layouts/hyperparallel_plan.py)、[parser_check.py](performance/layouts/parser_check.py) |
 | 日志转换和完整训练更新比较 | [log_adapters.py](performance/log_adapters.py)、[training_sweep.py](performance/training_sweep.py) |
 | CP 与 MoE 负载分布、时间区间并集 | [training.py](performance/training.py)、[stats.py](common/stats.py) |
@@ -140,7 +141,7 @@ python3 -m autoresearch.performance rl-iteration iterations.json
 | --- | --- |
 | 命令参数和 rank 分析 | [cli.py](profile_analyzer/cli.py) 解析参数，[rank_analysis.py](profile_analyzer/rank_analysis.py) 在运行时加载 NumPy，管理并行解析、缓存和报告 |
 | CUDA Graph 显示副本 | [compact.py](profile_analyzer/compact.py) 负责文件与 rank 合并，[replay_lanes.py](profile_analyzer/replay_lanes.py) 分配泳道并校验切片，[pipeline_flows.py](profile_analyzer/pipeline_flows.py) 关联流水线依赖 |
-| Trace 读取、事件列表校验 | [trace_io.py](profile_analyzer/trace_io.py) |
+| Trace 文件识别、流式 JSON 解析与事件列表校验 | [trace_io.py](profile_analyzer/trace_io.py) |
 | Trace 文件、TP rank、阶段和服务配置发现 | [triage/discovery.py](profile_analyzer/triage/discovery.py) |
 | 服务框架识别与名称、源码路径归一化 | [triage/frameworks.py](profile_analyzer/triage/frameworks.py)、[triage/normalization.py](profile_analyzer/triage/normalization.py) |
 | 阶段识别、CUDA 启动事件、Kernel 名称归一化与采样 | [triage/events.py](profile_analyzer/triage/events.py) |
@@ -318,6 +319,8 @@ run_moe_case trace-a eager-profile
 - 诊断轮随后运行 `run_moe_case trace-b graph-profile`。两次分别使用 torch_npu.profiler Level1 采集。保留两个启动器的 stdout 日志，profiler 可能在里面写入进度。每次采集使用新目录，支持的设备事件和字段见[采集说明](../.agents/skills/ascend-profiling/references/guide.md#固定路由-moe-采集)。
 - 正式轮用 `run_moe_case A1 eager`、`run_moe_case B1 graph` 交错启动至少三对独立任务，每次更换 A1、B1 等名称。只从无采集的全局 rank 0 输出读取 performance。显式 graph 模式不会自动退回 eager。使用[复测口径](../.agents/skills/compare-performance-runs/references/guide.md#如何判断尾延迟改善)比较。
 - 小时级验证独立运行 `run_moe_case soak hour`。复用上节报告流程，使用 hour.json、soak-node-0.out 和两个 soak-node-*.exit。关注主节点 stderr 的心跳，但必须等到全组退出后复核结果。不要将长稳步混入 A/B。
+
+[moe_trace.py](ascend/moe_trace.py) 负责采集与逐 rank 文件校验，[moe_events.py](ascend/moe_events.py) 负责划分步骤、核对事件顺序和计算本地耗时。原有 `moe_trace.trace_steps` 导入路径保持可用。
 
 从仓库根目录在一处离线处理两个诊断窗口。只接受与输入摘要匹配的逐 rank 元数据和单份 trace。输出以微秒为单位，保留每个 rank 各步的各阶段时长，解读见[慢步示例](../.agents/skills/ascend-profiler-analysis/SKILL.md#固定路由慢步)。
 
