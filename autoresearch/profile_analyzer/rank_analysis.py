@@ -21,6 +21,7 @@ from autoresearch.profile_analyzer import (
     parse,
     pipeline,
     report,
+    trace_io,
 )
 
 SCHEMA = "profile_analyzer/v2.2"
@@ -248,12 +249,12 @@ def find_traces(d):
     fs = sorted(
         os.path.join(d, f)
         for f in os.listdir(d)
-        if parse.is_trace_file(f) and os.path.isfile(os.path.join(d, f))
+        if trace_io.is_trace_file(f) and os.path.isfile(os.path.join(d, f))
     )
     if not fs:
         for root, _dirs, files in os.walk(d):
             for f in files:
-                if parse.is_trace_file(f):
+                if trace_io.is_trace_file(f):
                     fs.append(os.path.join(root, f))
         fs.sort()
     return fs
@@ -279,7 +280,7 @@ def _need_bytes(path, stream=True):
         gz = gz / 8.0
     k = (
         RSS_PER_GZ_BYTE_WHOLE
-        if (parse._orjson is not None and not stream)
+        if parse.use_whole_file(stream)
         else RSS_PER_GZ_BYTE_STREAM
     )
     return int(gz * k + (512 << 20))
@@ -294,16 +295,12 @@ def _workers(paths, opts):
     note = None
     if (
         avail
-        and parse._orjson is not None
-        and not opts.get("stream")
+        and parse.use_whole_file(opts.get("stream"))
         and avail * 0.8 < n * max(_need_bytes(p, stream=False) for p in paths)
     ):
         opts["stream"] = True
     if avail:
-        need = max(
-            _need_bytes(p, stream=parse._orjson is None or bool(opts.get("stream")))
-            for p in paths
-        )
+        need = max(_need_bytes(p, stream=bool(opts.get("stream"))) for p in paths)
         fit = int(avail * 0.8 // max(need, 1))
         if fit < n:
             note = f"RAM: {avail / 2**30:.1f} GiB available, ~{need / 2**30:.1f} GiB per trace -> {int(max(fit, 1)):d} worker(s) instead of {int(n):d}"

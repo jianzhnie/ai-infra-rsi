@@ -8,14 +8,12 @@ metadata, host frames >= 10 us, kernel-launch API calls, allocator API calls, re
 and device memory samples.
 """
 
-import codecs
 import hashlib
 import json
 import logging
 import os
 import re
 from contextlib import contextmanager, suppress
-from json import scanner as _json_scanner
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile
 
@@ -29,13 +27,13 @@ except ImportError:  # pragma: no cover
 from autoresearch.profile_analyzer import taxonomy
 
 from .trace_io import is_trace_file as is_trace_file
+from .trace_io import iter_trace as iter_trace
 from .trace_io import open_trace, require_trace_events
 
 logger = logging.getLogger(__name__)
 
-PARSER_VERSION = 4
+PARSER_VERSION = 5
 CACHE_TAG = ".pa2"  # cache files: <trace>.pa2.npz and <trace>.pa2.analysis.json (both validated on load)
-STREAM_CHUNK = 16 << 20
 HOST_MIN_DUR_US = 10.0
 HOST_CATS = {
     "python_function": 0,
@@ -72,104 +70,16 @@ class Table:
         return index
 
 
+def use_whole_file(stream):
+    return _orjson is not None and not stream
+
+
 def read_json(path):
     with open_trace(path) as f:
         raw = f.read()
     if _orjson is not None:
         return _orjson.loads(raw)
     return json.loads(raw)
-
-
-_WS = re.compile(r"[ \t\n\r]*")
-
-
-def iter_trace(path, top):
-    """Yield traceEvents one at a time; other top-level keys are stored in `top`. Memory stays ~ one chunk."""
-    scan = _json_scanner.make_scanner(json.JSONDecoder())
-    inc = codecs.getincrementaldecoder("utf-8")(errors="replace")
-    st = {"buf": "", "pos": 0, "eof": False}
-    with open_trace(path) as f:
-
-        def fill():
-            chunk = f.read(STREAM_CHUNK)
-            b = st["buf"][st["pos"] :]
-            if not chunk:
-                st["eof"] = True
-                b += inc.decode(b"", final=True)
-            else:
-                b += inc.decode(chunk)
-            st["buf"], st["pos"] = b, 0
-
-        def ensure(n=1 << 20):
-            while not st["eof"] and len(st["buf"]) - st["pos"] < n:
-                fill()
-
-        def skip():
-            ensure()
-            st["pos"] = _WS.match(st["buf"], st["pos"]).end()
-            ensure()
-
-        def char():
-            skip()
-            if st["pos"] >= len(st["buf"]):
-                raise ValueError("truncated trace json")
-            return st["buf"][st["pos"]]
-
-        def value():
-            while True:
-                try:
-                    obj, end = scan(st["buf"], st["pos"])
-                    st["pos"] = end
-                    return obj
-                except (StopIteration, ValueError):
-                    if st["eof"]:
-                        raise ValueError(
-                            f"invalid trace json near offset {int(st['pos']):d}"
-                        ) from None
-                    fill()
-
-        if char() != "{":
-            raise ValueError("not a PyTorch profiler trace: top level is not an object")
-        st["pos"] += 1
-        while True:
-            c = char()
-            if c == "}":
-                break
-            if c == ",":
-                st["pos"] += 1
-                continue
-            key = value()
-            if char() != ":":
-                raise ValueError(
-                    f"invalid trace json near offset {int(st['pos']):d}"
-                ) from None
-            st["pos"] += 1
-            if key == "traceEvents" and char() == "[":
-                top["traceEvents"] = True
-                st["pos"] += 1
-                while True:
-                    ensure()
-                    buf = st["buf"]
-                    pos = _WS.match(buf, st["pos"]).end()
-                    c = buf[pos] if pos < len(buf) else ""
-                    if c == ",":
-                        st["pos"] = pos + 1
-                        continue
-                    if c == "]":
-                        st["pos"] = pos + 1
-                        break
-                    if not c and st["eof"]:
-                        raise ValueError("truncated trace json")
-                    st["pos"] = pos
-                    try:
-                        obj, end = scan(buf, pos)
-                        st["pos"] = end
-                    except (StopIteration, ValueError):
-                        obj = value()
-                    yield obj
-            else:
-                char()
-                top[key] = value()
 
 
 def _num(x, default=0.0):
@@ -600,7 +510,7 @@ def load_rank(path, use_cache=True, cache_dir=None, stream=False):
         if hit is not None:
             hit[0]["path"] = path
             return hit[0], hit[1], True
-    if _orjson is not None and not stream:
+    if use_whole_file(stream):
         data = read_json(path)
         meta, arr = extract(data, path)
         del data
@@ -608,8 +518,6 @@ def load_rank(path, use_cache=True, cache_dir=None, stream=False):
     else:
         top = {}
         meta, arr = extract_events(iter_trace(path, top), top, path)
-        if not top.get("traceEvents"):
-            raise ValueError("not a PyTorch profiler trace: no traceEvents list")
         meta["reader"] = "json (streamed)"
     meta["path"] = path
     meta["source_stat"] = _stat_key(path)

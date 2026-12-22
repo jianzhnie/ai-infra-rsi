@@ -28,7 +28,7 @@ python3 -m autoresearch.profile_analyzer triage \
   --framework sglang --input /path/to/trace.json.gz
 ```
 
-也接受 profile 目录；有逐 rank 与合并 trace 时，优先分析逐 rank 产物。
+也接受 profile 目录；有逐 rank 与合并 trace 时，优先分析逐 rank 产物。逐 rank 流式读取要求顶层对象包含一个 traceEvents 数组。遇到分隔符错误或尾随内容时重新核对原始导出，避免将截断文件当成完整窗口。
 
 已有两份 trace 时可分别传入 `--mapping-input` 和 `--formal-input`。mapping 用于恢复调用映射，formal 用于观察真实优化配置；两者配置不同，不能直接比较耗时或据 mapping 宣称性能收益。
 

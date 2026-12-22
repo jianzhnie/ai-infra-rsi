@@ -5,6 +5,8 @@
 import gzip
 import json
 import os
+import re
+from io import TextIOWrapper
 
 
 def is_trace_file(name: str) -> bool:
@@ -33,3 +35,83 @@ def require_trace_events(trace: object) -> list[dict]:
     if not isinstance(events, list):
         raise ValueError("not a PyTorch profiler trace: no traceEvents list")
     return events
+
+
+STREAM_CHUNK = 16 << 20
+_WS = re.compile(r"[ \t\n\r]*")
+
+
+def iter_trace(path, top):
+    """Yield traceEvents one at a time; other top-level keys are stored in `top`. Memory stays ~ one chunk."""
+    decode = json.JSONDecoder().raw_decode
+    buf = ""
+    pos = 0
+    eof = False
+    with TextIOWrapper(open_trace(path), encoding="utf-8") as stream:
+
+        def fill():
+            nonlocal buf, pos, eof
+            chunk = stream.read(STREAM_CHUNK)
+            buf = buf[pos:] + chunk
+            pos = 0
+            eof = not chunk
+
+        def peek():
+            nonlocal pos
+            while True:
+                pos = _WS.match(buf, pos).end()
+                if pos < len(buf):
+                    return buf[pos]
+                if eof:
+                    return ""
+                fill()
+
+        def consume(expected):
+            nonlocal pos
+            if peek() != expected:
+                raise ValueError(f"invalid trace json: expected {expected!r}")
+            pos += 1
+
+        def value():
+            nonlocal pos
+            if peek() in ("", ",", "]", "}"):
+                raise ValueError("missing trace json value")
+            while True:
+                try:
+                    obj, end = decode(buf, pos)
+                except ValueError:
+                    if eof:
+                        raise
+                else:
+                    # A number at a chunk boundary can still gain digits or an exponent.
+                    if eof or (end < len(buf) and buf[end] not in ".eE"):
+                        pos = end
+                        return obj
+                fill()
+
+        def entries(opening, closing):
+            consume(opening)
+            if peek() != closing:
+                yield None
+                while peek() == ",":
+                    consume(",")
+                    yield None
+            consume(closing)
+
+        for _ in entries("{", "}"):
+            key = value()
+            if not isinstance(key, str):
+                raise ValueError("invalid trace json key")
+            consume(":")
+            if key == "traceEvents":
+                if peek() != "[" or key in top:
+                    raise ValueError("expected a single traceEvents list")
+                top[key] = True
+                for _ in entries("[", "]"):
+                    yield value()
+            else:
+                top[key] = value()
+        if peek():
+            raise ValueError("trailing data in trace json")
+        if "traceEvents" not in top:
+            raise ValueError("not a PyTorch profiler trace: no traceEvents list")

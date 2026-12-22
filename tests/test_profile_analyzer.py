@@ -238,3 +238,35 @@ def test_offline_and_profiler_interval_unions_agree():
         == intervals.total(intervals.union(starts, ends))
         == 21
     )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"traceEvents": true}',
+        '{"traceEvents": [{} {}]}',
+        '{"traceEvents": [],}',
+        '{"traceEvents": []} junk',
+        '{"traceEvents": [,]}',
+    ],
+)
+def test_stream_rejects_corrupt_trace_before_caching(trace_path, raw):
+    trace_path.write_text(raw)
+    with pytest.raises(ValueError):
+        parse.load_rank(str(trace_path), stream=True)
+    assert not list(trace_path.parent.glob("*.npz"))
+
+
+@pytest.mark.parametrize("chunk", [1, 7, 19])
+def test_stream_gzip_across_chunks(tmp_path, monkeypatch, chunk):
+    import gzip
+
+    from autoresearch.profile_analyzer import trace_io
+
+    monkeypatch.setattr(trace_io, "STREAM_CHUNK", chunk)
+    path = tmp_path / "rank0.pt.trace.json.gz"
+    raw = '{"scale": 123.45e-2, "traceEvents": [{"name":"算子"}, {}], "rank": 11}'
+    path.write_bytes(gzip.compress(raw.encode()))
+    top = {}
+    assert list(parse.iter_trace(path, top)) == [{"name": "算子"}, {}]
+    assert top == {"scale": 1.2345, "traceEvents": True, "rank": 11}
