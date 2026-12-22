@@ -584,6 +584,9 @@ def test_moe_trace_preserves_local_waits_and_rejects_missing_events():
             ("1797769599207552.855", "hcom_allReduce__612_561_1", 518.34),
         ]
     ]
+    tied = [*events]
+    tied[0] = events[0] | {"ts": events[3]["ts"]}
+    assert trace_steps(tied, 1)[0]["max_host_alltoall_us"] == 6414.21
     (step,) = trace_steps(events, 1)
     assert step["dispatch_us"] == 14.98
     assert step["return_us"] == 22.68
