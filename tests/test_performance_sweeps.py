@@ -522,3 +522,10 @@ def test_serving_log_accepts_zero_ttft_like_native_requests():
     spec = read_json(template("serving-log"))
     spec["records"][0]["ttft_seconds"] = 0
     assert serving_log(spec)["requests"][0]["ttft_ms"] == 0
+
+
+def test_plan_rejects_overflow_in_memory_estimate():
+    spec = read_json(template("parallel-plan"))
+    spec["memory"].update(workspace_gib=1e308, reserve_gib=1e308)
+    with pytest.raises(ValueError, match="memory estimate"):
+        plan_layouts(spec)

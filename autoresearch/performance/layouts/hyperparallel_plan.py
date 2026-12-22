@@ -6,26 +6,15 @@ from collections import Counter
 
 from autoresearch.common.validation import (
     exact_fields,
-    finite_number,
     nonnegative_integer,
     require_list_size,
-    required_text,
 )
 
+from .memory import estimate_memory, validate_memory
 from .search import AXES, search_layouts
+from .topology import cross_node_counts, rank_groups, validate_topology
 
 REVISION = "1cf468691e80dee6249afee2f3851b59c071d8ac"
-GROUPS = (
-    "pp",
-    "dp",
-    "cp",
-    "tp",
-    "fsdp_replicate",
-    "fsdp_shard",
-    "edp_replicate",
-    "edp_shard",
-    "ep",
-)
 
 
 def _expand(search):
@@ -81,42 +70,8 @@ def _validate(spec, search):
             > search["sequence_length"]
         ):
             raise ValueError("Input exceeds sequence_length")
-    topology = exact_fields(
-        spec["topology"], {"rank_nodes", "require_local"}, "topology"
-    )
-    nodes = topology["rank_nodes"]
-    require_list_size(nodes, "rank_nodes", search["world_size"])
-    counts = Counter(required_text(node, "node") for node in nodes)
-    if len(nodes) != search["world_size"] or set(counts.values()) != {
-        search["ranks_per_node"]
-    }:
-        raise ValueError("rank_nodes must cover uniform nodes exactly")
-    if not isinstance(topology["require_local"], list):
-        raise ValueError("require_local must be a list")
-    if any(key not in GROUPS for key in topology["require_local"]):
-        raise ValueError("Unknown local group")
-    memory = exact_fields(
-        spec["memory"],
-        {
-            "dense_params",
-            "expert_params",
-            "state_bytes_per_param",
-            "activation_bytes_per_token_layer",
-            "workspace_gib",
-            "reserve_gib",
-            "capacity_gib",
-        },
-        "memory",
-    )
-    for key, value in memory.items():
-        if key.endswith("_params"):
-            nonnegative_integer(value, key, positive=key == "dense_params")
-        else:
-            finite_number(
-                value, key, allow_zero=key in ("workspace_gib", "reserve_gib")
-            )
-    if bool(memory["expert_params"]) != bool(search["num_experts"]):
-        raise ValueError("expert_params must match dense or expert model")
+    validate_topology(spec["topology"], search)
+    validate_memory(spec["memory"], search["num_experts"])
 
 
 def _constraint(row, model, search):
@@ -135,59 +90,6 @@ def _constraint(row, model, search):
     if any(length % multiple for length in model["sequence_lengths"]):
         return "variable_length_alignment"
     return None
-
-
-def _groups(row, edp_shard):
-    # Row-major global ranks. Each stage is independently reshaped for FSDP and EP.
-    pp, tp, cp = row["pp"], row["tp"], row["cp"]
-    world = pp * tp * cp * row["dp"]
-    edp = row["groups_in_expert_pool"]
-    result = {}
-
-    def mesh(**sizes):
-        stride = world
-        for name, size in sizes.items():
-            stride //= size
-            result[name] = [
-                list(range(base + i, base + i + size * stride, stride))
-                for base in range(0, world, size * stride)
-                for i in range(stride)
-            ]
-
-    mesh(pp=pp, dp=row["dp"], cp=cp, tp=tp)
-    mesh(
-        pp=pp,
-        fsdp_replicate=row["dp_replicate"],
-        fsdp_shard=row["dp_shard"] * cp,
-        tp=tp,
-    )
-    mesh(pp=pp, edp_replicate=edp // edp_shard, edp_shard=edp_shard, ep=row["ep"])
-    return result
-
-
-def _estimate(row, model, memory):
-    pp, cp = row["pp"], row["cp"]
-    scale = memory["state_bytes_per_param"] / (2**30 * pp)
-    # Conservative live microbatches for non-interleaved 1F1B, without SP savings.
-    live = min(pp, row["micro_batches_per_update"])
-    tokens = max(model["sequence_lengths"]) * row["mbs"] * live / cp
-    parts = {
-        "dense_state": memory["dense_params"]
-        * scale
-        / (row["tp"] * row["dp_shard"] * cp),
-        "expert_state": memory["expert_params"]
-        * scale
-        / (row["ep"] * model["edp_shard_size"]),
-        "activations": tokens
-        * (model["layers"] // pp)
-        * memory["activation_bytes_per_token_layer"]
-        / 2**30,
-        "workspace": memory["workspace_gib"],
-        "reserve": memory["reserve_gib"],
-    }
-    parts["required"] = sum(parts.values())
-    parts["headroom"] = memory["capacity_gib"] - parts["required"]
-    return parts
 
 
 def _digest(data):
@@ -215,15 +117,12 @@ def plan_layouts(spec, evidence=None):
     for row in rows:
         reason = _constraint(row, model, search)
         if not reason:
-            memory = _estimate(row, model, spec["memory"])
+            memory = estimate_memory(row, model, spec["memory"])
             if memory["headroom"] < 0:
                 reason = "memory_budget"
         if not reason:
-            groups = _groups(row, model["edp_shard_size"])
-            crossings = {
-                axis: sum(len({nodes[r] for r in group}) > 1 for group in partition)
-                for axis, partition in groups.items()
-            }
+            groups = rank_groups(row, model["edp_shard_size"])
+            crossings = cross_node_counts(groups, nodes)
             if any(crossings[key] for key in topo["require_local"]):
                 reason = "nonlocal_group"
         if reason:
@@ -255,7 +154,7 @@ def plan_layouts(spec, evidence=None):
                 "micro_batch_size": row["mbs"],
             },
         }
-        groups = _groups(row, model["edp_shard_size"])
+        groups = rank_groups(row, model["edp_shard_size"])
         plans.append(
             {
                 "layout": row,
