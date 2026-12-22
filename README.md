@@ -12,7 +12,7 @@
 | 配置 Codex | 根 `AGENTS.md`、`.agents/skills/` 与生成的 `.codex/` 角色配置 |
 | 配置 Gemini | 根 `GEMINI.md` 提供导入入口；目标版本的导入与技能发现仍需验证 |
 | 按实际场景生成优化计划 | [场景路由](docs/skills.md#场景路由) → `python3 -m autoresearch.workflow.scenario scenario.json` |
-| 选择 Skill 完成任务 | [任务路由](docs/skills.md) → [使用样例](docs/skills.md) → 对应 `SKILL.md` |
+| 选择 Skill 完成任务 | [领域分工与旧入口迁移](docs/skills.md#入口合并与分工) → [任务路由](docs/skills.md#任务路由) → 对应 `SKILL.md` |
 | 检查并交付结果 | 下方检查命令与[任务契约、验证报告](docs/validation.md)；逐项记录未执行原因 |
 
 具体部署步骤见[部署说明](docs/clients.md)。[兼容矩阵](docs/clients.md#能力与验证矩阵)区分静态检查和真实加载；当前未记录已验证的客户端精确版本。

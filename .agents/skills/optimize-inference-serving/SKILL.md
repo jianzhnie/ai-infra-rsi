@@ -10,7 +10,7 @@ description: 组织在线推理从固定负载基线到质量与 SLO 复核的�
 
 负责组合服务专项并决策是否保留候选。单个容量问题直接使用 plan-serving-capacity。
 
-按需组合 [`define-performance-contract`](../define-performance-contract/SKILL.md)、[`onboard-model`](../onboard-model/SKILL.md)、[`benchmark-serving`](../benchmark-serving/SKILL.md)、[`diagnose-serving-bottleneck`](../diagnose-serving-bottleneck/SKILL.md)、[`optimize-serving-scheduler`](../optimize-serving-scheduler/SKILL.md)、[`plan-serving-capacity`](../plan-serving-capacity/SKILL.md)、[`optimize-kv-cache`](../optimize-kv-cache/SKILL.md)、[`optimize-graph-execution`](../optimize-graph-execution/SKILL.md)、[`optimize-speculative-decoding`](../optimize-speculative-decoding/SKILL.md)、[`optimize-precision-and-quantization`](../optimize-precision-and-quantization/SKILL.md)、[`run-bounded-optimization-loop`](../run-bounded-optimization-loop/SKILL.md)、[`compare-performance-runs`](../compare-performance-runs/SKILL.md)。
+按需组合 [`define-performance-contract`](../define-performance-contract/SKILL.md)、[`benchmark-serving`](../benchmark-serving/SKILL.md)、[`diagnose-serving-bottleneck`](../diagnose-serving-bottleneck/SKILL.md)、[`run-bounded-optimization-loop`](../run-bounded-optimization-loop/SKILL.md)、[`compare-performance-runs`](../compare-performance-runs/SKILL.md)。
 
 ## 输入条件
 
@@ -21,15 +21,15 @@ description: 组织在线推理从固定负载基线到质量与 SLO 复核的�
 沿请求生命周期找最先饱和的环节，只组合与当前瓶颈有关的专项。
 <!-- END LOCAL CONTRACT -->
 
-新模型先用 `onboard-model` 核对加载器和缓存语义。多组调度配置从 `benchmark-serving` 采集原始请求，交给 `optimize-serving-scheduler` 逐点比较。
+新模型先用 [`onboard-model`](../onboard-model/SKILL.md) 核对加载器和缓存语义。多组调度配置从 `benchmark-serving` 采集原始请求，交给 [`optimize-serving-scheduler`](../optimize-serving-scheduler/SKILL.md) 逐点比较。
 
 1. `define-performance-contract`：固定模型、请求分布、到达模型、缓存、资源、SLO 和质量门禁。
 2. `benchmark-serving`：建立完整负载曲线和原始请求 baseline。
 3. `diagnose-serving-bottleneck`：定位 queue/prefill/decode/KV/Host/communication 关键路径。
-4. 调度瓶颈使用 `optimize-serving-scheduler`，KV 瓶颈使用 `optimize-kv-cache`，Graph 瓶颈使用 `optimize-graph-execution`，Speculative Decoding 使用 `optimize-speculative-decoding`，精度/量化使用 `optimize-precision-and-quantization`；其他按证据选择 communication 专项，未实现的专项只作为后续路线，不假定本仓已有执行器。
+4. 调度瓶颈使用 `optimize-serving-scheduler`，KV 瓶颈使用 [`optimize-kv-cache`](../optimize-kv-cache/SKILL.md)，Graph 瓶颈使用 [`optimize-graph-execution`](../optimize-graph-execution/SKILL.md)，Speculative Decoding 使用 [`optimize-speculative-decoding`](../optimize-speculative-decoding/SKILL.md)，精度/量化使用 [`optimize-precision-and-quantization`](../optimize-precision-and-quantization/SKILL.md)；其他按证据选择 communication 专项，未实现的专项只作为后续路线，不假定本仓已有执行器。
 5. `run-bounded-optimization-loop`：记录单变量候选、成本、正确性与 rollback。
 6. 验证输出/服务质量、cache 隔离和 graph fallback，再做同到达模型、同资源的 matched serving A/B。
-7. `compare-performance-runs` 比较 goodput 和硬约束；需要设备/成本选择时使用 `plan-serving-capacity`，独立复测后人工审查。
+7. `compare-performance-runs` 比较 goodput 和硬约束；需要设备/成本选择时使用 [`plan-serving-capacity`](../plan-serving-capacity/SKILL.md)，独立复测后人工审查。
 
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准

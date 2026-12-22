@@ -52,14 +52,14 @@ moe 中 warmup 为 1–1,000，steps 为 3–10,000，soak_seconds 为 0–86,40
 
 1. 按[采集与对照命令](../../../../autoresearch/README.md#双节点-16-rank-尾延迟)执行。诊断轮使用 300 个活动步和零持续时间。先按[慢步示例](../../ascend-profiler-analysis/SKILL.md#固定路由慢步)区分等待方和晚到方。
 2. `moe.execution` 省略时使用 eager。只有固定路由、固定形状且所有设备都支持图内 HCCL 才显式选择 graph。先在独立流上做 5 次图捕获前的初始化前向，再捕获和同步，随后执行配置中的预热和正式计时。图回放包含设备标记更新、两次通信、专家计算、合并和最终同步，CPU 校验仍在计时外。每次输出在下一步前读完。失败时保存日志，按原始配置另启 eager 复核。
-3. 对照轮不开 profiler，至少三次独立启动。保留所有计时样本和每个 rank 的捕获时间、峰值 allocated 与 reserved。捕获时间不含初始化前向。峰值从 MoE 准备前重置，覆盖捕获、预热、计时和计时结果汇合，不含持续阶段。参见[实测及解释](../../performance-regression/references/guide.md#如何判断尾延迟改善)。
+3. 对照轮不开 profiler，至少三次独立启动。保留所有计时样本和每个 rank 的捕获时间、峰值 allocated 与 reserved。捕获时间不含初始化前向。峰值从 MoE 准备前重置，覆盖捕获、预热、计时和计时结果汇合，不含持续阶段。参见[实测及解释](../../compare-performance-runs/references/guide.md#如何判断尾延迟改善)。
 4. 单独运行 3,600 秒持续测试。确认配置、实际 16 个 rank、两台宿主机和设备顺序匹配。共享盘的日志可见性可能滞后，必要时从 rank 0 所在容器读取心跳。不能由较短用例、其他规模或心跳推定最终通过。
 
 ### 多窗口计时
 
 `moe.windows` 默认为 1，可设为 1–6。每个窗口分别完成初始化、可选的图捕获、warmup 和 steps 步计时。同一次启动内保持相同进程组。多窗口仅用于计时，持续时间须为零，采集也要另用单窗口配置。
 
-每个 rank 的 rank_us 按窗口顺序拼接。每段长度为 steps，取每步最慢 rank 后统一重算分位数和吞吐。多窗口的 window_resources 保留每次捕获和各 rank 峰值，performance 顶层对应数组按 rank 取所有窗口的最大值。窗口之间的初始化和捕获成本要另计。详见[慢步接近 1% 的实测](../../performance-regression/references/guide.md#慢步比例接近百分之一时)。
+每个 rank 的 rank_us 按窗口顺序拼接。每段长度为 steps，取每步最慢 rank 后统一重算分位数和吞吐。多窗口的 window_resources 保留每次捕获和各 rank 峰值，performance 顶层对应数组按 rank 取所有窗口的最大值。窗口之间的初始化和捕获成本要另计。详见[慢步接近 1% 的实测](../../compare-performance-runs/references/guide.md#慢步比例接近百分之一时)。
 
 ## 小时级复核实例
 
@@ -76,6 +76,6 @@ moe 中 warmup 为 1–1,000，steps 为 3–10,000，soak_seconds 为 0–86,40
 - 图内计数器按每个图被选中的步距递增，模 257。首次使用和相位重置时重新写入种子。切换窗口时重建图，长稳开始时输入标记归一。保持独立 CPU 参考与实际步号一致。
 - 切换布局、完整回绕及小时级验证都必须在相同语义下通过。宿主机启动前空闲仍可能在运行中被其他作业使用。保留各节点占用快照、同步错误和退出码，不能将设备超时直接归因为路由错误。
 
-参阅[同步长尾拆分](../../ascend-profiler-analysis/SKILL.md#同步长尾拆分)和[动态路由对照结果](../../performance-regression/references/guide.md#动态路由对照结果)。
+参阅[同步长尾拆分](../../ascend-profiler-analysis/SKILL.md#同步长尾拆分)和[动态路由对照结果](../../compare-performance-runs/references/guide.md#动态路由对照结果)。
 
 本次[16 rank 动态路由复盘](../../../../docs/hccl-dynamic-routing.md)中，仅 graph + stream 配置有完整一小时的持续校验证据。graph_counter + reduce 的前向 P99 达标，但 P99.9 退化，持续阶段按指令中止。发布结论需绑定同一份配置、同步路径与目标时长，不能从固定路由或其他消融组继承。

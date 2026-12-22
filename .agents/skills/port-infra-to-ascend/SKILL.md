@@ -10,7 +10,7 @@ description: 统筹 GPU 工程向昇腾迁移的依赖、环境、语义和验�
 
 按依赖选择框架、通信或算子专项。仅需汇总已有证据时直接使用 migration-report。
 
-按需组合 [`define-accelerator-reference`](../define-accelerator-reference/SKILL.md)、[`port-framework-to-ascend`](../port-framework-to-ascend/SKILL.md)、[`port-kernel-to-ascend`](../port-kernel-to-ascend/SKILL.md)、[`port-communication-to-ascend`](../port-communication-to-ascend/SKILL.md)、[`ascend-profiler-analysis`](../ascend-profiler-analysis/SKILL.md)、[`compare-performance-runs`](../compare-performance-runs/SKILL.md)。
+按需组合 [`define-accelerator-reference`](../define-accelerator-reference/SKILL.md)、[`migration-report`](../migration-report/SKILL.md)。
 
 ## 输入条件
 

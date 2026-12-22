@@ -1,6 +1,6 @@
 # Ascend 迁移验收与报告
 
-按任务选择下列入口。左列是 CLI 子命令。数值基准的四个子命令共用 [define-accelerator-reference](../../define-accelerator-reference/SKILL.md)，其余命令各有专项入口。
+按任务选择下列入口。左列是 CLI 子命令。数值基准的四个子命令共用 [define-accelerator-reference](../../define-accelerator-reference/SKILL.md)，PyTorch 补丁和回归检查由框架迁移和性能比较承接。表中链接直接定位操作说明。
 
 ## 运行约定
 
@@ -15,7 +15,7 @@
 | [ascend-capability-check](../../ascend-capability-check/SKILL.md) | port-infra-to-ascend | A3/A5 分开的运行探针 |
 | [algorithm-extraction](../../define-accelerator-reference/references/algorithm-extraction/references/guide.md) | define-accelerator-reference | 公式与不变量 |
 | [reference-implementation](../../define-accelerator-reference/references/reference-implementation/references/guide.md) | define-accelerator-reference | 独立输入输出、哈希 |
-| [pytorch-to-ascend](../../pytorch-to-ascend/SKILL.md) | port-framework-to-ascend | 插件、图执行和回退 |
+| [pytorch-to-ascend](../../port-framework-to-ascend/SKILL.md#pytorch 补丁预览) | port-framework-to-ascend | 插件、图执行和回退 |
 | [triton-to-ascend](../../triton-to-ascend/SKILL.md) | port-kernel-to-ascend | grid、编译产物 |
 | [cuda-to-ascendc](../../cuda-to-ascendc/SKILL.md) | port-kernel-to-ascend | tiling、流水依赖 |
 | [nccl-to-hccl](../../nccl-to-hccl/SKILL.md) | port-communication-to-ascend | 组序和收发矩阵 |
@@ -25,7 +25,7 @@
 | [distributed-validation](../../distributed-validation/SKILL.md) | port-communication-to-ascend | 守恒、拖尾、恢复 |
 | [ascend-profiling](../../ascend-profiling/SKILL.md) | ascend-profiler-analysis | 原始时间线和瓶颈 |
 | [kernel-autotuning](../../kernel-autotuning/SKILL.md) | ascend-kernel-optimization | 候选、预算、淘汰原因 |
-| [performance-regression](../../performance-regression/SKILL.md) | compare-performance-runs | 同负载 A/B、退化项 |
+| [performance-regression](../../compare-performance-runs/SKILL.md#迁移回归判定) | compare-performance-runs | 同负载 A/B、退化项 |
 | [migration-report](../../migration-report/SKILL.md) | port-infra-to-ascend | 分层状态、回滚版本 |
 
 ## 实验与判定

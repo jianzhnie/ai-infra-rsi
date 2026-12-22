@@ -169,7 +169,7 @@ python3 -m autoresearch.profile_analyzer rank 0 --profile-dir <trace-dir>
 
 ## Ascend migration
 
-从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。数值基准的四项检查共用 define-accelerator-reference，其余检查各有独立入口。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
+从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。数值基准的四项检查共用 define-accelerator-reference，pytorch-to-ascend 和 performance-regression 分别见 port-framework-to-ascend 和 compare-performance-runs，其余 11 项保留独立入口。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
 
 在仓库根目录运行以下离线示例。正式任务替换模板中的输入和 revision，并将配置及输出保存在独立任务目录。
 
@@ -295,7 +295,7 @@ run_moe_case trace-a eager-profile
 ```
 
 - 诊断轮随后运行 `run_moe_case trace-b graph-profile`。两次分别使用 torch_npu.profiler Level1 采集。保留两个启动器的 stdout 日志，profiler 可能在里面写入进度。每次采集使用新目录，支持的设备事件和字段见[采集说明](../.agents/skills/ascend-profiling/references/guide.md#固定路由-moe-采集)。
-- 正式轮用 `run_moe_case A1 eager`、`run_moe_case B1 graph` 交错启动至少三对独立任务，每次更换 A1、B1 等名称。只从无采集的全局 rank 0 输出读取 performance。显式 graph 模式不会自动退回 eager。使用[复测口径](../.agents/skills/performance-regression/references/guide.md#如何判断尾延迟改善)比较。
+- 正式轮用 `run_moe_case A1 eager`、`run_moe_case B1 graph` 交错启动至少三对独立任务，每次更换 A1、B1 等名称。只从无采集的全局 rank 0 输出读取 performance。显式 graph 模式不会自动退回 eager。使用[复测口径](../.agents/skills/compare-performance-runs/references/guide.md#如何判断尾延迟改善)比较。
 - 小时级验证独立运行 `run_moe_case soak hour`。复用上节报告流程，使用 hour.json、soak-node-0.out 和两个 soak-node-*.exit。关注主节点 stderr 的心跳，但必须等到全组退出后复核结果。不要将长稳步混入 A/B。
 
 从仓库根目录在一处离线处理两个诊断窗口。只接受与输入摘要匹配的逐 rank 元数据和单份 trace。输出以微秒为单位，保留每个 rank 各步的各阶段时长，解读见[慢步示例](../.agents/skills/ascend-profiler-analysis/SKILL.md#固定路由慢步)。
@@ -315,7 +315,7 @@ for arm in eager graph; do
 done
 ```
 
-`windows` 的取值为 1–6，默认 1。多个窗口共用通信组，重新执行各自的图捕获与预热。程序按顺序合并原始样本，只给出一次启动的总体分位数。逐窗口开销见 `performance.window_resources`。持续测试和诊断使用单窗口，参考[长窗口判读](../.agents/skills/performance-regression/references/guide.md#慢步比例接近百分之一时)。
+`windows` 的取值为 1–6，默认 1。多个窗口共用通信组，重新执行各自的图捕获与预热。程序按顺序合并原始样本，只给出一次启动的总体分位数。逐窗口开销见 `performance.window_resources`。持续测试和诊断使用单窗口，参考[长窗口判读](../.agents/skills/compare-performance-runs/references/guide.md#慢步比例接近百分之一时)。
 
 ### 动态路由和同步对照
 

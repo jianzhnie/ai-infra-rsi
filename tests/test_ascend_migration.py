@@ -20,7 +20,11 @@ def task_dir(skill):
         "backward-validation",
     }:
         return SKILLS / "define-accelerator-reference/references" / skill
-    return SKILLS / skill
+    owner = {
+        "pytorch-to-ascend": "port-framework-to-ascend",
+        "performance-regression": "compare-performance-runs",
+    }
+    return SKILLS / owner.get(skill, skill)
 
 
 def config(skill):
@@ -37,16 +41,18 @@ def test_templates(skill, monkeypatch):
     entry = (owner / "SKILL.md").read_text()
     index = (SKILLS / "port-infra-to-ascend/references/acceptance.md").read_text()
     assert index.count(f"| [{skill}](") == 1
-    if folder != owner:
+    if folder == owner:
+        assert f"autoresearch.ascend_migration {skill} case.json" in entry
+    if owner.name != skill:
         assert not (SKILLS / skill).exists()
+        prefix = folder.relative_to(owner)
         for resource in (
             "references/guide.md",
             "templates/config.json",
             "templates/acceptance.md",
         ):
-            assert f"](references/{skill}/{resource})" in entry
-    else:
-        assert f"autoresearch.ascend_migration {skill} case.json" in entry
+            assert f"]({prefix / resource})" in entry
+
     for file in ("references/guide.md", "templates/acceptance.md"):
         assert (folder / file).read_text().strip()
     result = m.run(skill, config(skill))

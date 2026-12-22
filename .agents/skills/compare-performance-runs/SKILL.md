@@ -1,6 +1,6 @@
 ---
 name: compare-performance-runs
-description: 依据 Benchmark v2 对同一工作负载的基线与候选做配对判定。
+description: 比较 Benchmark v2 的基线与候选，或用迁移样本检查性能退化。
 ---
 
 <!-- BEGIN LOCAL CONTRACT -->
@@ -8,9 +8,11 @@ description: 依据 Benchmark v2 对同一工作负载的基线与候选做配�
 
 ## 职责边界
 
-处理一对独立测量。多候选预算回放用 run-bounded-optimization-loop，迁移结果按 performance-regression 的格式处理。
+比较一对独立测量。迁移回归判断退化是否超限，Benchmark v2 判断候选是否满足采用门槛。多候选回放用 run-bounded-optimization-loop。
 
 ## 输入条件
+
+迁移回归只需 revision、两组各至少三个正样本、direction 和非负 max_regression_pct。Benchmark v2 的输入如下。
 
 - 同一契约下的 baseline/candidate Benchmark v2 记录及原始样本。
 - 每 arm 的 code revision、配置 SHA-256、环境产物和非 profiler 测量。
@@ -20,8 +22,19 @@ description: 依据 Benchmark v2 对同一工作负载的基线与候选做配�
 
 ## 执行步骤
 
-校验环境和单位，计算 median、相对改善和波动，检查双方硬约束并保留失败及不确定结果。
+Benchmark v2 模式下，校验环境和单位，计算 median、相对改善和波动，检查双方硬约束并保留失败及不确定结果。
 <!-- END LOCAL CONTRACT -->
+
+### 迁移回归判定
+
+1. 核对[原理与边界](references/guide.md)，按[运行约定](../port-infra-to-ascend/references/acceptance.md#运行约定)填写[配置](templates/config.json)。
+2. 从仓库根目录运行 `python3 -m autoresearch.ascend_migration performance-regression case.json > performance-regression.json`。路径按当前工作目录解析。
+3. 只比较相同输入、版本条件和采样边界。对 [HCCL 前向](../nccl-to-hccl/references/multinode.md)使用各次报告的 performance.step_ms，逐步最慢 rank 已计入。按[尾延迟对照](references/guide.md#如何判断尾延迟改善)另查 P99、波动、最差步和内存。长稳心跳不作为正式样本。
+4. 用[验收单](templates/acceptance.md)记录结果。
+
+时延选 lower，吞吐选 higher。报告两组中位数和 regression_pct，正值代表退化，超过预设上限才失败。通过退化门限不等于 Benchmark v2 接受候选。 保留配置、退出码和原始证据。
+
+### Benchmark v2 判定
 
 比较固定 workload 下的训练、Serving、RL 或 Kernel 结果。先读取 `define-performance-contract`；语义或质量验证失败时，性能结果不能使候选通过。
 
@@ -46,9 +59,9 @@ python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 
-合成测试须覆盖 NaN/Inf、错误单位、合法零值、缺失 arm、同 commit 不同配置、拓扑不匹配、样本数不符、约束失败及不确定结论。v1 latency 记录继续走原校验路径。
+Benchmark v2 模式下，合成测试须覆盖 NaN/Inf、错误单位、合法零值、缺失 arm、同 commit 不同配置、拓扑不匹配、样本数不符、约束失败及不确定结论。v1 latency 记录继续走原校验路径。
 
 ## 交付内容
 
-交付双方统计、环境 SHA-256、相对改善、波动、逐项约束和 decision，并链接原始日志。吞吐跨窗口汇总用 `sum(work)/sum(time)`。请求延迟分位数从原始请求重算，不能平均多个 P99。
+Benchmark v2 模式下，交付双方统计、环境 SHA-256、相对改善、波动、逐项约束和 decision，并链接原始日志。吞吐跨窗口汇总用 `sum(work)/sum(time)`。请求延迟分位数从原始请求重算，不能平均多个 P99。
 <!-- END ACCEPTANCE -->

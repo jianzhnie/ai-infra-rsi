@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from autoresearch.workflow.scenario import route_scenario
+from autoresearch.workflow.scenario import DOMAIN_SYMPTOMS, WORKFLOWS, route_scenario
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -50,7 +50,6 @@ def test_serving_and_rl_use_domain_specific_chains() -> None:
     rl = scenario("rl")
     rl["symptoms"] = ["rollout_bound"]
     assert route_scenario(rl)["phases"]["specialists"] == [
-        "optimize-rl-rollout",
         "benchmark-serving",
     ]
 
@@ -58,24 +57,6 @@ def test_serving_and_rl_use_domain_specific_chains() -> None:
 def test_invalid_domain_symptom_is_rejected() -> None:
     with pytest.raises(ValueError, match="symptoms"):
         route_scenario(scenario("serving"))
-
-
-def test_all_referenced_skills_exist() -> None:
-    contracts = json.loads((ROOT / ".agents/local-skill-contracts.json").read_text())
-    for domain, symptom in (
-        ("training", "long_context"),
-        ("serving", "low_goodput"),
-        ("rl", "actor_bound"),
-        ("moe", "dispatch_bound"),
-        ("kernel", "ascend_port"),
-    ):
-        value = scenario(domain)
-        value["symptoms"] = [symptom]
-        result = route_scenario(value)
-        referenced = {result["primary_workflow"]}
-        for skills in result["phases"].values():
-            referenced.update(skills)
-        assert referenced <= set(contracts)
 
 
 def test_scenario_cli_executes_from_repository_root(tmp_path: Path) -> None:
@@ -97,11 +78,11 @@ def test_config_invalid_scenario_requires_discovery_before_benchmark() -> None:
     value = scenario()
     value["symptoms"] = ["config_invalid"]
     result = route_scenario(value)
-    assert result["phases"]["specialists"] == [
+    assert result["phases"]["preflight"] == [
         "discover-training-system",
         "verify-training-semantics",
     ]
-    assert result["next_action"] == "collect_matched_baseline"
+    assert result["next_action"] == "validate_configuration_before_benchmark"
 
 
 @pytest.mark.parametrize(
@@ -149,3 +130,57 @@ def test_preflight_routes_precede_baseline(domain, symptoms, expected):
     )
     if domain == "serving":
         assert "optimize-serving-scheduler" in phases["specialists"]
+
+
+def test_every_supported_route_has_unique_live_skills():
+    assert DOMAIN_SYMPTOMS.keys() == WORKFLOWS.keys()
+    contracts = json.loads((ROOT / ".agents/local-skill-contracts.json").read_text())
+    for domain, symptoms in DOMAIN_SYMPTOMS.items():
+        for selected in [[s] for s in sorted(symptoms)] + [sorted(symptoms)]:
+            case = scenario(domain)
+            case["symptoms"] = selected
+            result = route_scenario(case)
+            names = [result["primary_workflow"]]
+            for phase in result["phases"].values():
+                names.extend(phase)
+            assert len(names) == len(set(names)), (domain, selected, names)
+            assert set(names) <= contracts.keys()
+            assert contracts[result["primary_workflow"]]["kind"] == "workflow"
+
+
+def test_host_bound_distinguishes_request_scheduling_from_training_input():
+    for domain, expected in [
+        ("training", "optimize-data-path"),
+        ("serving", "optimize-serving-scheduler"),
+    ]:
+        case = scenario(domain)
+        case["symptoms"] = ["host_bound"]
+        assert route_scenario(case)["phases"]["specialists"] == [
+            expected,
+            "optimize-graph-execution",
+        ]
+
+
+def test_documented_symptoms_match_router():
+    text = (ROOT / "docs/skills.md").read_text()
+    for domain, symptoms in DOMAIN_SYMPTOMS.items():
+        row = next(
+            line for line in text.splitlines() if line.startswith(f"| {domain} |")
+        )
+        assert set(row.split("|")[2].strip().split("、")) == set(symptoms)
+
+
+def test_combined_preflight_does_not_change_next_route():
+    case = scenario()
+    case["symptoms"] = ["config_invalid", "parallel_search", "model_onboarding"]
+    result = route_scenario(case)
+    assert result["next_action"] == "validate_configuration_before_benchmark"
+    assert result["phases"]["preflight"] == [
+        "onboard-model",
+        "discover-training-system",
+        "verify-training-semantics",
+        "choose-parallel-layout",
+    ]
+    assert (
+        "discover-training-system" in route_scenario(scenario())["phases"]["baseline"]
+    )

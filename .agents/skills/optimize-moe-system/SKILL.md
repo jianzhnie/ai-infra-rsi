@@ -10,7 +10,7 @@ description: 联合诊断路由、专家计算、派发和合并的整体成本�
 
 负责跨环节取舍。单项守恒检查走 distributed-validation，热点分布走 optimize-moe-load-balance。
 
-按需组合 [`optimize-moe-load-balance`](../optimize-moe-load-balance/SKILL.md)、[`moe-ep-communication`](../moe-ep-communication/SKILL.md)、[`profile-collective-communication`](../profile-collective-communication/SKILL.md)、[`optimize-communication-overlap`](../optimize-communication-overlap/SKILL.md)、[`kernel-microbenchmark`](../kernel-microbenchmark/SKILL.md)。
+按需组合 [`optimize-moe-load-balance`](../optimize-moe-load-balance/SKILL.md)、[`moe-ep-communication`](../moe-ep-communication/SKILL.md)、[`profile-collective-communication`](../profile-collective-communication/SKILL.md)。
 
 ## 输入条件
 
@@ -24,8 +24,8 @@ description: 联合诊断路由、专家计算、派发和合并的整体成本�
 1. 固定 router top-k、capacity、aux loss、专家数、dtype 和训练/推理语义。
 2. 用 `optimize-moe-load-balance` 获取 expert/rank 分布和热点。
 3. 用 `moe-ep-communication` 核对目标框架 dispatcher、EP mesh、Grouped GEMM 和 combine 数值。
-4. 用 `profile-collective-communication` 分析 dispatch/combine 的到达偏差与暴露通信，必要时选择 `optimize-communication-overlap`。
-5. 只有真实 shape 证明专家计算受限时进入 `kernel-microbenchmark`/目标后端 Kernel 专项；CUDA fused/persistent 设计不能直接移植为 910C 支持结论。
+4. 用 `profile-collective-communication` 分析 dispatch/combine 的到达偏差与暴露通信，必要时选择 [`optimize-communication-overlap`](../optimize-communication-overlap/SKILL.md)。
+5. 只有真实 shape 证明专家计算受限时进入 [`kernel-microbenchmark`](../kernel-microbenchmark/SKILL.md)/目标后端 Kernel 专项；CUDA fused/persistent 设计不能直接移植为 910C 支持结论。
 6. 先验证 token conservation、路由权重、forward/dgrad/wgrad、专家/梯度映射，再比较完整 update 或服务 goodput。
 7. MegaMoE 属于后续候选，必须先证明目标后端、尾块、异常路由和训练 backward 支持；不可用时保持 blocked。
 

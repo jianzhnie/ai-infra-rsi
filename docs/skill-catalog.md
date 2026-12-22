@@ -19,9 +19,8 @@
 | [migration-report](../.agents/skills/migration-report/SKILL.md) | atomic | experimental | 按预先声明的迁移验收项汇总 JSON 证据并生成报告。 | 只复核已有结果。缺测、配置不匹配与执行失败分别呈现，不启动迁移任务。 | 本仓 |
 | [nccl-to-hccl](../.agents/skills/nccl-to-hccl/SKILL.md) | atomic | experimental | 规划 NCCL 到 HCCL 的变长收发并验证单机与跨节点往返。 | 限定对应 HCCL 用例及其计数、载荷和长稳验证。跨后端方案取舍走 port-communication-to-ascend。 | 本仓 |
 | [port-communication-to-ascend](../.agents/skills/port-communication-to-ascend/SKILL.md) | atomic | experimental | 选择昇腾集合通信、变长交换或共享内存迁移方案。 | 处理通信原语和同步语义。HCCL 往返走 nccl-to-hccl，共享内存可见性走 shmem-migration。 | 本仓 |
-| [port-framework-to-ascend](../.agents/skills/port-framework-to-ascend/SKILL.md) | atomic | experimental | 迁移框架的设备抽象、后端注册、构建与算子分派。 | 核对框架集成与实际调用。单个算子实现交给 port-kernel-to-ascend。 | 本仓 |
+| [port-framework-to-ascend](../.agents/skills/port-framework-to-ascend/SKILL.md) | atomic | experimental | 生成 PyTorch 设备迁移补丁，核对 Ascend 框架注册、构建与算子分派。 | 按目标选择静态补丁预览或框架集成验证。单个算子实现交给 port-kernel-to-ascend。 | 本仓 |
 | [port-kernel-to-ascend](../.agents/skills/port-kernel-to-ascend/SKILL.md) | atomic | experimental | 选择昇腾算子实现路径并组织移植和数值验收。 | 先判断可复用算子、Ascend C 或 Triton 后端是否可用。已移植算子的性能调优转 ascend-kernel-optimization。 | 本仓 |
-| [pytorch-to-ascend](../.agents/skills/pytorch-to-ascend/SKILL.md) | atomic | experimental | 对 torch.cuda 调用和显式设备常量生成可审查的迁移补丁。 | 处理代码级设备迁移线索。后端注册和自定义算子分别转框架、算子迁移。 | 本仓 |
 | [shmem-migration](../.agents/skills/shmem-migration/SKILL.md) | atomic | experimental | 按缓冲区和代际核对 PUSH 或 PULL 通知及单边通信的复用时序。 | 区分发起、完成与对端可见。集合通信的收发矩阵验证交给 nccl-to-hccl。 | 本仓 |
 | [triton-to-ascend](../.agents/skills/triton-to-ascend/SKILL.md) | atomic | experimental | 为独立 Triton program 规划昇腾分核、循环步长和尾块有效元素。 | 只做分块算术检查。跨 program 依赖、编译和设备正确性由 port-kernel-to-ascend 核验。 | 本仓 |
 
@@ -53,21 +52,19 @@
 
 | Skill | 类型 | 状态 | 适用任务 | 任务边界 | 上游 |
 | --- | --- | --- | --- | --- | --- |
-| [optimize-rl-throughput](../.agents/skills/optimize-rl-throughput/SKILL.md) | workflow | experimental | 联合优化强化学习采样、奖励、训练和权重同步的整轮吞吐。 | 以实际接受的样本和策略时效为准。单独定位阶段等待先用 profile-rl-iteration。 | 本仓 |
-| [optimize-rl-rollout](../.agents/skills/optimize-rl-rollout/SKILL.md) | atomic | experimental | 调整采样队列、动态批量和资源分配以提高合格样本产率。 | 固定奖励规则与策略新鲜度。整轮优化及训练侧资源争用归 optimize-rl-throughput。 | 本仓 |
-| [profile-rl-iteration](../.agents/skills/profile-rl-iteration/SKILL.md) | atomic | experimental | 分解强化学习整轮的采样、奖励、训练和权重同步时间。 | 只诊断关键路径及空闲资源。采样策略调整转 optimize-rl-rollout。 | 本仓 |
+| [optimize-rl-throughput](../.agents/skills/optimize-rl-throughput/SKILL.md) | workflow | experimental | 联合优化强化学习采样、奖励、训练和权重同步的整轮吞吐。 | 调整 rollout 队列与资源分配，以整轮接受样本和策略时效验收。单独定位阶段等待用 profile-rl-iteration。 | 本仓 |
+| [profile-rl-iteration](../.agents/skills/profile-rl-iteration/SKILL.md) | atomic | experimental | 分解强化学习整轮的采样、奖励、训练和权重同步时间。 | 只诊断关键路径及空闲资源。采样队列和资源调优由 optimize-rl-throughput 处理。 | 本仓 |
 
 ## 性能度量与实验
 
 | Skill | 类型 | 状态 | 适用任务 | 任务边界 | 上游 |
 | --- | --- | --- | --- | --- | --- |
 | [run-bounded-optimization-loop](../.agents/skills/run-bounded-optimization-loop/SKILL.md) | workflow | experimental | 在次数、设备小时和墙钟预算内建议候选、记录失败并回放顺序。 | 只管理决策与账本。运行和停止设备任务由授权的外部执行器完成。 | 本仓 |
-| [compare-performance-runs](../.agents/skills/compare-performance-runs/SKILL.md) | atomic | experimental | 依据 Benchmark v2 对同一工作负载的基线与候选做配对判定。 | 处理一对独立测量。多候选预算回放用 run-bounded-optimization-loop，迁移结果按 performance-regression 的格式处理。 | 本仓 |
+| [compare-performance-runs](../.agents/skills/compare-performance-runs/SKILL.md) | atomic | experimental | 比较 Benchmark v2 的基线与候选，或用迁移样本检查性能退化。 | 比较一对独立测量。迁移回归判断退化是否超限，Benchmark v2 判断候选是否满足采用门槛。多候选回放用 run-bounded-optimization-loop。 | 本仓 |
 | [compute-model-mfu](../.agents/skills/compute-model-mfu/SKILL.md) | atomic | experimental | 从有效 token、理论 FLOPs 和设备峰值计算训练利用率。 | 区分模型计算量和实际执行量。缺少峰值来源或计算账本时保留未知，不从利用率直接推断瓶颈。 | 本仓 |
 | [define-performance-contract](../.agents/skills/define-performance-contract/SKILL.md) | atomic | experimental | 在测量前固定工作负载、计时边界、指标方向和通过条件。 | 定义比较规则，不依据已观察的候选收益反调阈值。已有两组样本转 compare-performance-runs。 | 本仓 |
 | [diagnose-performance-bottleneck](../.agents/skills/diagnose-performance-bottleneck/SKILL.md) | atomic | experimental | 从完整基线和阶段证据识别关键路径并选择下一项验证。 | 输出有反证条件的瓶颈假设。请求排队和服务阶段拆分优先用 diagnose-serving-bottleneck。 | 本仓 |
 | [llm-torch-profiler-analysis](../.agents/skills/llm-torch-profiler-analysis/SKILL.md) | atomic | experimental | 离线读取 PyTorch trace，定位算子、融合、重叠和 CUDA Graph 线索。 | 只处理本地已有 trace。昇腾专用产物走 ascend-profiler-analysis，采样数据不代替正式测速。 | [源文件](#llm-torch-profiler-analysis) |
-| [performance-regression](../.agents/skills/performance-regression/SKILL.md) | atomic | experimental | 按指标方向和退化预算比较迁移前后的独立性能样本。 | 遵守原迁移配置的门槛，额外分位数独立列示。通用 Benchmark v2 比较转 compare-performance-runs。 | 本仓 |
 
 ## 推理与服务
 
@@ -122,12 +119,12 @@
 
 ## Workflow 依赖
 
-- `port-infra-to-ascend`：`define-accelerator-reference`, `port-framework-to-ascend`, `port-kernel-to-ascend`, `port-communication-to-ascend`, `ascend-profiler-analysis`, `compare-performance-runs`
-- `optimize-moe-system`：`optimize-moe-load-balance`, `moe-ep-communication`, `profile-collective-communication`, `optimize-communication-overlap`, `kernel-microbenchmark`
-- `optimize-rl-throughput`：`define-performance-contract`, `profile-rl-iteration`, `optimize-rl-rollout`, `benchmark-serving`, `diagnose-serving-bottleneck`, `optimize-training-throughput`, `validate-train-infer-consistency`, `verify-training-semantics`, `run-bounded-optimization-loop`
-- `optimize-inference-serving`：`define-performance-contract`, `onboard-model`, `benchmark-serving`, `diagnose-serving-bottleneck`, `optimize-serving-scheduler`, `plan-serving-capacity`, `optimize-kv-cache`, `optimize-graph-execution`, `optimize-speculative-decoding`, `optimize-precision-and-quantization`, `run-bounded-optimization-loop`, `compare-performance-runs`
-- `optimize-kernel-end-to-end`：`kernel-microbenchmark`, `triton-kernel-writing`, `ascend-kernel-optimization`, `optimize-kernel-fusion`, `run-bounded-optimization-loop`
-- `optimize-training-throughput`：`define-performance-contract`, `onboard-model`, `discover-training-system`, `choose-parallel-layout`, `compute-model-mfu`, `profile-whole-update`, `diagnose-performance-bottleneck`, `run-bounded-optimization-loop`, `verify-training-semantics`, `validate-training-lifecycle`, `optimize-pipeline-schedule`, `optimize-context-parallel`, `optimize-graph-execution`, `optimize-precision-and-quantization`, `compare-performance-runs`
+- `port-infra-to-ascend`：`define-accelerator-reference`, `migration-report`
+- `optimize-moe-system`：`optimize-moe-load-balance`, `moe-ep-communication`, `profile-collective-communication`
+- `optimize-rl-throughput`：`define-performance-contract`, `profile-rl-iteration`, `validate-train-infer-consistency`, `verify-training-semantics`, `run-bounded-optimization-loop`
+- `optimize-inference-serving`：`define-performance-contract`, `benchmark-serving`, `diagnose-serving-bottleneck`, `run-bounded-optimization-loop`, `compare-performance-runs`
+- `optimize-kernel-end-to-end`：`kernel-microbenchmark`, `run-bounded-optimization-loop`
+- `optimize-training-throughput`：`define-performance-contract`, `discover-training-system`, `compute-model-mfu`, `profile-whole-update`, `diagnose-performance-bottleneck`, `run-bounded-optimization-loop`, `verify-training-semantics`, `validate-training-lifecycle`, `compare-performance-runs`
 
 ## 上游参考
 

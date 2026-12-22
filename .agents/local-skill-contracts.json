@@ -235,11 +235,11 @@
     "domain": "性能度量与实验"
   },
   "compare-performance-runs": {
-    "when_to_use": "处理一对独立测量。多候选预算回放用 run-bounded-optimization-loop，迁移结果按 performance-regression 的格式处理。",
-    "preconditions": "- 同一契约下的 baseline/candidate Benchmark v2 记录及原始样本。\n- 每 arm 的 code revision、配置 SHA-256、环境产物和非 profiler 测量。\n- 预先固定的改善阈值、波动门限和硬约束。\n\n本仓校验器要求每 arm 至少三个与 `measurement.repeats` 一致的样本，环境字段完全一致。不同 revision 或配置至少一项不同。",
-    "workflow": "校验环境和单位，计算 median、相对改善和波动，检查双方硬约束并保留失败及不确定结果。",
-    "validation": "合成测试须覆盖 NaN/Inf、错误单位、合法零值、缺失 arm、同 commit 不同配置、拓扑不匹配、样本数不符、约束失败及不确定结论。v1 latency 记录继续走原校验路径。",
-    "deliverables": "交付双方统计、环境 SHA-256、相对改善、波动、逐项约束和 decision，并链接原始日志。吞吐跨窗口汇总用 `sum(work)/sum(time)`。请求延迟分位数从原始请求重算，不能平均多个 P99。",
+    "when_to_use": "比较一对独立测量。迁移回归判断退化是否超限，Benchmark v2 判断候选是否满足采用门槛。多候选回放用 run-bounded-optimization-loop。",
+    "preconditions": "迁移回归只需 revision、两组各至少三个正样本、direction 和非负 max_regression_pct。Benchmark v2 的输入如下。\n\n- 同一契约下的 baseline/candidate Benchmark v2 记录及原始样本。\n- 每 arm 的 code revision、配置 SHA-256、环境产物和非 profiler 测量。\n- 预先固定的改善阈值、波动门限和硬约束。\n\n本仓校验器要求每 arm 至少三个与 `measurement.repeats` 一致的样本，环境字段完全一致。不同 revision 或配置至少一项不同。",
+    "workflow": "Benchmark v2 模式下，校验环境和单位，计算 median、相对改善和波动，检查双方硬约束并保留失败及不确定结果。",
+    "validation": "Benchmark v2 模式下，合成测试须覆盖 NaN/Inf、错误单位、合法零值、缺失 arm、同 commit 不同配置、拓扑不匹配、样本数不符、约束失败及不确定结论。v1 latency 记录继续走原校验路径。",
+    "deliverables": "Benchmark v2 模式下，交付双方统计、环境 SHA-256、相对改善、波动、逐项约束和 decision，并链接原始日志。吞吐跨窗口汇总用 `sum(work)/sum(time)`。请求延迟分位数从原始请求重算，不能平均多个 P99。",
     "domain": "性能度量与实验"
   },
   "ascend-profiler-analysis": {
@@ -270,19 +270,13 @@
     "kind": "workflow",
     "requires_skills": [
       "define-performance-contract",
-      "onboard-model",
       "discover-training-system",
-      "choose-parallel-layout",
       "compute-model-mfu",
       "profile-whole-update",
       "diagnose-performance-bottleneck",
       "run-bounded-optimization-loop",
       "verify-training-semantics",
       "validate-training-lifecycle",
-      "optimize-pipeline-schedule",
-      "optimize-context-parallel",
-      "optimize-graph-execution",
-      "optimize-precision-and-quantization",
       "compare-performance-runs"
     ],
     "when_to_use": "协调训练全流程。只需利用率核算时用 compute-model-mfu，单次更新分析用 profile-whole-update。",
@@ -322,15 +316,8 @@
     "kind": "workflow",
     "requires_skills": [
       "define-performance-contract",
-      "onboard-model",
       "benchmark-serving",
       "diagnose-serving-bottleneck",
-      "optimize-serving-scheduler",
-      "plan-serving-capacity",
-      "optimize-kv-cache",
-      "optimize-graph-execution",
-      "optimize-speculative-decoding",
-      "optimize-precision-and-quantization",
       "run-bounded-optimization-loop",
       "compare-performance-runs"
     ],
@@ -342,7 +329,7 @@
     "domain": "推理与服务"
   },
   "profile-rl-iteration": {
-    "when_to_use": "只诊断关键路径及空闲资源。采样策略调整转 optimize-rl-rollout。",
+    "when_to_use": "只诊断关键路径及空闲资源。采样队列和资源调优由 optimize-rl-throughput 处理。",
     "preconditions": "需要完整 iteration 起止、rollout/reward/logprob/update/weight_sync 阶段区间、policy version、生成/接受/过期样本数及原始日志。异步策略还需队列、policy lag 和背压。",
     "workflow": "固定生成与奖励语义，计算 wall/union/idle、accepted samples/s 和 stale ratio，再路由子阶段。",
     "validation": "合成用例覆盖重叠、边界外工作、缺失阶段、零接受和样本守恒。真实收益必须在相同生成与奖励语义下比较完整 iteration，并执行训推一致性检查。",
@@ -354,15 +341,11 @@
     "requires_skills": [
       "define-performance-contract",
       "profile-rl-iteration",
-      "optimize-rl-rollout",
-      "benchmark-serving",
-      "diagnose-serving-bottleneck",
-      "optimize-training-throughput",
       "validate-train-infer-consistency",
       "verify-training-semantics",
       "run-bounded-optimization-loop"
     ],
-    "when_to_use": "以实际接受的样本和策略时效为准。单独定位阶段等待先用 profile-rl-iteration。",
+    "when_to_use": "调整 rollout 队列与资源分配，以整轮接受样本和策略时效验收。单独定位阶段等待用 profile-rl-iteration。",
     "preconditions": "有效完整 iteration baseline、生成预算、质量门禁、资源授权与回滚明确。",
     "workflow": "以策略版本为线索串起生成、奖励和训练，找出交接等待。",
     "validation": "预算耗尽、样本守恒或奖励失败、policy freshness 超界、训推不一致、完整 iteration 无提升时停止或拒绝。不能通过减少 rollout n、丢弃困难样本或放宽奖励获得伪加速。",
@@ -398,9 +381,7 @@
     "requires_skills": [
       "optimize-moe-load-balance",
       "moe-ep-communication",
-      "profile-collective-communication",
-      "optimize-communication-overlap",
-      "kernel-microbenchmark"
+      "profile-collective-communication"
     ],
     "when_to_use": "负责跨环节取舍。单项守恒检查走 distributed-validation，热点分布走 optimize-moe-load-balance。",
     "preconditions": "路由契约、负载分布、EP mesh、通信与 GEMM trace、数值 reference 完整。",
@@ -429,9 +410,6 @@
     "kind": "workflow",
     "requires_skills": [
       "kernel-microbenchmark",
-      "triton-kernel-writing",
-      "ascend-kernel-optimization",
-      "optimize-kernel-fusion",
       "run-bounded-optimization-loop"
     ],
     "when_to_use": "连接代表形状、调用频次和端到端结果。只需隔离计时时用 kernel-microbenchmark。",
@@ -505,14 +483,6 @@
     "deliverables": "交付逐 rank query/key/work、通信、mask/position 与数值、变长/恢复、完整 update 和内存结果。",
     "domain": "训练与并行"
   },
-  "optimize-rl-rollout": {
-    "when_to_use": "固定奖励规则与策略新鲜度。整轮优化及训练侧资源争用归 optimize-rl-throughput。",
-    "preconditions": "需要固定 prompt、rollout n、生成预算、奖励语义 hash、actor/rollout 设备数、wall time、生成/接受/过期样本和 policy version。先由 `profile-rl-iteration` 确认 rollout 是关键路径。",
-    "workflow": "沿采样、过滤和消费过程核对样本去向，再调整资源分配。",
-    "validation": "合成覆盖设备成本、零接受和样本守恒。真实需同 prompt/奖励/版本和资源 A/B，未执行标 not_run。",
-    "deliverables": "交付 actor/rollout 配置、原始样本、accepted/device-hour、stale/policy 版本、训推一致性和完整 iteration 结果。",
-    "domain": "强化学习"
-  },
   "plan-serving-capacity": {
     "when_to_use": "只对实测负载区间负责。没有可行点时报告缺口，不外推为可承诺容量。",
     "preconditions": "需要目标 goodput、固定 workload/SLO、每个实测配置的设备数、每设备小时成本、goodput 和输出 tokens/s。先用 `benchmark-serving` 和 `optimize-serving-scheduler` 获得完整曲线。",
@@ -533,11 +503,7 @@
     "kind": "workflow",
     "requires_skills": [
       "define-accelerator-reference",
-      "port-framework-to-ascend",
-      "port-kernel-to-ascend",
-      "port-communication-to-ascend",
-      "ascend-profiler-analysis",
-      "compare-performance-runs"
+      "migration-report"
     ],
     "when_to_use": "按依赖选择框架、通信或算子专项。仅需汇总已有证据时直接使用 migration-report。",
     "preconditions": "先读目标项目指令，固定源码 URL、commit、许可和本地补丁。记录训练或推理、真实 shape 分布、目标指标、正确性预算、设备时限与回滚点。只在已授权的目标项目执行构建和设备实验。缺设备仍可做审计和 CPU 参考。",
@@ -555,11 +521,11 @@
     "domain": "算子与编译"
   },
   "port-framework-to-ascend": {
-    "when_to_use": "核对框架集成与实际调用。单个算子实现交给 port-kernel-to-ascend。",
-    "preconditions": "固定启动命令、worker 创建方式、可见设备、local rank、目标版本和支持模式。列出模型、运行时、通信和算子注册入口。先测原设备最小导入与调用。",
-    "workflow": "隔离 CUDA 依赖，注册后端和算子，先 eager 再测图及回退。",
-    "validation": "- 无 NPU 包进程导入原后端，NPU 进程确认实际 kernel 和隐式 Cast、Contiguous、TransData、Host 拷贝。用明确不支持的输入触发一次拒绝或回退。\n- 比较 eager 与图捕获、回放、变长重编译和回退。核实地址生命周期、流依赖、随机状态与通信捕获范围。\n- 训练覆盖梯度累积、重计算、混合精度、优化器一步和断点续训。推理拆开 prefill/decode，对比 logits、KV 页表、缓存复用、并发请求隔离与取消后的资源释放。",
-    "deliverables": "按入口列出旧调用、后端实现、版本边界、命中证据及禁用开关。附导入、正常路径、负路径和恢复结果，未测图模式单列。",
+    "when_to_use": "按目标选择静态补丁预览或框架集成验证。单个算子实现交给 port-kernel-to-ascend。",
+    "preconditions": "仅预览补丁时提供 revision 和 Python source，无需启动设备。框架集成另需以下信息。\n\n固定启动命令、worker 创建方式、可见设备、local rank、目标版本和支持模式。列出模型、运行时、通信和算子注册入口。先测原设备最小导入与调用。",
+    "workflow": "框架集成模式下，隔离 CUDA 依赖，注册后端和算子，先 eager 再测图及回退。",
+    "validation": "预览只检查 diff 和未覆盖调用。框架集成按以下路径验收。\n\n- 无 NPU 包进程导入原后端，NPU 进程确认实际 kernel 和隐式 Cast、Contiguous、TransData、Host 拷贝。用明确不支持的输入触发一次拒绝或回退。\n- 比较 eager 与图捕获、回放、变长重编译和回退。核实地址生命周期、流依赖、随机状态与通信捕获范围。\n- 训练覆盖梯度累积、重计算、混合精度、优化器一步和断点续训。推理拆开 prefill/decode，对比 logits、KV 页表、缓存复用、并发请求隔离与取消后的资源释放。",
+    "deliverables": "框架集成模式下，按入口列出旧调用、后端实现、版本边界、命中证据及禁用开关。附导入、正常路径、负路径和恢复结果，未测图模式单列。",
     "domain": "Ascend 移植与诊断"
   },
   "port-communication-to-ascend": {
@@ -592,14 +558,6 @@
     "workflow": "按设备和精度分别运行探针，分开记录 A3 与 A5 的实测结果。",
     "validation": "单卡小矩阵通过不能证明图捕获、FP8、跨机或 A5 专有通道在 A3 可用。",
     "deliverables": "device、dtype、shape、backward，实测时附 chip、errors，缺测时附 reason。",
-    "domain": "Ascend 移植与诊断"
-  },
-  "pytorch-to-ascend": {
-    "when_to_use": "处理代码级设备迁移线索。后端注册和自定义算子分别转框架、算子迁移。",
-    "preconditions": "目标 revision 和 source。",
-    "workflow": "对生成的每个替换点核对设备初始化、流语义和原后端兼容性。",
-    "validation": "禁止替换字符串日志、注释或所有 cuda 标识。别名、硬编码 ordinal、AMP 和自定义扩展需人工处理。",
-    "deliverables": "proposed、diff、edits，零编辑时人工审计。保留配置、退出码和证据。",
     "domain": "Ascend 移植与诊断"
   },
   "triton-to-ascend": {
@@ -657,14 +615,6 @@
     "validation": "不要把候选自报的单次最快值当作收益。最优配置必须在独立重复实验和端到端负载复测。",
     "deliverables": "ranking、rejected，时延单位 ms，每项至少三次。保留配置、退出码和证据。",
     "domain": "算子与编译"
-  },
-  "performance-regression": {
-    "when_to_use": "遵守原迁移配置的门槛，额外分位数独立列示。通用 Benchmark v2 比较转 compare-performance-runs。",
-    "preconditions": "revision、baseline、candidate、direction、max_regression_pct。同负载同计时边界，分布式每步先取最慢 rank。",
-    "workflow": "比较独立样本的中位数，复核 P99、吞吐和两组波动。单独记录诊断和长稳，保留不确定结果。",
-    "validation": "时延越低越好，吞吐越高越好。不同请求分布、预热和缓存策略不可混比。",
-    "deliverables": "baseline、candidate、regression_pct，正数表示变差。保留配置、退出码和证据。",
-    "domain": "性能度量与实验"
   },
   "migration-report": {
     "when_to_use": "只复核已有结果。缺测、配置不匹配与执行失败分别呈现，不启动迁移任务。",

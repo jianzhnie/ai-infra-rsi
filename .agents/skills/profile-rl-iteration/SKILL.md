@@ -8,7 +8,7 @@ description: 分解强化学习整轮的采样、奖励、训练和权重同步�
 
 ## 职责边界
 
-只诊断关键路径及空闲资源。采样策略调整转 optimize-rl-rollout。
+只诊断关键路径及空闲资源。采样队列和资源调优由 optimize-rl-throughput 处理。
 
 ## 输入条件
 

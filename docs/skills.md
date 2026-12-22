@@ -35,7 +35,7 @@
 
 [17 个子命令与对应流程](../.agents/skills/port-infra-to-ascend/references/acceptance.md)共用[迁移工具](../autoresearch/README.md#ascend-migration)。先读专项输入，再按版本归档结果。
 
-跨节点通信先用 [nccl-to-hccl](../.agents/skills/nccl-to-hccl/SKILL.md) 检查矩阵、空 rank、载荷往返和 MoE 前向，按[长稳验收说明](../.agents/skills/nccl-to-hccl/references/multinode.md)留存时间与内存证据。业务路由槽另用 [distributed-validation](../.agents/skills/distributed-validation/SKILL.md) 检查，负载匹配后再做 [performance-regression](../.agents/skills/performance-regression/SKILL.md)。
+跨节点通信先用 [nccl-to-hccl](../.agents/skills/nccl-to-hccl/SKILL.md) 检查矩阵、空 rank、载荷往返和 MoE 前向，按[长稳验收说明](../.agents/skills/nccl-to-hccl/references/multinode.md)留存时间与内存证据。业务路由槽另用 [distributed-validation](../.agents/skills/distributed-validation/SKILL.md) 检查，负载匹配后再做 [迁移回归判定](../.agents/skills/compare-performance-runs/SKILL.md#迁移回归判定)。
 
 ## 训练优化专项路由
 
@@ -78,22 +78,37 @@ python3 -m autoresearch.workflow.scenario scenario.json
 
 新模型使用 `model_onboarding`，可与训练 `parallel_search` 或推理 `serving_sweep` 组合。出现 `preflight` 时先检查模型或布局，再采集可比基线。示例输入和命令见[模型接入与配置筛选](../autoresearch/README.md#模型接入与配置筛选)。
 
-路由只生成 Workflow、专项和证据计划，不执行任务。预检通过且没有 baseline 时先测 baseline；多个症状去重后仍应优先验证关键路径上的一到两个假设。
+场景路由支持上表所列的五类性能任务，其余任务直接查领域清单。路由只生成加载顺序，不执行任务。同一 Skill 只在首次使用的阶段出现，后续阶段复用其证据。`specialists` 为空表示主流程或其他阶段已覆盖该症状。
+
+- `config_invalid` 先检查训练系统与配置语义。即使同时接入模型或搜索布局，也要在测基线前完成预检。
+- `host_bound` 在训练中检查数据供应，在服务中检查请求调度。两者都需核对图执行和主机下发。
+- `rollout_bound` 由 RL 主流程处理资源分配，服务基准只测生成阶段。策略过期优先核对权重与训推一致性。
 
 ## 入口合并与分工
 
 按[领域清单](skill-catalog.md)选取主入口。跨域工作先确定最终验收指标，再按缺失证据调用专项。单个明确问题直接进入专项，无需加载整条工作流。
 
+| 领域 | 首先判断 | 选择与交接 |
+| --- | --- | --- |
+| Ascend 移植与诊断 | 静态补丁还是运行验证 | `pytorch-to-ascend` 并入[框架迁移](../.agents/skills/port-framework-to-ascend/SKILL.md#pytorch-补丁预览)。环境盘点、设备探针、采集和离线分析按权限分开。 |
+| 分布式与 MoE | 路由偏斜还是链路等待 | 先量化 expert 分布，再查通信到达偏差。只有暴露通信占关键路径时才优化重叠。 |
+| 工程与技能维护 | 只读审查还是修改源码 | `code-reviewer` 负责报告，SGLang 清理和 Transformers 类型修复按目标仓库分别执行。 |
+| 强化学习 | 定位等待还是调资源 | `profile-rl-iteration` 定位阶段，`optimize-rl-rollout` 并入[整轮优化](../.agents/skills/optimize-rl-throughput/SKILL.md#rollout-调优)，以有效样本和策略时效验收。 |
+| 性能度量与实验 | 检查退化还是接受候选 | `performance-regression` 并入[性能比较](../.agents/skills/compare-performance-runs/SKILL.md#迁移回归判定)。退化未超限不代表有正收益，多候选另走预算流程。 |
+| 推理与服务 | 生成请求记录还是解释瓶颈 | 基准采集原始请求，诊断区分排队、prefill 和 decode，调度与容量按 SLO 单独验收。 |
+| 算子与编译 | 数值误差还是性能变化 | 先固定独立参考，分开报告微基准和整步收益。编译器调试仍需显式调用。 |
+| 训练与并行 | 峰值来自激活还是其他驻留 | 先查显存生命周期。只有激活主导时才评估重计算，布局搜索还需独立检查并行与拓扑约束。 |
+
+两个迁移子命令仍保留 CLI 名称和报告键，配置和验收单放在新入口的 `templates/`，指南放在 `references/`。旧的独立 Skill 名不再参与发现。
+
 - 旧入口 `algorithm-extraction`、`reference-implementation`、`kernel-correctness`、`backward-validation` 合入 [define-accelerator-reference](../.agents/skills/define-accelerator-reference/SKILL.md#数值基准工具)。原 CLI 名称和报告键保持不变，资源迁至该入口的 `references/<子命令>/`。
-- 采集和离线分析分开。已有 trace 从分析入口开始，缺少设备证据时标明缺测。
-- 训练、推理、RL 以各自端到端指标验收。MoE 与通信专项只解释对应阶段，算子微基准单独报告。
 - 新增同一目标的输入格式或检查模式时优先扩展现有指南。需要不同授权、独立产物或不同验收标准时再拆分入口。
 
 ## Skill 最小契约
 
 每个目录只有一个 `SKILL.md` 入口。Frontmatter 中的 `name` 与目录一致，`description` 说明任务触发条件。显式调用限制等运行设置单独保留。正文依次写职责边界、输入条件、执行步骤、验收标准、交付内容。
 
-在 `.agents/local-skill-contracts.json` 维护主领域 `domain`、分工、输入、流程引导、验收和交付。组合技能用 `kind` 和 `requires_skills` 声明依赖。在 SKILL.md 两个生成区块之间写具体步骤，长示例放 references/，命令与模板保持可达。
+在 `.agents/local-skill-contracts.json` 维护主领域 `domain`、分工、输入、流程引导、验收和交付。组合技能用 `kind` 和 `requires_skills` 声明主流程依赖。仅在特定症状或后端使用的专项，在对应步骤链接并说明触发条件。在 SKILL.md 两个生成区块之间写具体步骤，长示例放 references/，命令与模板保持可达。
 
 新增或调整 Skill 时维护侧车和本页路由，并运行：
 
