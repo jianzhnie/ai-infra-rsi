@@ -26,6 +26,12 @@ from .events import (
     resolve_kernel_stage,
     select_heaviest_pid,
 )
+from .kernel_matching import (
+    alias_score,
+    kernel_alias_token_groups,
+    match_symbol,
+    normalize_match_text,
+)
 from .normalization import (
     contains_any_keyword,
     normalize_repo_relative_path,
@@ -1017,63 +1023,9 @@ def build_stage_payload(
 def relaxed_kernel_entry_lookup(
     kernels: dict[str, dict], kernel_name: str
 ) -> dict | None:
-    if kernel_name in kernels:
-        return kernels[kernel_name]
-    lowered = kernel_name.lower()
-    best_key = None
-    best_score = -1
-    for candidate_key in kernels:
-        candidate_lowered = candidate_key.lower()
-        if candidate_lowered.startswith(lowered) or lowered.startswith(
-            candidate_lowered
-        ):
-            score = min(len(candidate_lowered), len(lowered))
-        elif candidate_lowered in lowered or lowered in candidate_lowered:
-            score = min(len(candidate_lowered), len(lowered)) // 2
-        else:
-            continue
-        if score > best_score:
-            best_key = candidate_key
-            best_score = score
-    if best_key:
-        return kernels.get(best_key)
-
-    # Long auto-generated kernels such as CUTLASS / FlashAttention templates can
-    # differ in the middle of the symbol while still sharing the same high-level
-    # family. Fall back to a conservative common-prefix match so we can still
-    # recover the higher-level Python callsite from the mapping trace.
-    lowered_compact = normalize_match_text(kernel_name)
-    if len(lowered_compact) < 96:
-        return alias_kernel_entry_lookup(kernels, kernel_name)
-
-    def common_prefix_len(left: str, right: str) -> int:
-        count = 0
-        for left_ch, right_ch in zip(left, right, strict=False):
-            if left_ch != right_ch:
-                break
-            count += 1
-        return count
-
-    best_key = None
-    best_score = -1
-    for candidate_key in kernels:
-        candidate_compact = normalize_match_text(candidate_key)
-        if len(candidate_compact) < 96:
-            continue
-        prefix_len = common_prefix_len(lowered_compact, candidate_compact)
-        shorter_len = min(len(lowered_compact), len(candidate_compact))
-        if prefix_len < 64 or prefix_len < int(shorter_len * 0.4):
-            continue
-        score = prefix_len
-        if lowered_compact.startswith(
-            "voidcutlassdevicekernelflash"
-        ) and candidate_compact.startswith("voidcutlassdevicekernelflash"):
-            score += 32
-        if score > best_score:
-            best_key = candidate_key
-            best_score = score
-    if best_key:
-        return kernels.get(best_key)
+    key = match_symbol(kernels, kernel_name)
+    if key is not None:
+        return kernels[key]
     return alias_kernel_entry_lookup(kernels, kernel_name)
 
 
@@ -1173,10 +1125,6 @@ def limit_kernel_rows(rows: Sequence[KernelRow], table_limit: int) -> list[Kerne
     return list(rows[:table_limit])
 
 
-def normalize_match_text(text: object) -> str:
-    return re.sub(r"[^0-9A-Za-z]+", "", normalize_text(text)).lower()
-
-
 def kernel_entry_total_us(entry: dict | None) -> float:
     if not entry:
         return 0.0
@@ -1195,39 +1143,6 @@ def kernel_entry_lookup_text(kernel_name: str, entry: dict | None) -> str:
     return normalize_match_text(" ".join(parts))
 
 
-def kernel_alias_token_groups(kernel_name: str) -> list[tuple[str, ...]]:
-    lowered = normalize_match_text(kernel_name)
-    groups: list[tuple[str, ...]] = []
-    if "flashattnfwdcombine" in lowered:
-        groups.append(
-            (
-                "flashattnfwdsm90",
-                "flashattnvarlenfunc",
-                "vllmflashattnflashattninterface",
-                "vllmfa3cfwd",
-            )
-        )
-    if "kernelmha" in lowered:
-        groups.append(
-            (
-                "maskedmultiheadattentionkernel",
-                "attentioninplace",
-                "attentionbackendtrtllm",
-            )
-        )
-    if "applybiasropeupdatekvcachev2" in lowered:
-        groups.append(
-            (
-                "fusedqknormropekernel",
-                "applyqknormrope",
-                "modelingqwen3py98applyqknormrope",
-            )
-        )
-    if lowered.startswith("memset"):
-        groups.append(("memset",))
-    return groups
-
-
 def alias_kernel_entry_lookup(
     kernels: dict[str, dict], kernel_name: str
 ) -> dict | None:
@@ -1239,14 +1154,7 @@ def alias_kernel_entry_lookup(
     best_score = -1
     for candidate_key, entry in kernels.items():
         candidate_text = kernel_entry_lookup_text(candidate_key, entry)
-        score = 0
-        for group_index, group in enumerate(alias_groups):
-            group_score = max(
-                (len(token) for token in group if token in candidate_text),
-                default=0,
-            )
-            if group_score:
-                score += 1000 * (group_index + 1) + group_score
+        score = alias_score(alias_groups, candidate_text)
         if score <= 0:
             continue
         score += max(

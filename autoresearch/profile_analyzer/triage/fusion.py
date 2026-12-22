@@ -9,7 +9,8 @@ from dataclasses import dataclass, field
 from autoresearch.common.stats import pct
 
 from .fusion_patterns import FUSION_PATTERN_REGISTRY, FusionPatternSpec
-from .kernels import KernelRow, normalize_match_text, site_display_location
+from .kernel_matching import normalize_match_text
+from .kernels import KernelRow, site_display_location
 from .normalization import normalize_text
 
 

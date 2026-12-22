@@ -13,7 +13,6 @@ from autoresearch.common.stats import ratio
 
 from ..formatting import trunc
 from ..trace_io import extract_trace_events
-from . import kernels as kernel_helpers
 from .events import (
     COMMUNICATION_WEAK_KEYWORDS,
     MEMORY_STRONG_KEYWORDS,
@@ -28,6 +27,12 @@ from .events import (
     resolve_kernel_stage,
     sample_by_name,
     select_heaviest_pid,
+)
+from .kernel_matching import (
+    alias_score,
+    kernel_alias_token_groups,
+    match_symbol,
+    normalize_match_text,
 )
 from .normalization import (
     contains_any_keyword,
@@ -669,81 +674,24 @@ def source_stats_lookup_text(kernel_name: str, stats: KernelSourceStats | None) 
         parts.append(str(stats.best_scope or ""))
         parts.append(str(stats.best_chain or ""))
         parts.append(str(stats.best_launch_op or ""))
-    return kernel_helpers.normalize_match_text(" ".join(parts))
+    return normalize_match_text(" ".join(parts))
 
 
 def relaxed_source_stats_lookup(
     source_map: dict[str, KernelSourceStats], kernel_name: str
 ) -> KernelSourceStats | None:
-    if kernel_name in source_map:
-        return source_map[kernel_name]
+    key = match_symbol(source_map, kernel_name)
+    if key is not None:
+        return source_map[key]
 
-    lowered = kernel_name.lower()
-    best_key = None
-    best_score = -1
-    for candidate_key in source_map:
-        candidate_lowered = candidate_key.lower()
-        if candidate_lowered.startswith(lowered) or lowered.startswith(
-            candidate_lowered
-        ):
-            score = min(len(candidate_lowered), len(lowered))
-        elif candidate_lowered in lowered or lowered in candidate_lowered:
-            score = min(len(candidate_lowered), len(lowered)) // 2
-        else:
-            continue
-        if score > best_score:
-            best_key = candidate_key
-            best_score = score
-    if best_key:
-        return source_map.get(best_key)
-
-    lowered_compact = kernel_helpers.normalize_match_text(kernel_name)
-    if len(lowered_compact) >= 96:
-
-        def common_prefix_len(left: str, right: str) -> int:
-            count = 0
-            for left_ch, right_ch in zip(left, right, strict=False):
-                if left_ch != right_ch:
-                    break
-                count += 1
-            return count
-
-        best_key = None
-        best_score = -1
-        for candidate_key in source_map:
-            candidate_compact = kernel_helpers.normalize_match_text(candidate_key)
-            if len(candidate_compact) < 96:
-                continue
-            prefix_len = common_prefix_len(lowered_compact, candidate_compact)
-            shorter_len = min(len(lowered_compact), len(candidate_compact))
-            if prefix_len < 64 or prefix_len < int(shorter_len * 0.4):
-                continue
-            score = prefix_len
-            if lowered_compact.startswith(
-                "voidcutlassdevicekernelflash"
-            ) and candidate_compact.startswith("voidcutlassdevicekernelflash"):
-                score += 32
-            if score > best_score:
-                best_key = candidate_key
-                best_score = score
-        if best_key:
-            return source_map.get(best_key)
-
-    alias_groups = kernel_helpers.kernel_alias_token_groups(kernel_name)
+    alias_groups = kernel_alias_token_groups(kernel_name)
     if not alias_groups:
         return None
     best_key = None
     best_score = -1
     for candidate_key, stats in source_map.items():
         candidate_text = source_stats_lookup_text(candidate_key, stats)
-        score = 0
-        for group_index, group in enumerate(alias_groups):
-            group_score = max(
-                (len(token) for token in group if token in candidate_text),
-                default=0,
-            )
-            if group_score:
-                score += 1000 * (group_index + 1) + group_score
+        score = alias_score(alias_groups, candidate_text)
         if score <= 0:
             continue
         score += source_scope_priority(stats.best_scope)

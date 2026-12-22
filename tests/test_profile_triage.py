@@ -289,3 +289,88 @@ def test_discovery_uses_selected_rank_for_framework_and_stage_order(tmp_path):
         "tp0_decode.trace.json",
     ]
     assert framework == "vllm"
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+def test_empty_kernel_names_cannot_claim_a_callsite(query):
+    from autoresearch.profile_analyzer.triage import kernels, overlap
+
+    assert kernels.relaxed_kernel_entry_lookup({"gemm": {"sites": []}}, query) is None
+    stats = overlap.KernelSourceStats("gemm")
+    assert overlap.relaxed_source_stats_lookup({"gemm": stats}, query) is None
+    assert kernels.relaxed_kernel_entry_lookup({"": {"sites": []}}, "gemm") is None
+
+
+@pytest.mark.parametrize("query", ["gemm", "GEMM_v2", "xxgemmxx", "a" * 80 + "b" * 24])
+def test_kernel_and_overlap_reports_agree_on_symbol_matches(query):
+    from autoresearch.profile_analyzer.triage import kernels, overlap
+
+    name = "a" * 80 + "c" * 24 if len(query) > 96 else "gemm"
+    entry = {"sites": []}
+    stats = overlap.KernelSourceStats(name)
+    assert kernels.relaxed_kernel_entry_lookup({name: entry}, query) is entry
+    assert overlap.relaxed_source_stats_lookup({name: stats}, query) is stats
+
+
+@pytest.mark.parametrize("alias", ["direct", "hardlink", "symlink"])
+def test_bundle_preserves_input_reports(tmp_path, alias):
+    report = tmp_path / "analysis_train.txt"
+    original = "Kernel: matmul\n"
+    report.write_text(original)
+    output = tmp_path / "out.md"
+    if alias == "hardlink":
+        output.hardlink_to(report)
+    elif alias == "symlink":
+        output.symlink_to(report)
+    else:
+        output = report
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.profile_analyzer",
+            "bundle",
+            "--analysis-file",
+            str(report),
+            "-o",
+            str(output),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=10,
+    )
+    assert report.read_text() == original
+    assert result.returncode != 0
+    assert "input" in result.stderr
+
+
+@pytest.mark.parametrize("command", ["", "kernels", "compact", "triage", "bundle"])
+def test_profiler_help_is_available_without_site_packages(command):
+    args = [sys.executable, "-S", "-m", "autoresearch.profile_analyzer"]
+    if command:
+        args.append(command)
+    result = subprocess.run(
+        [*args, "--help"], text=True, capture_output=True, timeout=10
+    )
+    assert result.returncode == 0, result.stderr
+    assert "usage:" in result.stdout
+
+
+def test_rank_analysis_explains_optional_dependency(tmp_path):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.profile_analyzer",
+            "--profile-dir",
+            str(tmp_path),
+        ],
+        text=True,
+        capture_output=True,
+        timeout=10,
+    )
+    assert result.returncode != 0
+    assert ".[profiler]" in result.stderr
+    assert "Traceback" not in result.stderr
