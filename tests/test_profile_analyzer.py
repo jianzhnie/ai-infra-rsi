@@ -13,11 +13,11 @@ import pytest
 np = pytest.importorskip("numpy")
 
 from autoresearch.profile_analyzer import (  # noqa: E402 -- numpy is optional outside profiler environments
-    cli,
     comm,
     intervals,
     parse,
     pipeline,
+    rank_analysis,
 )
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -55,15 +55,17 @@ def test_same_size_rewrite_invalidates_parse_and_analysis_caches(
     os.utime(trace_path, ns=(initial_time_ns, initial_time_ns))
     cache_directory = tmp_path / "cache"
     options = {"cache_dir": str(cache_directory)}
-    first = cli.analyze_path((str(trace_path), options))
+    first = rank_analysis.analyze_path((str(trace_path), options))
     assert first["primary"]["window"]["wall_us"] == 20
-    assert cli.analyze_path((str(trace_path), options))["cache"]["analysis_from_cache"]
+    assert rank_analysis.analyze_path((str(trace_path), options))["cache"][
+        "analysis_from_cache"
+    ]
 
     original_size = trace_path.stat().st_size
     trace_path.write_text(trace_path.read_text().replace('"dur": 20', '"dur": 40'))
     os.utime(trace_path, ns=(initial_time_ns + 1, initial_time_ns + 1))
     assert trace_path.stat().st_size == original_size
-    second = cli.analyze_path((str(trace_path), options))
+    second = rank_analysis.analyze_path((str(trace_path), options))
     assert second["primary"]["window"]["wall_us"] == 40
     assert not second["cache"]["parse_from_cache"]
     assert not second["cache"]["analysis_from_cache"]
@@ -73,7 +75,9 @@ def test_unwritable_cache_does_not_prevent_trace_analysis(trace_path, tmp_path) 
     """A cache directory that is a regular file must not hide valid trace results."""
     cache_path = tmp_path / "cache"
     cache_path.write_text("occupied")
-    result = cli.analyze_path((str(trace_path), {"cache_dir": str(cache_path)}))
+    result = rank_analysis.analyze_path(
+        (str(trace_path), {"cache_dir": str(cache_path)})
+    )
     assert result["primary"]["conservation"]["ok"]
     assert result["primary"]["window"]["wall_us"] == 20
     assert result["cache"]["cache_file"] is None
@@ -129,22 +133,26 @@ def test_non_object_analysis_cache_is_ignored(trace_path, tmp_path) -> None:
     """Valid JSON with the wrong shape must not prevent rebuilding an analysis."""
     cache_directory = tmp_path / "cache"
     options = {"cache_dir": str(cache_directory)}
-    first = cli.analyze_path((str(trace_path), options))
+    first = rank_analysis.analyze_path((str(trace_path), options))
     assert "error" not in first
     cache_file = next(cache_directory.glob("*.analysis.json"))
     cache_file.write_text("[]")
-    result = cli.analyze_path((str(trace_path), options))
+    result = rank_analysis.analyze_path((str(trace_path), options))
     assert result["primary"]["conservation"]["ok"]
     assert not result["cache"]["analysis_from_cache"]
 
 
 def test_missing_rank_is_not_replaced_with_other_ranks(trace_path) -> None:
     with pytest.raises(SystemExit, match="rank 99 not found"):
-        cli.load_run(str(trace_path), {"no_cache": True, "jobs": 1}, only_rank=99)
+        rank_analysis.load_run(
+            str(trace_path), {"no_cache": True, "jobs": 1}, only_rank=99
+        )
 
 
 def test_missing_step_is_reported_instead_of_using_last_window(trace_path) -> None:
-    result = cli.analyze_path((str(trace_path), {"no_cache": True, "step": "99"}))
+    result = rank_analysis.analyze_path(
+        (str(trace_path), {"no_cache": True, "step": "99"})
+    )
     assert "ProfilerStep 99 not found" in result["error"]
 
 
@@ -180,7 +188,7 @@ def test_merged_memory_module_analyzes_host_cleanup(trace_path) -> None:
         }
     )
     trace_path.write_text(json.dumps(trace))
-    result = cli.analyze_path((str(trace_path), {"no_cache": True}))
+    result = rank_analysis.analyze_path((str(trace_path), {"no_cache": True}))
     management = result["primary"]["memory_mgmt"]
     assert management["cleanup_frames"] == 1
     assert management["by_kind"]["gc_collect"]["calls"] == 1
@@ -190,10 +198,10 @@ def test_merged_memory_module_analyzes_host_cleanup(trace_path) -> None:
 def test_macos_peak_rss_uses_bytes(trace_path) -> None:
     usage = SimpleNamespace(ru_maxrss=2**30)
     with (
-        patch.object(cli.sys, "platform", "darwin"),
-        patch.object(cli.resource, "getrusage", return_value=usage),
+        patch.object(rank_analysis.sys, "platform", "darwin"),
+        patch.object(rank_analysis.resource, "getrusage", return_value=usage),
     ):
-        run = cli.load_run(str(trace_path), {"no_cache": True, "jobs": 1})
+        run = rank_analysis.load_run(str(trace_path), {"no_cache": True, "jobs": 1})
     assert run["timing"]["peak_worker_rss_gib"] == 1.0
 
 
@@ -209,7 +217,7 @@ def test_invalid_npz_metadata_rebuilds_cache(trace_path, tmp_path):
 def test_failed_analysis_write_cleans_temporary_file(trace_path, tmp_path):
     cache = tmp_path / "cache"
     with patch.object(os, "replace", side_effect=OSError("write failed")):
-        cli.save_analysis(str(trace_path), {}, {"cache_dir": str(cache)})
+        rank_analysis.save_analysis(str(trace_path), {}, {"cache_dir": str(cache)})
     assert not list(cache.iterdir())
 
 

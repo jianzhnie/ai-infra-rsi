@@ -18,6 +18,8 @@ COMPUTE_CLASSES = (
 COMM_DIMS = ("PP", "EP", "TP", "CP", "ETP", "DP", "other_comm")
 MEMCPY_DIRS = ("D2H", "H2D", "P2P", "D2D", "memset", "memcpy_other")
 
+KERNEL_CATEGORIES = COMPUTE_CLASSES + COMM_DIMS + MEMCPY_DIRS
+
 HOST_CLASSES = (
     "gc",
     "allocator_cache_release",

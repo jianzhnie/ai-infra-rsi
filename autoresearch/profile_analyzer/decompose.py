@@ -19,7 +19,7 @@ TOP_GAPS_KEPT = 100
 CONSERVATION_TOL = 1e-3  # 0.1 %
 CONTEXT_SLACK_US = 1000.0  # a frame within min(1 ms, 0.1% of wall) of both window edges is step-level context
 
-CATS = taxonomy.COMPUTE_CLASSES + taxonomy.COMM_DIMS + taxonomy.MEMCPY_DIRS
+CATS = taxonomy.KERNEL_CATEGORIES
 CAT_IDX = {c: i for i, c in enumerate(CATS)}
 N_COMPUTE = len(taxonomy.COMPUTE_CLASSES)
 N_COMM = len(taxonomy.COMM_DIMS)
