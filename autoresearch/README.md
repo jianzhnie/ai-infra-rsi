@@ -65,7 +65,9 @@ python3 -m autoresearch.workflow.task_results validate result.json --contract co
 python3 -m autoresearch.workflow.task_results compare contract.json baseline.json candidate.json
 ```
 
-场景和账本共用 [budget.py](workflow/budget.py)。实验次数上限必须是正整数。设备时长和墙钟时间在规划时必须为正，检查账本时可以为零，表示预算耗尽。工作流与性能分析共用 [validation.py](common/validation.py) 校验数值、非空文本和字段集合。
+[benchmark_arms.py](workflow/benchmark_arms.py) 校验环境指纹、版本与配置标识、配对样本和单位，基准判定与回放共用同一套配置标识规则。
+
+场景、账本和回放共用 [budget.py](workflow/budget.py)。实验次数上限必须是正整数。设备时长和墙钟时间在规划时必须为正，检查账本时可以为零，表示预算耗尽。串行预测和回放允许任务恰好用完预算。账本按十进制累计已启动项的成本，达到上限后禁止再启动。工作流与性能分析共用 [validation.py](common/validation.py) 校验数值、非空文本和字段集合。
 
 [decisions.py](common/decisions.py) 汇总离线比较的判定规则。Benchmark v2、Kernel 融合和量化在已知失败时优先判为 `rejected`。Graph Replay 和推测解码缺少输出一致性证据时返回 `inconclusive`。任务报告比较始终保留人工审核。
 
@@ -108,7 +110,7 @@ python3 -m autoresearch.performance serving-sweep "$skills/optimize-serving-sche
 
 工作流与性能分析命令通过 [json_io.py](common/json_io.py) 读写 UTF-8 JSON。输入拒绝重复键和非有限数值，JSONL 解析错误包含文件路径与行号。计算结果含非有限数值时，命令返回失败，避免输出无效 JSON。
 
-Serving 分析按职责拆分为[请求与负载曲线](performance/serving/requests.py)、[容量与成本](performance/serving/capacity.py)、[KV 缓存与推测解码](performance/serving/decoding.py)。原有 `autoresearch.performance.serving` 函数导入路径保持可用。
+Serving 分析按职责拆分为[请求统计](performance/serving/requests.py)、[负载曲线校验与选点](performance/serving/curve.py)、[调度回放](performance/serving/sweep.py)、[容量与成本](performance/serving/capacity.py)、[KV 缓存与推测解码](performance/serving/decoding.py)。原有 `autoresearch.performance.serving` 函数导入路径保持可用。
 
 [stats.py](common/stats.py) 为离线记录和 PyTorch trace 提供纯 Python 的比例、百分比与线性分位数计算。空样本的分位数为 `None`。分母为零时，离线记录中的未知比率保留为 `None`，Profiler 的空窗口占比显示为 0。
 

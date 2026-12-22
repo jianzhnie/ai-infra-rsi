@@ -42,7 +42,7 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 | 领域 | 命令 | 关键契约 |
 | --- | --- | --- |
 | Serving | `python3 -m autoresearch.performance serving requests.json --window-seconds 60 --slo slo.json` | 原始请求计算 TTFT/TPOT/latency 和 SLO goodput；失败请求测量为 null |
-| Serving 曲线 | `... serving-curve curve.json` | 同一 SLO 下比较多个实测到达率，TPOT 样本数与单 token 排除数之和必须等于成功请求数，不拟合未测容量 |
+| Serving 曲线 | `... serving-curve curve.json` | 同一 SLO 下使用原始摘要，核对达标请求数和输出吞吐，TPOT 样本数与单 token 排除数之和必须等于成功请求数，不拟合未测容量 |
 | Serving 容量 | `... serving-capacity capacity.json` | 仅从满足目标的实测点选择最低成本 |
 | KV cache | `... kv-cache kv.json` | prefix hit 与 block utilization；不证明输出正确或请求隔离 |
 | Speculative | `... speculative-decoding speculative.json` | 包含 draft、verification 和回退全成本；输出未知为 inconclusive |
@@ -60,7 +60,7 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 
 ## 受控实验账本
 
-每个候选以一行 JSON 写入 `experiments.jsonl`，记录实验/父实验 ID、假设、Skills、代码/config/environment/workload 标识、命令、指标、正确性产物、状态、成本、采用决策、原因和 rollback。状态为 planned/running/passed/failed/blocked/inconclusive，采用决策独立记录；失败记录不得删除。
+每个候选以一行 JSON 写入 `experiments.jsonl`，记录实验/父实验 ID、假设、Skills、代码/config/environment/workload 标识、命令、指标、正确性产物、状态、成本、采用决策、原因和 rollback。状态为 planned/running/passed/failed/blocked/inconclusive，仅 passed 可标记 accepted，planned 和 running 必须保持 not_decided。保留失败记录，已启动项的成本计入预算。
 
 ```bash
 python3 -m autoresearch.workflow.experiments experiments.jsonl --budget budget.json

@@ -12,6 +12,7 @@
 | `ascend_moe_profile.trace_steps`、`collect`、`analyze` | `ascend.moe_trace` 下的同名函数 |
 | `performance.parallel`、`performance.planning`、`performance.hyperparallel` | `performance.layouts.search`、`performance.layouts.hyperparallel_plan`、`performance.layouts.parser_check` |
 | `performance.onboarding`、`performance.logs`、`performance.updates` | `performance.model_preflight`、`performance.log_adapters`、`performance.training_sweep` |
+| `performance.serving.requests.summarize_curve` | 使用公开入口 `performance.serving.summarize_curve`，实现位于 `performance.serving.curve` |
 | `performance.metrics` | 负载分布移至 `performance.training`，区间合并移至 `common.stats` |
 
 运行[模型接入与配置筛选示例](../autoresearch/README.md#模型接入与配置筛选)时一并保留对应 Skill 的 `references/`、`templates/` 和同版本的 `autoresearch/`。合成筛选示例仅需 Python 3.10+ 标准库。目标解析器 hp-parser 另需固定版本的 HyperParallel 及其依赖。
