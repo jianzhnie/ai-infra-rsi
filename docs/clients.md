@@ -23,7 +23,7 @@
 - 迁移时保留隐藏目录和符号链接；不支持链接的环境需使用客户端支持的导入或副本同步方案。
 - 目标项目的模型、GPU、框架依赖和权限由目标环境管理，本仓库不自动安装或启动它们。
 
-离线数值诊断已从单文件脚本迁移到 `python3 -m autoresearch.numerics`。部署时保留整个 `autoresearch/numerics/` 包，使用方法见[离线数值诊断](../autoresearch/README.md#离线数值诊断)。
+离线数值诊断已从单文件脚本迁移到 `python3 -m autoresearch.numerics`。部署时同时保留 `autoresearch/numerics/` 与 `autoresearch/common/`，使用方法见[离线数值诊断](../autoresearch/README.md#离线数值诊断)。
 
 微基准模板共用矩阵用例和统计模块，请保留完整的 `autoresearch/`，按[微基准命令](../autoresearch/README.md#gpu-微基准)使用 `python3 -m` 或 `torchrun --module`。
 
@@ -35,7 +35,7 @@ Ascend 专项使用 `python3 -m autoresearch.ascend_migration`。离线规划和
 
 [HCCL 尾延迟采集](../autoresearch/README.md#双节点-16-rank-尾延迟)另用 `python3 -m autoresearch.ascend_moe_profile collect`，依赖目标环境的 torch_npu.profiler Level1 和每个 rank 独立可写的输出目录。离线 `analyze` 只依赖标准库，需要配置、各 rank 的 metadata.json 和完整的 trace_view.json。容器生成的文件应对分析用户可读。图回放另要求 torch.npu.NPUGraph 和图内 HCCL，默认仍为 eager。 [双热点对照](../autoresearch/README.md#动态路由和同步对照)需要为两套路由保留独立图和设备缓冲。
 
-通用 PyTorch trace 分析从 `python3 -m autoresearch.profile_analyzer` 运行。离线指标和 trace 分析均依赖 `autoresearch/common/stats.py`，部署时保留整个 `autoresearch/` 目录。Kernel 归因、CUDA Graph 显示整理和 Markdown 汇总分别使用 `triage`、`compact`、`bundle` 子命令，三者只依赖 Python 标准库。多 rank 分析另需 NumPy。
+通用 PyTorch trace 分析从 `python3 -m autoresearch.profile_analyzer` 运行。离线指标和 trace 分析均依赖 `autoresearch/common/stats.py`，部署时保留整个 `autoresearch/` 目录。Kernel 归因、CUDA Graph 显示整理和 Markdown 汇总分别使用 `triage`、`compact`、`bundle` 子命令，三者只依赖 Python 标准库。查看主命令和子命令的帮助无需 NumPy。直接导入内部函数的脚本请将 `cli.analyze_path` 和 `cli.load_run` 迁到 `rank_analysis` 下的同名函数。`compact.compact_trace` 与 `compact.merge_pp_traces` 继续可用。多 rank 分析另需 NumPy。
 
 ## Claude Code
 

@@ -9,11 +9,13 @@ python3 -m autoresearch.profile_analyzer triage --mapping-input <mapping-trace> 
 
 单 trace 模式分析已有记录；双 trace 模式用 mapping 恢复调用归属，在 formal 中观察实际执行。配置不同的 trace 不能作为性能前后对照。优先输入逐 rank 文件，核对采集版本、负载、graph/compile 配置和覆盖范围。
 
+名称为空时保留未映射状态。长模板前缀和别名只能提供归因线索，复核阶段、调用栈和来源位置后再给出结论。
+
 输出 Kernel、重叠机会与融合模式三张表；默认过滤阈值为累计 GPU 时间占比 1%。表格上限可用 --kernel-table-limit 和 --overlap-table-limit 设置，0 表示不限制数量。
 
 案例事实见 [统一目录](fuse-overlap-catalog.md)，仅查 overlap 时使用 [专题索引](overlap-catalog.md)。模式匹配不证明数据依赖允许并行、模型结果不变或端到端加速。用独立数值测试和受控 benchmark 验证候选。
 
-[Markdown 汇总工具](../../../../autoresearch/profile_analyzer/triage/bundle.py) 用于整理结果；[CUDA Graph 整理参考](cuda-graph-trace.md) 只生成显示副本，原始 trace 仍是分析依据。
+`bundle` 可替换已有的独立汇总文件，不能覆盖输入报告或其链接别名。[CUDA Graph 整理参考](cuda-graph-trace.md) 只生成显示副本，原始 trace 仍是分析依据。
 
 从仓库根目录生成报告并汇总为 Markdown。批量处理时用 `--analysis-root` 递归查找 `analysis*.txt`，也可以重复传入 `--analysis-file` 选择报告。
 

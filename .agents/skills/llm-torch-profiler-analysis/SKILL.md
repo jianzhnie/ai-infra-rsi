@@ -19,7 +19,7 @@ description: 离线读取 PyTorch trace，定位算子、融合、重叠和 CUDA
 先确认采样边界与事件完整性，再比较热点与重叠。
 <!-- END LOCAL CONTRACT -->
 
-默认读取本地已有 trace，不连接服务。先确认框架、版本、采集配置、rank、负载及是否启用 graph/compile。工具需要 Python 3.10+；从本仓根目录运行[分析入口](../../../autoresearch/profile_analyzer/triage/cli.py)。
+默认读取本地已有 trace，不连接服务。先确认框架、版本、采集配置、rank、负载及是否启用 graph/compile。工具需要 Python 3.10+；从仓库根目录运行 `python3 -m autoresearch.profile_analyzer --help` 查看入口。归因、显示整理和汇总只依赖标准库，按 rank 分解步时需要 NumPy。
 
 ### 离线使用
 

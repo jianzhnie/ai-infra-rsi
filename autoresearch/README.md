@@ -136,13 +136,18 @@ python3 -m autoresearch.performance rl-iteration iterations.json
 
 | 维护内容 | 代码位置 |
 | --- | --- |
+| 命令参数和 rank 分析 | [cli.py](profile_analyzer/cli.py) 解析参数，[rank_analysis.py](profile_analyzer/rank_analysis.py) 在运行时加载 NumPy，管理并行解析、缓存和报告 |
+| CUDA Graph 显示副本 | [compact.py](profile_analyzer/compact.py) 负责文件与 rank 合并，[replay_lanes.py](profile_analyzer/replay_lanes.py) 分配泳道并校验切片，[pipeline_flows.py](profile_analyzer/pipeline_flows.py) 关联流水线依赖 |
 | Trace 读取、事件列表校验 | [trace_io.py](profile_analyzer/trace_io.py) |
 | Trace 文件、TP rank、阶段和服务配置发现 | [triage/discovery.py](profile_analyzer/triage/discovery.py) |
 | 服务框架识别与名称、源码路径归一化 | [triage/frameworks.py](profile_analyzer/triage/frameworks.py)、[triage/normalization.py](profile_analyzer/triage/normalization.py) |
 | 阶段识别、CUDA 启动事件、Kernel 名称归一化与采样 | [triage/events.py](profile_analyzer/triage/events.py) |
+| Kernel 符号匹配 | [kernel_matching.py](profile_analyzer/triage/kernel_matching.py) 统一名称匹配和别名评分。调用位置与重叠报告仍分别使用耗时和映射覆盖率排序 |
 | Kernel 调用位置与重叠分析 | [triage/kernels.py](profile_analyzer/triage/kernels.py)、[triage/overlap.py](profile_analyzer/triage/overlap.py) |
 | 融合规则及其匹配、排序 | [triage/fusion_patterns.py](profile_analyzer/triage/fusion_patterns.py)、[triage/fusion.py](profile_analyzer/triage/fusion.py) |
 | 报告标签与文本截断 | [formatting.py](profile_analyzer/formatting.py) |
+
+`python3 -m autoresearch.profile_analyzer --help` 可在标准库环境中查看。实际运行 rank 分析需安装 `.[profiler]`。生成数值报告、显示副本或 Markdown 汇总时，输出不能与输入指向同一文件，包括符号链接和硬链接。汇总命令可以替换已有的独立报告。
 
 Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JSON 和 gzip。自动识别框架时优先使用服务配置和路径提示，再检查选中的 trace。`server_args.json` 使用公共 JSON 读取器，要求为没有重复键和非有限数值的对象。Triage 支持裸事件列表，跳过时间戳无效或时长非正、非有限的事件。
 
