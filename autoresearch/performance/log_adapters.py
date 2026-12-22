@@ -93,7 +93,9 @@ def serving_log(spec):
         for key in ("ttft", "latency"):
             value = row[key + "_seconds"]
             request[key + "_ms"] = (
-                None if value is None else finite_number(value, key) * 1000
+                None
+                if value is None
+                else finite_number(value, key, allow_zero=key == "ttft") * 1000
             )
         requests.append(request)
     summary = summarize_requests(requests, window, dict.fromkeys(SLO_FIELDS))

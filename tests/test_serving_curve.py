@@ -141,3 +141,51 @@ def test_curve_requires_comparable_summaries(case):
                 {"label": "bad", "arrival_rate_rps": 2, "summary": bad},
             ]
         )
+
+
+@pytest.mark.parametrize(
+    "fault", ["single_token", "fractional_request", "missing_tokens", "ttft_after_end"]
+)
+def test_curve_rejects_impossible_request_totals(fault):
+    bad = summary(10)
+    if fault == "single_token":
+        bad["tpot_excluded_single_token_requests"] = 1
+        bad["tpot_ms"] = {"count": 0, "p50": None, "p95": None, "p99": None}
+        bad.update(output_tokens=1, output_tokens_per_second=1)
+    elif fault == "fractional_request":
+        bad["goodput_requests_per_second"] = 0.5
+    elif fault == "missing_tokens":
+        bad.update(output_tokens=1, output_tokens_per_second=1)
+    else:
+        bad["ttft_ms"].update(p50=110, p95=110, p99=110)
+    with pytest.raises(ValueError, match="goodput|token|TTFT"):
+        summarize_curve(
+            [
+                {"label": "ok", "arrival_rate_rps": 1, "summary": summary(10)},
+                {"label": "bad", "arrival_rate_rps": 2, "summary": bad},
+            ]
+        )
+
+
+def test_curve_accepts_goodput_with_inexact_float_product():
+    requests = [
+        {
+            "request_id": str(i),
+            "status": "success",
+            "ttft_ms": 10,
+            "latency_ms": 100,
+            "output_tokens": 2,
+        }
+        for i in range(29)
+    ]
+    result = summarize_curve(
+        [
+            {
+                "label": "low",
+                "arrival_rate_rps": 1,
+                "summary": summarize_requests(requests, 100, SLO),
+            },
+            {"label": "high", "arrival_rate_rps": 2, "summary": summary(80)},
+        ]
+    )
+    assert result["best_observed_goodput_requests_per_second"] == 0.29

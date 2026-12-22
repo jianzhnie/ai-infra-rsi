@@ -20,7 +20,7 @@ description: 在同一请求回放下比较在线批处理、准入与调度策�
 <!-- END LOCAL CONTRACT -->
 
 1. 固定候选 scheduler 配置和 SLO，逐点保存 `python3 -m autoresearch.performance serving requests.json --window-seconds N --slo slo.json` 输出和实际 arrival rate。
-2. 用 `python3 -m autoresearch.performance serving-curve curve.json` 比较 goodput、goodput/arrival、失败率、输出吞吐和 p99；输出仅为最佳观测点，不是容量估计。
+2. 用 `python3 -m autoresearch.performance serving-curve curve.json` 比较 goodput、goodput/arrival、失败率、输出吞吐和 p99；输出仅为最佳观测点，不是容量估计。直接传入 serving 的原始 JSON，保留未舍入的速率。核对 goodput 对应整数个达标请求，输出吞吐等于输出 token 数除以窗口秒数。
 3. 分别评估 continuous batching、chunked prefill、max batch/token、preemption 和 admission；不同框架参数按安装版本核实。
 4. 全曲线检查高到达率退化、长尾、失败/超时和质量，不只选择低负载或最佳点。
 5. 对最佳观测点做独立重复和 Benchmark v2 A/B；未测到达率标 unknown，不插值宣称容量。

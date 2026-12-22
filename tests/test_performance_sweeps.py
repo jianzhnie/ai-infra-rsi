@@ -516,3 +516,9 @@ def test_observed_mesh_must_match_parsed_placement_and_yaml():
     observed["groups"]["dp"][0].reverse()
     with pytest.raises(ValueError, match="rank groups"):
         verify_groups(spec, receipt, observed)
+
+
+def test_serving_log_accepts_zero_ttft_like_native_requests():
+    spec = read_json(template("serving-log"))
+    spec["records"][0]["ttft_seconds"] = 0
+    assert serving_log(spec)["requests"][0]["ttft_ms"] == 0
