@@ -17,17 +17,17 @@ if [[ "$TOOL_NAME" == "Bash" ]]; then
 
     # Match the literal $HOME token in commands rather than expanding this hook's HOME.
     # shellcheck disable=SC2016
-    if echo "$COMMAND" | grep -qE 'rm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+(/($|\s|home|etc|usr|var|opt)|\$HOME|~)'; then
+    if grep -qE 'rm\s+-[a-zA-Z]*[rf][a-zA-Z]*\s+(/($|\s|home|etc|usr|var|opt)|\$HOME|~)' <<<"$COMMAND"; then
         deny "Blocked: rm -rf on system/HOME directory is prohibited by safety policy"
     fi
 
     # Block writing to .env files via shell redirection
-    if echo "$COMMAND" | grep -qE '>\s*(\.\s*)?\.env'; then
+    if grep -qE '>\s*(\.\s*)?\.env' <<<"$COMMAND"; then
         deny "Blocked: writing to .env may leak secrets — use a different approach for credentials"
     fi
 
     # Block force push and direct push to main/master (single grep)
-    if echo "$COMMAND" | grep -qE 'git\s+push\s+.*(-f\b|--force\b|--force-with-lease\b|\b(main|master)\b)'; then
+    if grep -qE 'git\s+push\s+.*(-f\b|--force\b|--force-with-lease\b|\b(main|master)\b)' <<<"$COMMAND"; then
         deny "Blocked: force push or direct push to main/master — use a PR instead"
     fi
 fi

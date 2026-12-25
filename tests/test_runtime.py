@@ -114,6 +114,24 @@ class RuntimeTests(unittest.TestCase):
                 self.assertIn("Test Model", text)
                 self.assertNotIn(" |", text)
 
+    def test_guard_checks_long_multiline_input_without_running_it(self) -> None:
+        # Only the hook receives this text. It must not depend on the pipe buffer size.
+        suffix = "\n# " + "x" * (1024 * 1024)
+        for command in ("rm -rf $HOME", "echo secret > .env", "git push origin main"):
+            with self.subTest(command=command):
+                result = self.run_script(
+                    "hooks/tools/guard-tool.sh",
+                    {"tool_name": "Bash", "tool_input": {"command": command + suffix}},
+                )
+                self.assertIn("hookSpecificOutput", result.stdout)
+                decision = json.loads(result.stdout)["hookSpecificOutput"]
+                self.assertEqual(decision["permissionDecision"], "deny")
+        safe = self.run_script(
+            "hooks/tools/guard-tool.sh",
+            {"tool_name": "Bash", "tool_input": {"command": "git status"}},
+        )
+        self.assertEqual(safe.stdout, "")
+
     def test_log_event_routing(self) -> None:
         for payload in [
             {
