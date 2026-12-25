@@ -208,8 +208,6 @@ def compare_gemm(baseline, candidate):
     from autoresearch.benchmarks.evidence import summarize
 
     before, after = summarize(baseline), summarize(candidate)
-    if before["raw_sha256"] == after["raw_sha256"]:
-        raise ValueError("Reused GEMM evidence")
     if before["environment"] != after["environment"] or len(before["cases"]) != len(
         after["cases"]
     ):
@@ -225,6 +223,19 @@ def compare_gemm(baseline, candidate):
                 speedup = left["latency_us"][metric] / right["latency_us"][metric]
                 result[metric + "_speedup"] = finite_number(speedup, "speedup")
             comparisons.append(result)
+
+    def intervals(run):
+        for case in run["cases"]:
+            for variant in case["variants"]:
+                for rank in variant["ranks"]:
+                    yield rank["elapsed_ms"]
+
+    if all(
+        a == b for a, b in zip(intervals(baseline), intervals(candidate), strict=True)
+    ):
+        raise ValueError(
+            "Identical GEMM timing matrices cannot establish independent runs"
+        )
     return {
         "scope": before["scope"],
         "baseline": before,

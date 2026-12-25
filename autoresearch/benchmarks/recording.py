@@ -1,15 +1,25 @@
 """Shared device metadata, numerical witnesses and validated raw record export."""
 
+import argparse
 import json
 from pathlib import Path
 
 from .evidence import TOLERANCES, summarize
 
 
+def _new_file(value):
+    path = Path(value)
+    if path.exists() or path.is_symlink():
+        raise argparse.ArgumentTypeError(f"Output already exists: {path}")
+    if not path.parent.is_dir():
+        raise argparse.ArgumentTypeError(f"Missing output directory: {path.parent}")
+    return path
+
+
 def add_output(parser):
     parser.add_argument(
         "--output",
-        type=Path,
+        type=_new_file,
         help="Write a new bf16-gemm-v1 JSON file instead of the summary table",
     )
 

@@ -45,7 +45,7 @@ def review_microbenchmark(record: dict, summary: dict, path: Path) -> dict:
     if set(sources) != {"baseline", "candidate"}:
         raise ValueError("Expected two distinct microbenchmark arms")
 
-    artifacts = evidence_ids(summary)
+    artifacts = evidence_ids(record, summary)
     events = {}
     for key, profile in summary.get("profiles", {}).items():
         artifacts.update(t["artifact_id"] for t in profile["traces"])

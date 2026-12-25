@@ -44,7 +44,7 @@ def review_profiles(record: dict, summary: dict, paths: list[Path]) -> dict:
     if summary.get("version") != 2:
         raise ValueError("Profile evidence requires Benchmark v2")
     arms = {arm["id"]: arm for arm in record["arms"]}
-    artifacts = evidence_ids(summary)
+    artifacts = evidence_ids(record, summary)
     digests = set()
     reports = {}
     for path in paths:

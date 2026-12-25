@@ -74,8 +74,8 @@ def check_binding(record, arm, link, source):
     return environment
 
 
-def evidence_ids(summary):
-    return {
+def evidence_ids(record, summary):
+    return {arm["environment_artifact"] for arm in record["arms"]} | {
         row["artifact_id"]
         for windows in summary.get("evidence", {}).values()
         for row in windows

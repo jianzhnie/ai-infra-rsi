@@ -105,6 +105,9 @@ def _variant(variant, case, world, rows, calls):
     result = {
         "name": variant["name"],
         "rounds": rounds,
+        "timed_slots": min(timer["slots"], timer["rounds"])
+        if world > 1
+        else timer["slots"],
         "latency_us": summary,
         "checks": world * timer["slots"],
         "max_witness_abs_error": maximum,
@@ -113,6 +116,14 @@ def _variant(variant, case, world, rows, calls):
     if world == 1:
         result["logical_gbps"] = bf16_row(case["case_id"], m, n, k, us)["gbps"]
     return result
+
+
+def _check_shared_reference(standard, symmetric):
+    # Both variants consume the very same AllReduce reference for each slot.
+    for a, b in zip(standard["ranks"], symmetric["ranks"], strict=True):
+        for x, y in zip(a["checks"], b["checks"], strict=True):
+            if x["index"] == y["index"] and x["reference"] != y["reference"]:
+                raise ValueError("Conflicting reduce-scatter reference values")
 
 
 def _case(case, world):
@@ -147,6 +158,7 @@ def _case(case, world):
         "logical_flops": 2 * m * n * k,
     }
     if world > 1:
+        _check_shared_reference(*variants)
         result["symmetric_speedup"] = finite_number(
             results[0]["latency_us"]["median"] / results[1]["latency_us"]["median"],
             "speedup",

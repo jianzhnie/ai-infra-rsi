@@ -59,7 +59,7 @@ torchrun --standalone --nproc-per-node=8 --module autoresearch.benchmarks.multi_
 
 - [single_gpu.py](benchmarks/single_gpu.py) 管理 BF16 用例、权重和计时前自检。CUPTI 使用单组权重，Graph Replay 轮换权重，每轮按调用次数折算平均耗时。自检只检查模板执行路径，缓存命中率需在目标设备确认。
 - [gemm.py](benchmarks/gemm.py) 将毫秒样本的中位数换算为微秒。TFLOPS 按 `2 × M × N × K` 计算，多卡使用全局 K 和未填充的 M。单卡 GB/s 按两个输入各读一次、输出写一次估算。
-- 多卡每次回放先取各 rank 耗时的最大值，再跨样本取中位数。多卡耗时含 reduce-scatter，TFLOPS 只统计矩阵乘的工作量。
+- 多卡每次回放先取各 rank 耗时的最大值，再跨样本取中位数。多卡耗时含 reduce-scatter，TFLOPS 只统计矩阵乘的工作量。按轮次从工作区 0 开始轮换，检查 `timed_slots` 是否覆盖所有准备的工作区。
 - 微基准与 [workflow/benchmark.py](workflow/benchmark.py) 共用 [stats.py](common/stats.py) 的样本汇总。计时器至少返回 1 个正样本，离线 v1 至少需要 2 个样本，v2 至少需要 3 个且数量须符合声明。默认表格不能代替原始证据。CUPTI 模板保留 FlashInfer 返回的每调用毫秒值，实际计时后端需另查运行日志。Graph 模板保存整轮事件毫秒数。
 - 多卡先用 FP32 矩阵乘与 AllReduce 切片核对每个工作区的图回放，包括末尾补零。默认表格保留 `ring_ll`、`ldmc` 列名，分别对应普通和对称内存，底层均调用 `reduce_scatter_single`。算法和实际通信路径需要独立 trace 确认。
 - [设备记录](benchmarks/recording.py)在定时区间之外核对 BF16 输入上转后的 FP32 参考。每个工作区只保存容差余量最差位置的下标、参考值和实际值。离线能复核这些值，完整输出仍须在设备上验证。额外参考张量会增加峰值显存。

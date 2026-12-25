@@ -162,7 +162,7 @@ python3 -m autoresearch.workflow.benchmark "$caller" --microbenchmark "$cases/bi
 | `microbenchmark.comparisons` | 按相同形状顺序、变体、环境和采样配置计算基线值除以候选值 | 示例中位加速比 2，P99 加速比约 0.756。分别解释，不平均各形状的加速比。 |
 | `microbenchmark.profile_events` | 按 `case_id` 关联[原始事件](#从原始-trace-复核瓶颈)及各自 rank | 只在附有事件映射时出现。形状、布局和实际分发依赖外部调用记录。 |
 
-按[绑定模板](../.agents/skills/kernel-microbenchmark/templates/binding.json)固定任务、调用方边界、工作负载、形状 ID 顺序及两组的代码版本、配置摘要、环境。`path` 相对绑定文件，`raw_sha256` 取 `performance gemm` 对原始对象排序键、紧凑 UTF-8 JSON 的摘要。两组记录必须独立，产物 ID 不能与正式窗口或 trace 重用。设备型号、框架及运行时与调用方一致，可给多卡调用方附一份单卡形状分析。原始文件只包含部分环境字段，仍须核对驱动、拓扑、编译器、源代码和实际计时后端。
+按[绑定模板](../.agents/skills/kernel-microbenchmark/templates/binding.json)固定任务、调用方边界、工作负载、形状 ID 顺序及两组的代码版本、配置摘要、环境。`path` 相对绑定文件，`raw_sha256` 取 `performance gemm` 对原始对象排序键、紧凑 UTF-8 JSON 的摘要。两组逐 rank、逐轮计时矩阵完全相同时，工具拒绝据此建立独立对照。对计时分辨率不足的短算子，可增加单轮调用数并保持两组一致。产物 ID 不能与环境、正式窗口或 trace 重用。设备型号、框架及运行时与调用方一致，可给多卡调用方附一份单卡形状分析。原始文件只包含部分环境字段，仍须核对驱动、拓扑、编译器、源代码和实际计时后端。
 
 `--microbenchmark` 在 Benchmark v2 判定后追加诊断。绑定错误会阻止报告输出。局部计时不计入正式样本、预算和约束，不能代替端到端证据。训练须另验反向和梯度。下节的逐形状调用方检查独立执行。
 
