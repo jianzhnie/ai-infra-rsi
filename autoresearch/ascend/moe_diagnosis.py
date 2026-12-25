@@ -3,7 +3,7 @@
 from autoresearch.common.stats import linear_percentile
 from autoresearch.performance.findings import aligned_rank_times, validate_findings
 
-from .moe_evidence import route_plans
+from .moe_evidence import measured_route, route_plans
 
 
 def _phase_peak(steps, field):
@@ -74,8 +74,7 @@ def summarize_profile(plan, ranks):
         for layout in routes
     ]
     for index, local in enumerate(zip(*(r["steps"] for r in ranks), strict=True)):
-        # Both ordinary warmup and one profiler warmup consume a route.
-        route = (plan["moe"]["warmup"] + 1 + index) % len(routes)
+        route = measured_route(plan["moe"], index, profiled=True)
         rows = [
             {
                 **row,

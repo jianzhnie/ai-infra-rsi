@@ -1116,3 +1116,44 @@ def test_moe_rotate_graph_uses_post_warmup_route_and_one_capture(tmp_path):
     (root / "metadata.json").write_text(json.dumps(meta | {"capture_id": "b" * 32}))
     with pytest.raises(ValueError, match="metadata"):
         run("manifest", data, tmp_path)
+
+
+def test_formal_rotate_resets_after_each_odd_length_window():
+    from autoresearch.ascend.moe_evidence import (
+        merge_windows,
+        summarize_times,
+        validate_measurements,
+    )
+
+    plan = m.splits([[2, 0, 1, 1], [1, 1, 1, 1]] * 2, 1, nodes=2)
+    opts = {
+        "routing": "rotate",
+        "execution": "graph",
+        "warmup": 1,
+        "steps": 3,
+        "windows": 2,
+        "soak_seconds": 0,
+        "max_growth_bytes": 0,
+    }
+    windows = []
+    for timings in [[1, 5, 3], [6, 2, 4]]:
+        windows.append(
+            {
+                **summarize_times([[v * 1000 for v in timings]] * 4, 8),
+                "execution": "graph",
+                "dtype": "float32",
+                "cross_node_bytes_per_step": 64,
+                "capture_us": [1] * 4,
+                "peak_allocated_kib": [1] * 4,
+                "peak_reserved_kib": [2] * 4,
+            }
+        )
+    raw = {"moe": opts, "performance": merge_windows(windows)}
+    stats = validate_measurements(plan, raw, opts)["performance"]
+    assert stats["slowest_step"] == 3 and stats["slowest_route_index"] == 1
+    original, shifted = stats["routes"]
+    assert [original["steps"], shifted["steps"]] == [2, 4]
+    assert original["p99_ms"] == pytest.approx(4.97)
+    assert shifted["p99_ms"] == pytest.approx(5.94)
+    assert shifted["slowest_step"] == 3 and shifted["slowest_ranks"] == [0, 1, 2, 3]
+    assert stats["p99_ms"] == pytest.approx(5.95)

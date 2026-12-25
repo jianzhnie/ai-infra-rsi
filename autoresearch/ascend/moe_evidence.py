@@ -2,7 +2,7 @@
 
 import math
 
-from autoresearch.common.stats import linear_percentile
+from autoresearch.common.stats import sorted_percentile
 from autoresearch.common.validation import (
     exact_fields,
     nonnegative_integer,
@@ -56,7 +56,14 @@ def validate_workload(plan, options):
         raise ValueError("moe requires at least one slot per expert")
 
 
-def summarize_times(rank_us, tokens):
+def measured_route(opts, step, *, profiled):
+    # Each timing window rebuilds both routes. Profiling consumes one extra warmup.
+    if opts.get("routing") != "rotate":
+        return 0
+    return (opts["warmup"] + int(profiled) + step % opts["steps"]) % 2
+
+
+def _timing_report(rank_us, tokens):
     if (
         not isinstance(rank_us, list)
         or not rank_us
@@ -69,15 +76,22 @@ def summarize_times(rank_us, tokens):
     ):
         raise ValueError("expected at least three positive samples per rank")
     steps = [max(samples) / 1000 for samples in zip(*rank_us, strict=True)]
-    return {
+    raw = {
         "rank_us": rank_us,
         "step_ms": steps,
-        "p50_ms": linear_percentile(steps, 0.5),
-        "p99_ms": linear_percentile(steps, 0.99),
-        "max_ms": max(steps),
         "tokens_per_step": tokens,
         "tokens_per_second": tokens * len(steps) * 1000 / math.fsum(steps),
     }
+    summary = _tail_summary(raw, range(len(steps)))
+    # Keep the original device output contract. Only offline reports include P99.9.
+    raw.update({key: summary[key] for key in ("p50_ms", "p99_ms", "max_ms")})
+    summary["tokens_per_second"] = raw["tokens_per_second"]
+    return raw, summary
+
+
+def summarize_times(rank_us, tokens):
+    raw, _ = _timing_report(rank_us, tokens)
+    return raw
 
 
 def route_plans(plan):
@@ -142,6 +156,27 @@ def validate_resources(perf, execution, size):
         raise ValueError("inconsistent MoE memory peaks")
 
 
+def _tail_summary(perf, indices):
+    # Keep step indices in the original concatenated timing matrix.
+    steps = perf["step_ms"]
+    ordered = sorted(steps[i] for i in indices)
+    slowest = max(indices, key=steps.__getitem__)
+    samples = perf["rank_us"]
+    timing = aligned_rank_times(
+        {rank: row[slowest] for rank, row in enumerate(samples)}, len(samples)
+    )
+    return {
+        "steps": len(indices),
+        "p50_ms": sorted_percentile(ordered, 0.5),
+        "p99_ms": sorted_percentile(ordered, 0.99),
+        "p999_ms": sorted_percentile(ordered, 0.999),
+        "max_ms": ordered[-1],
+        "slowest_step": slowest,
+        "slowest_ranks": timing["slowest_ranks"],
+        "rank_spread_us": timing["rank_spread_us"],
+    }
+
+
 def validate_measurements(plan, result, opts):
     """Recompute summaries from raw workers and check all requested soak windows."""
     validate_workload({**plan, "mode": "hccl"}, opts)
@@ -182,7 +217,7 @@ def validate_measurements(plan, result, opts):
             validate_resources(window, execution, size)
         if any(perf[key] != value for key, value in resource_maxima(windows).items()):
             raise ValueError("inconsistent window resource maxima")
-    expected = summarize_times(samples, sum(map(sum, plan["send"])) // 2)
+    expected, performance = _timing_report(samples, sum(map(sum, plan["send"])) // 2)
     expected.update(
         dtype="float32",
         cross_node_bytes_per_step=2 * plan["cross_node_rows"] * plan["hidden"] * 4,
@@ -200,29 +235,27 @@ def validate_measurements(plan, result, opts):
         for key, value in expected.items()
     ) or any(type(value) is bool for value in perf["step_ms"]):
         raise ValueError("inconsistent MoE performance summary")
-    steps = expected["step_ms"]
-    slowest = steps.index(expected["max_ms"])
-    timing = aligned_rank_times(
-        {rank: row[slowest] for rank, row in enumerate(samples)}, size
-    )
-    summary = {
-        "performance": {
-            "steps": len(steps),
-            "p50_ms": expected["p50_ms"],
-            "p99_ms": expected["p99_ms"],
-            "p999_ms": linear_percentile(steps, 0.999),
-            "max_ms": expected["max_ms"],
-            "slowest_step": slowest,
-            "slowest_ranks": timing["slowest_ranks"],
-            "rank_spread_us": timing["rank_spread_us"],
-            "tokens_per_second": expected["tokens_per_second"],
-        }
-    }
+    if opts.get("routing") == "rotate":
+        routes = [[], []]
+        for index in range(performance["steps"]):
+            routes[measured_route(opts, index, profiled=False)].append(index)
+        performance["slowest_route_index"] = measured_route(
+            opts, performance["slowest_step"], profiled=False
+        )
+        performance["routes"] = [
+            {"route_index": r, **_tail_summary(expected, group)}
+            for r, group in enumerate(routes)
+        ]
+    summary = {"performance": performance}
     if not opts["soak_seconds"]:
         if "soak" in result:
             raise ValueError("Unexpected MoE soak")
         return summary
-    soak = required_mapping(result.get("soak", {}), "MoE soak")
+    return {**summary, "soak_ms": _validate_soak(result.get("soak", {}), opts, size)}
+
+
+def _validate_soak(soak, opts, size):
+    required_mapping(soak, "MoE soak")
     ranks = soak.get("ranks", [])
     if (
         not isinstance(ranks, list)
@@ -251,4 +284,4 @@ def validate_measurements(plan, result, opts):
         )
     ):
         raise ValueError("incomplete or failed MoE soak")
-    return {**summary, "soak_ms": soak["elapsed_ms"]}
+    return soak["elapsed_ms"]
