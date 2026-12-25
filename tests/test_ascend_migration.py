@@ -507,31 +507,92 @@ def test_pinned_report_refuses_incomplete_moe_result(tmp_path, monkeypatch):
         m.report("example", [case], {"soak": str(path)})
 
 
+def synthetic_exchange():
+    """Construct a four-rank receipt on CPU, without entering the HCCL path."""
+    workload = {"nodes": 2, "send": [[8] * 4 for _ in range(4)], "hidden": 128}
+    opts = {"warmup": 3, "steps": 10, "soak_seconds": 3, "max_growth_bytes": 1048576}
+    config = dict(workload, revision="synthetic", mode="hccl", moe=opts)
+    plan = m.splits(**workload)
+    # Step maxima are 0.1..1.0 ms in rotated order. The last rank changes
+    # every step, so averaging ranks or taking one worker fails the oracle.
+    maxima = [100 * (1 + (i + 2) % 10) for i in range(10)]
+    times = [
+        [value - (rank - i) % 4 for i, value in enumerate(maxima)] for rank in range(4)
+    ]
+    result = {
+        **plan,
+        **config,
+        "skill": "nccl-to-hccl",
+        "input_sha256": m.input_digest(config),
+        "world_size": 4,
+        "dtype": "int32",
+        "observed_recv": [row[:] for row in plan["recv"]],
+        "status": "passed",
+        "ranks": [
+            {
+                "rank": i,
+                "host": f"node-{i // 2}",
+                "device": i % 2,
+                "dispatch": True,
+                "round_trip": True,
+            }
+            for i in range(4)
+        ],
+        "performance": {
+            "rank_us": times,
+            "step_ms": [v / 1000 for v in maxima],
+            "p50_ms": 0.55,
+            "p99_ms": 0.991,
+            "max_ms": 1.0,
+            "tokens_per_step": 64,
+            "tokens_per_second": 640000 / 5.5,
+            "dtype": "float32",
+            "cross_node_bytes_per_step": 2 * 64 * 128 * 4,
+        },
+        "soak": {
+            "steps": 300,
+            "elapsed_ms": 3000,
+            "reason": "",
+            "ranks": [
+                {
+                    "rank": i,
+                    "elapsed_ms": 3000 + i,
+                    "peak_allocated_kib": 256,
+                    "reserved_kib": 512,
+                    "first_error_step": 0,
+                    "max_growth_kib": 0,
+                }
+                for i in range(4)
+            ],
+        },
+    }
+    return {"config": config, "result": result}
+
+
 def test_multinode_report_replays_probe(tmp_path):
-    # Actual two-node run, with only the hostnames anonymized.
-    pilot = json.loads((ROOT / "tests/fixtures/hccl-pilot.json").read_text())
+    sample = synthetic_exchange()
     inputs = tmp_path / "input.json"
-    inputs.write_text(json.dumps(pilot["config"]))
+    inputs.write_text(json.dumps(sample["config"]))
     evidence = tmp_path / "result.json"
     case = {"id": "pair", "skill": "nccl-to-hccl", "config": str(inputs)}
 
     def replay(result):
         evidence.write_text(json.dumps(result))
-        return m.report("pilot", [case], {"pair": str(evidence)})
+        return m.report("synthetic", [case], {"pair": str(evidence)})
 
-    row = pilot["result"]
+    row = sample["result"]
     report = replay(row)
     assert report["status"] == "passed"
     assert report["checks"][0]["soak_ms"] == 3000
-    assert "0.383" in report["markdown"]
-    assert "0.406" in report["markdown"]
+    assert "0.550" in report["markdown"]
+    assert "0.991" in report["markdown"]
     perf = report["checks"][0]["performance"]
     assert perf["steps"] == 10
-    assert perf["p999_ms"] == pytest.approx(0.407847)
-    assert perf["max_ms"] == 0.408
+    assert perf["p999_ms"] == pytest.approx(0.9991)
+    assert perf["max_ms"] == 1.0
     assert perf["slowest_step"] == 7
     assert "P99.9 (ms)" in report["markdown"]
-    assert "0.407847 | 0.408 | 7 |" in report["markdown"]
+    assert "0.999100 | 1.000 | 7 |" in report["markdown"]
 
     with pytest.raises(ValueError, match="hostnames"):
         replay(row | {"ranks": [r | {"host": "same"} for r in row["ranks"]]})
@@ -619,9 +680,9 @@ def test_moe_trace_preserves_local_waits_and_rejects_missing_events():
 def test_graph_evidence_requires_capture_and_memory_per_rank():
     from autoresearch.ascend.moe_forward import validate_measurements
 
-    pilot = json.loads((ROOT / "tests/fixtures/hccl-pilot.json").read_text())
-    result = pilot["result"]
-    opts = pilot["config"]["moe"] | {"execution": "graph"}
+    sample = synthetic_exchange()
+    result = sample["result"]
+    opts = sample["config"]["moe"] | {"execution": "graph"}
     # A relabelled eager run cannot be accepted as a graph measurement.
     with pytest.raises(ValueError, match="execution"):
         validate_measurements(result, result | {"moe": opts}, opts)
@@ -811,19 +872,19 @@ def test_pinned_success_requires_matching_observations(
         (("reason",), "payload mismatch"),
     ],
 )
-def test_pilot_rejects_inconsistent_raw_evidence(tmp_path, field, value):
-    pilot = json.loads((ROOT / "tests/fixtures/hccl-pilot.json").read_text())
-    row = pilot["result"]
+def test_exchange_rejects_inconsistent_raw_evidence(tmp_path, field, value):
+    sample = synthetic_exchange()
+    row = sample["result"]
     for key in field[:-1]:
         row = row[key]
     row[field[-1]] = value
     path = tmp_path / "input.json"
-    path.write_text(json.dumps(pilot["config"]))
+    path.write_text(json.dumps(sample["config"]))
     out = tmp_path / "out.json"
-    out.write_text(json.dumps(pilot["result"]))
+    out.write_text(json.dumps(sample["result"]))
     with pytest.raises(ValueError):
         m.report(
-            "pilot",
+            "synthetic",
             [{"id": "pair", "skill": "nccl-to-hccl", "config": str(path)}],
             {"pair": str(out)},
         )

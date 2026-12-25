@@ -2,6 +2,8 @@
 
 import json
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
@@ -196,6 +198,65 @@ class LayoutTests(unittest.TestCase):
                 self.assertTrue(
                     (doc.parent / target.split("#")[0]).is_file(), (doc, target)
                 )
+
+
+def test_git_excludes_run_artifacts_but_keeps_source_templates(tmp_path, monkeypatch):
+    # A hook may export the caller's index or worktree. Never stage into it.
+    for key in subprocess.check_output(
+        ["git", "rev-parse", "--local-env-vars"], text=True
+    ).splitlines():
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_bytes((ROOT / ".gitignore").read_bytes())
+    outputs = [
+        "tests/fixtures/hccl-run.json",
+        "a.csv",
+        "b.JSONL",
+        "tables/foo.tsv",
+        "weights.pt",
+        "large.pth",
+        "x.safetensors",
+        "t.pt.trace.json.gz",
+        "logs/dump.npz",
+        "nested/trace.parquet",
+        "results/rank0.txt",
+        ".agents/skills/example/templates/result.json",
+        "notes.tsv.gz",
+        ".agents/skills/example/templates/config.json",
+        "backup.bundle",
+    ]
+    sources = [
+        ".agents/local-skill-contracts.json",
+        ".claude/settings.example.json",
+        "docs/templates/performance-scenario.json",
+        ".agents/skills/onboard-model/templates/config.json",
+        "docs/results.md",
+        "tests/test_replay.py",
+    ]
+    for name in outputs + sources:
+        path = tmp_path / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("test")
+    subprocess.run(["git", "add", "."], cwd=tmp_path, check=True)
+    kept = subprocess.check_output(
+        ["git", "ls-files"], cwd=tmp_path, text=True
+    ).splitlines()
+    assert set(kept) == {".gitignore", *sources}
+    script = ROOT / "scripts/check_artifacts.py"
+    subprocess.run([sys.executable, str(script)], cwd=tmp_path, check=True)
+    subprocess.run(["git", "add", "-f", "--", *outputs], cwd=tmp_path, check=True)
+    checked = subprocess.run(
+        [sys.executable, str(script)], cwd=tmp_path, capture_output=True, text=True
+    )
+    assert checked.returncode == 1
+    for name in outputs:
+        assert name in checked.stderr
+
+
+@unittest.skipUnless((ROOT / ".git").exists(), "source archive without a Git index")
+def test_git_index_has_no_generated_results():
+    subprocess.run([sys.executable, "scripts/check_artifacts.py"], cwd=ROOT, check=True)
 
 
 if __name__ == "__main__":
