@@ -80,7 +80,17 @@ def coverage(run):
         for k, v in r["comm_meta"]["inferred"].items():
             ev["nccl_inferred"][k] = ev["nccl_inferred"].get(k, 0) + v
     cov["events"] = ev
+    # Per-rank detail remains useful even when the chosen windows cannot
+    # support a common communication average or pipeline-stage comparison.
     blind = []
+    conflict = len({r["coords"].get("world_size") for r in rs}) > 1
+    cov["aggregate_blocked"] = (
+        bool(run["duplicates_skipped"]) or len(cov["steps"]) > 1 or conflict
+    )
+    if conflict:
+        blind.append("Ranks disagree on world_size")
+    if cov["aggregate_blocked"]:
+        blind.append("Omitted cross-rank aggregates for incompatible trace inputs")
     if run["duplicates_skipped"]:
         blind.append(
             "Duplicate rank traces: inspect duplicates_skipped before comparing steps"
@@ -166,6 +176,8 @@ def _cnt(x):
 
 
 def comm_by_dim(run):
+    if run["coverage"].get("aggregate_blocked"):
+        return []
     rs = ok_ranks(run)
     n = float(len(rs)) or 1.0
     rows = []

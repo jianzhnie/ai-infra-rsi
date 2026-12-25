@@ -125,6 +125,8 @@ class Dependencies:
             "event_indices": [nodes[i][0] for i in path],
             "flow_edges": list(reversed(flows)),
             "unresolved_flows": unresolved,
+            "start_us": float(starts[path[0]]),
+            "end_us": float(ends[best]),
             "work_us": work,
             "gap_us": max(0.0, float(ends[best] - starts[path[0]]) - work),
             "exposed_us": _exposure(path, starts, ends, categories, activity),

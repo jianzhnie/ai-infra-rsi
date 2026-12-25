@@ -31,6 +31,8 @@ def test_diagnose_uses_explicit_cross_stream_dependencies_and_local_clocks(tmp_p
     chain = slow["critical_path"]
     assert chain["event_indices"] == [1, 2, 4]
     assert chain["work_us"] == 80 and chain["gap_us"] == 10
+    assert (chain["start_us"], chain["end_us"]) == (0, 90)
+    assert (slow["start_us"], slow["end_us"]) == (0, 100)
     assert chain["flow_edges"] == [[5, 6]]
     assert slow["buckets_us"]["comm_exposed"] == 40
     assert sum(chain["exposed_us"].values()) == 80
@@ -372,3 +374,14 @@ def test_standalone_findings_cli_matches_diagnosis(tmp_path):
         text=True,
     )
     assert json.loads(result.stdout) == diagnose(plan, tmp_path)["findings"]
+
+
+def test_declared_steps_cannot_reverse_the_original_timeline(tmp_path):
+    rows = [
+        profiler_step(5, 200, 100),
+        profiler_step(6, 0, 100),
+        gpu_slice(0, 10),
+        gpu_slice(200, 20),
+    ]
+    with pytest.raises(ValueError, match="order"):
+        diagnose(manifest_for(tmp_path, [rows], steps=(5, 6)), tmp_path)

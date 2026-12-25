@@ -386,10 +386,11 @@ def load_run(d, opts, only_rank=None):
         ),
         "no_cache": bool(opts.get("no_cache")),
     }
-    run["pipeline"] = pipeline.pipeline_view(uniq)
-    run["contrasts"] = pipeline.contrasts(uniq)
-    run["memory_mgmt"] = memory.stage_view(uniq)
     run["coverage"] = run_metrics.coverage(run)
+    comparable = [] if run["coverage"].get("aggregate_blocked") else uniq
+    run["pipeline"] = pipeline.pipeline_view(comparable)
+    run["contrasts"] = pipeline.contrasts(comparable)
+    run["memory_mgmt"] = memory.stage_view(comparable)
     return run
 
 

@@ -46,17 +46,24 @@ def _rank_windows(row, root, world, steps):
         raise ValueError("Expected a single GPU per rank")
     windows = {w["step"]: w for w in rank.windows()}
     results = []
+    previous_end = None
     for step in steps:
         name = f"ProfilerStep#{step}"
         if name not in windows:
             raise ValueError(f"Missing {name} on rank {row['rank']}")
-        summary = rank.analyze_window(windows[name], dependencies=dependencies)
+        window = windows[name]
+        if previous_end is not None and window["t0"] < previous_end:
+            raise ValueError("Manifest step order differs from trace order")
+        previous_end = window["t1"]
+        summary = rank.analyze_window(window, dependencies=dependencies)
         if not summary["conservation"]["ok"]:
             raise ValueError(f"Step accounting mismatch on rank {row['rank']}")
         results.append(
             {
                 "rank": row["rank"],
                 "artifact_id": row["artifact_id"],
+                "start_us": window["t0"],
+                "end_us": window["t1"],
                 "wall_us": summary["window"]["wall_us"],
                 "gpu_busy_us": summary["gpu_busy_us"],
                 "buckets_us": summary["buckets_us"],

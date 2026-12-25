@@ -623,3 +623,28 @@ def test_global_step_envelope_uses_same_step_and_all_ranks(tmp_path):
     assert (
         rank_analysis.load_run(str(tmp_path), opts)["coverage"]["aligned_steps"] == []
     )
+
+
+def test_different_primary_steps_are_not_averaged_together(tmp_path):
+    for rank in range(2):
+        rows = [
+            profiler_step(5, 0, 100),
+            gpu_slice(10, 20, 8, "ncclDevKernel_AllReduce"),
+        ]
+        if rank:
+            rows.extend(
+                [
+                    profiler_step(6, 100, 100),
+                    gpu_slice(130, 50, 8, "ncclDevKernel_AllReduce"),
+                ]
+            )
+        write_rank(tmp_path / f"rank{rank}.pt.trace.json", rows, rank, 2)
+    options = {"jobs": 1, "no_cache": True}
+    mixed = rank_analysis.run_json(rank_analysis.load_run(str(tmp_path), options))
+    assert mixed["comm_by_dim"] == []
+    assert len(mixed["ranks"]) == 2
+    assert mixed["coverage"]["aligned_steps"][0]["step"] == "ProfilerStep#5"
+    matched = rank_analysis.run_json(
+        rank_analysis.load_run(str(tmp_path), options | {"step": "5"})
+    )
+    assert matched["comm_by_dim"][0]["sum_us"] == 20
