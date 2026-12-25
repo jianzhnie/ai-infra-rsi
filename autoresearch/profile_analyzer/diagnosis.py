@@ -1,6 +1,5 @@
 """Recompute aligned step diagnoses from pinned, original rank traces."""
 
-import hashlib
 from pathlib import Path
 
 from autoresearch.common.json_io import json_fingerprint
@@ -13,30 +12,29 @@ from autoresearch.common.validation import (
 )
 from autoresearch.performance.findings import aligned_rank_times, validate_findings
 
-from . import parse, trace_io
+from . import trace_io
 from .bottlenecks import bottleneck
-from .critical_path import Dependencies
-from .decompose import Rank
 
 
 def _rank_windows(row, root, world, steps):
+    try:
+        from . import parse
+        from .critical_path import Dependencies
+        from .decompose import Rank
+    except ModuleNotFoundError as exc:
+        if exc.name != "numpy":
+            raise
+        raise ValueError("GPU trace diagnosis requires NumPy (.[profiler])") from exc
+
     path = root / required_text(row["path"], "trace path")
-    before = parse._stat_key(path)
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1 << 20), b""):
-            digest.update(block)
-    if digest.hexdigest() != row["sha256"]:
-        raise ValueError(f"Trace SHA-256 mismatch for rank {row['rank']}")
-    # Always reopen the original. Neither level of the exploratory cache can
-    # establish provenance, and the raw event indices are needed for auditing.
-    top = {}
-    dependencies = Dependencies()
-    meta, arrays = parse.extract_events(
-        dependencies.track(trace_io.iter_trace(path, top)), top, str(path)
-    )
-    if before != parse._stat_key(path):
-        raise ValueError("Trace changed while verifying raw evidence")
+    expected = required_text(row["sha256"], "trace SHA-256")
+    # Both caches omit the original event indices needed for auditing.
+    with trace_io.original_file(path, row["rank"], expected):
+        top = {}
+        dependencies = Dependencies()
+        meta, arrays = parse.extract_events(
+            dependencies.track(trace_io.iter_trace(path, top)), top, str(path)
+        )
     if meta["display_copy"]:
         raise ValueError("Expected original trace, not a display copy")
     if meta["dist"]["rank"] != row["rank"] or meta["dist"]["world_size"] != world:
@@ -74,6 +72,10 @@ def _rank_windows(row, root, world, steps):
 
 
 def diagnose(manifest: dict, root: Path) -> dict:
+    if isinstance(manifest, dict) and "format" in manifest:
+        from autoresearch.ascend.moe_manifest import diagnose_manifest
+
+        return diagnose_manifest(manifest, root)
     exact_fields(
         manifest,
         {"version", "world_size", "time_unit", "steps", "traces"},

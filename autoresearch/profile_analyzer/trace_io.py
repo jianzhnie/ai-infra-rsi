@@ -3,12 +3,35 @@
 """PyTorch trace file conventions shared by streaming and whole-file readers."""
 
 import gzip
+import hashlib
 import json
 import os
 import re
+from contextlib import contextmanager
 from io import TextIOWrapper
 
 from autoresearch.common.json_io import strict_decoder
+
+
+def stat_key(path):
+    st = os.stat(path)
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
+
+
+@contextmanager
+def original_file(path, rank, expected=None):
+    """Bind the original bytes to the parse and detect concurrent changes."""
+    before = stat_key(path)
+    digest = hashlib.sha256()
+    with path.open("rb") as source:
+        for block in iter(lambda: source.read(1 << 20), b""):
+            digest.update(block)
+    checksum = digest.hexdigest()
+    if expected is not None and checksum != expected:
+        raise ValueError(f"Trace SHA-256 mismatch for rank {rank}")
+    yield checksum
+    if before != stat_key(path):
+        raise ValueError("Trace changed while verifying raw evidence")
 
 
 def is_trace_file(name: str) -> bool:
@@ -43,7 +66,7 @@ STREAM_CHUNK = 16 << 20
 _WS = re.compile(r"[ \t\n\r]*")
 
 
-def iter_trace(path, top):
+def iter_trace(path, top, *, bare=False):
     """Yield traceEvents one at a time; other top-level keys are stored in `top`. Memory stays ~ one chunk."""
     decode = strict_decoder().raw_decode
     buf = ""
@@ -99,6 +122,14 @@ def iter_trace(path, top):
                     consume(",")
                     yield None
             consume(closing)
+
+        if bare:
+            # torch_npu Level1 exports a bare array. Never accept it as Kineto metadata.
+            for _ in entries("[", "]"):
+                yield value()
+            if peek():
+                raise ValueError("trailing data in trace json")
+            return
 
         for _ in entries("{", "}"):
             key = value()

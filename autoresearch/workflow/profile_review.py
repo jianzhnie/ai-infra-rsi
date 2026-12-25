@@ -2,8 +2,11 @@
 
 from pathlib import Path
 
+from autoresearch.ascend.moe_manifest import FORMAT as MOE_PROFILE
 from autoresearch.common.json_io import json_fingerprint, read_json
 from autoresearch.common.validation import exact_fields, required_mapping, required_text
+from autoresearch.performance import moe_windows
+from autoresearch.profile_analyzer.diagnosis import diagnose
 
 from .benchmark_arms import arm_identity, claim_artifact, validate_environment
 
@@ -21,16 +24,25 @@ BINDING_FIELDS = {
 }
 
 
+def _moe_signature(config):
+    # The active profiler length is independent of formal timing windows.
+    opts = config["moe"]
+    return (
+        config.get("revision"),
+        config.get("nodes", 1),
+        config["send"],
+        config["hidden"],
+        opts["warmup"],
+        opts.get("routing", "fixed"),
+        opts.get("execution", "eager"),
+        opts.get("sync", "device"),
+    )
+
+
 def review_profiles(record: dict, summary: dict, paths: list[Path]) -> dict:
     """Require original files and matching identities. Never consume reported findings."""
     if summary.get("version") != 2:
         raise ValueError("Profile evidence requires Benchmark v2")
-    try:
-        from autoresearch.profile_analyzer.diagnosis import diagnose
-    except ModuleNotFoundError as exc:
-        if exc.name != "numpy":
-            raise
-        raise ValueError("Profile evidence requires NumPy (.[profiler])") from exc
     arms = {arm["id"]: arm for arm in record["arms"]}
     artifacts = {
         row["artifact_id"]
@@ -62,7 +74,17 @@ def review_profiles(record: dict, summary: dict, paths: list[Path]) -> dict:
             raise ValueError("Trace manifest digest mismatch")
         if manifest.get("world_size") != environment["device_count"]:
             raise ValueError("Trace world_size differs from benchmark device count")
+        is_moe = (
+            record["measurement"].get("evidence", {}).get("format")
+            == moe_windows.FORMAT
+        )
+        if is_moe != (manifest.get("format") == MOE_PROFILE):
+            raise ValueError("MoE traces require matching MoE forward evidence")
         report = diagnose(manifest, source.parent)
+        if is_moe:
+            formal = arm["raw_metrics"]["windows"][0]["log"]["config"]
+            if _moe_signature(manifest["config"]) != _moe_signature(formal):
+                raise ValueError("MoE profile differs from arm configuration")
         for trace in report["traces"]:
             claim_artifact(artifacts, trace["artifact_id"], "trace artifact_id")
             if trace["sha256"] in digests:

@@ -20,6 +20,8 @@ def build_plan(send, hidden, mode="plan", nodes=1, moe=None):
         raise ValueError("invalid exchange mode")
     plan = exchange_plan(send, hidden, nodes)
     plan["mode"] = mode
+    if mode == "hccl":
+        validate_probe_size(plan)
     if moe is not None:
         from autoresearch.ascend.moe_evidence import validate_workload
 
@@ -58,13 +60,20 @@ def validate_hosts(hosts, nodes):
         raise ValueError("worker hostnames do not match the declared node layout")
 
 
-def verify_exchange(plan, *, workload=None):
-    send, hidden = plan["send"], plan["hidden"]
-    size = len(send)
-    if size < 2 or not 0 < sum(map(sum, send)) * hidden <= MAX_ELEMENTS:
+def validate_probe_size(plan):
+    if (
+        len(plan["send"]) < 2
+        or not 0 < sum(map(sum, plan["send_elements"])) <= MAX_ELEMENTS
+    ):
         raise ValueError(
             f"HCCL probe needs >=2 ranks and 1..{MAX_ELEMENTS} total elements"
         )
+
+
+def verify_exchange(plan, *, workload=None):
+    send, hidden = plan["send"], plan["hidden"]
+    size = len(send)
+    validate_probe_size(plan)
     if "LOCAL_RANK" not in os.environ:
         return {
             "status": "not_run",
@@ -162,6 +171,7 @@ def verify_exchange(plan, *, workload=None):
 def validate_evidence(plan, result, options):
     """Check pinned results offline, including global rank order."""
     size = len(plan["send"])
+    validate_probe_size(plan)
     width = size // plan["nodes"]
     ranks = result.get("ranks", [])
     expected = {
@@ -175,8 +185,6 @@ def validate_evidence(plan, result, options):
         input_digest({key: result.get(key) for key in expected})
         != input_digest(expected)
         or result.get("dtype") != "int32"
-        or size < 2
-        or not 0 < sum(map(sum, plan["send_elements"])) <= MAX_ELEMENTS
         or result.get("reason", "") != ""
         or not isinstance(ranks, list)
         or len(ranks) != size

@@ -30,6 +30,7 @@ from .trace_io import is_trace_file as is_trace_file
 from .trace_io import iter_trace as iter_trace
 from .trace_io import load_trace_json as read_json
 from .trace_io import require_trace_events
+from .trace_io import stat_key as _stat_key
 
 logger = logging.getLogger(__name__)
 
@@ -525,11 +526,6 @@ def atomic_cache_file(target, *, binary=False):
         if temporary_path is not None:
             with suppress(FileNotFoundError):
                 os.unlink(temporary_path)
-
-
-def _stat_key(path: str) -> list[int]:
-    st = os.stat(path)
-    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
 def save_npz(path, meta, arr, cache_dir=None):

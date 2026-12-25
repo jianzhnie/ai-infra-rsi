@@ -19,7 +19,7 @@ description: 采集 Ascend MoE 时间线或从标准化区间计算暴露时间�
 按任务选取区间分析或单独采集。对齐步号，拆分屏障、两次通信、矩阵乘和主机等待。
 <!-- END LOCAL CONTRACT -->
 
-HCCL 前向按[逐 rank 采集流程](references/guide.md#固定路由-moe-采集)操作。已有归一化区间时使用下面的步骤。
+HCCL 前向按[逐 rank 采集流程](references/guide.md#固定路由-moe-采集)操作。采集结束后保存原始文件及[校验清单](../../../docs/validation.md#昇腾-moe-原始诊断)。已有归一化区间时使用下面的步骤。
 
 1. 核对[原理与边界](references/guide.md)，按[运行约定](../port-infra-to-ascend/references/acceptance.md#运行约定)填写[配置](templates/config.json)。
 2. 从仓库根目录运行 `python3 -m autoresearch.ascend_migration ascend-profiling case.json > ascend-profiling.json`。路径按当前工作目录解析。

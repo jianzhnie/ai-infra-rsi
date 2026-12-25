@@ -96,7 +96,7 @@ def make_opts(a):
 def _diagnose(argv):
     parser = argparse.ArgumentParser(
         prog="python3 -m autoresearch.profile_analyzer diagnose",
-        description="Verify original rank traces and report observed GPU dependency chains as JSON.",
+        description="Verify GPU dependency chains or Ascend MoE phase evidence from original rank traces.",
     )
     parser.add_argument("manifest", type=Path)
     parser.add_argument(
@@ -105,12 +105,8 @@ def _diagnose(argv):
         help="Emit only the performance findings v1 report",
     )
     args = parser.parse_args(argv)
-    try:
-        from .diagnosis import diagnose
-    except ModuleNotFoundError as exc:
-        if exc.name != "numpy":
-            raise
-        parser.error("diagnose requires NumPy; install the .[profiler] extra")
+    from .diagnosis import diagnose
+
     try:
         report = diagnose(read_json(args.manifest), args.manifest.parent)
         print_json(report["findings"] if args.findings_only else report)
@@ -128,7 +124,7 @@ def main(argv=None):
     if argv and argv[0] in SUBCOMMANDS:
         sub = argv.pop(0)
     p = argparse.ArgumentParser(
-        epilog="""  diagnose  Verify rank traces and compute observed critical paths (NumPy)
+        epilog="""  diagnose  Verify GPU chains (NumPy) or Ascend MoE phases
 
 Additional commands (standard library only):
   triage    Analyze kernel attribution, overlap and fusion

@@ -31,7 +31,7 @@ description: 离线分析已有 msprof、torch_npu 或 msagent 产物中的慢�
 
 ### 固定路由慢步
 
-先确认输入来自[固定路由 MoE 采集](../ascend-profiling/references/guide.md#固定路由-moe-采集)。离线运行 `python3 -m autoresearch.ascend_moe_profile analyze case.json trace-dir`。仅支持已核对的 torch_npu 2.14 Level1 事件名和微秒单位。按步号对齐，保留同一步全部 rank。当算子与 moe_step 同时开始时，先建立步骤窗口，再归入算子。仍需检查事件完整性和设备执行顺序。使用各 rank 本地的时间差，避免直接相减跨机时间戳。
+先确认输入来自[固定路由 MoE 采集](../ascend-profiling/references/guide.md#固定路由-moe-采集)。离线运行 `python3 -m autoresearch.ascend_moe_profile analyze case.json trace-dir`。需要绑定正式对照时，按[昇腾 MoE 原始诊断](../../../docs/validation.md#昇腾-moe-原始诊断)从原文件生成 manifest，运行 `profile_analyzer diagnose`，再核对输出的 `manifest_sha256`。仅支持已核对的 torch_npu 2.14 Level1 事件名和微秒单位。按步号对齐，保留同一步全部 rank。当算子与 moe_step 同时开始时，先建立步骤窗口，再归入算子。仍需检查事件完整性和设备执行顺序。使用各 rank 本地的时间差，避免直接相减跨机时间戳。
 
 | 观察 | 同步复核 | 可能的解释 |
 | --- | --- | --- |

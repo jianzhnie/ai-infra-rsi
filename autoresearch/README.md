@@ -192,14 +192,14 @@ python3 -m autoresearch.profile_analyzer rank 0 --profile-dir <trace-dir>
 
 ## Ascend migration
 
-[迁移 CLI](ascend_migration.py) 维护任务注册、证据汇总与退出码。[MoE 采集 CLI](ascend_moe_profile.py) 分开处理 collect 与 analyze。两者保留原模块命令。维护具体行为时从下表定位实现。
+[迁移 CLI](ascend_migration.py) 维护任务注册、证据汇总与退出码。[MoE 采集 CLI](ascend_moe_profile.py) 分开处理 collect、analyze 与 manifest。两者保留原模块命令。维护具体行为时从下表定位实现。
 
 | 任务 | 模块与边界 |
 | --- | --- |
 | 源码、设备与输入 | [源码分析](ascend/source_analysis.py) 只解析文件，[环境和探针](ascend/device_probes.py) 按需导入设备库，[输入契约](ascend/inputs.py) 保持证据摘要算法 |
 | 数值与内核 | [数值检查](ascend/numerical_checks.py) 处理参考和梯度，[内核规划](ascend/kernel_planning.py) 处理分块与调优，[测量](ascend/measurements.py) 处理区间与退化率 |
 | 通信与前向 | [通信计划](ascend/communication.py) 只计算矩阵和守恒条件，[HCCL](ascend/hccl_exchange.py) 在指定模式下执行载荷验证，[MoE 前向](ascend/moe_forward.py) 负责设备执行、计时与长稳，[MoE 证据](ascend/moe_evidence.py) 负责路由计划、原始计时复算及资源核验 |
-| 采集与分析 | [MoE trace](ascend/moe_trace.py) 隔离有采集开销的运行，离线分析只读既有产物 |
+| 采集与分析 | [MoE trace](ascend/moe_trace.py) 隔离有采集开销的运行，[原始清单](ascend/moe_manifest.py) 只读核对逐 rank 产物 |
 
 从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。数值基准的四项检查共用 define-accelerator-reference，pytorch-to-ascend 和 performance-regression 分别见 port-framework-to-ascend 和 compare-performance-runs，其余 11 项保留独立入口。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
 
@@ -330,13 +330,21 @@ run_moe_case trace-a eager-profile
 - 正式轮用 `run_moe_case A1 eager`、`run_moe_case B1 graph` 交错启动至少三对独立任务，每次更换 A1、B1 等名称。只从无采集的全局 rank 0 输出读取 performance。显式 graph 模式不会自动退回 eager。使用[复测口径](../.agents/skills/compare-performance-runs/references/guide.md#如何判断尾延迟改善)比较。
 - 小时级验证独立运行 `run_moe_case soak hour`。复用上节报告流程，使用 hour.json、soak-node-0.out 和两个 soak-node-*.exit。关注主节点 stderr 的心跳，但必须等到全组退出后复核结果。不要将长稳步混入 A/B。
 
-[moe_trace.py](ascend/moe_trace.py) 负责采集与逐 rank 文件校验，[moe_events.py](ascend/moe_events.py) 负责划分步骤、核对事件顺序和计算本地耗时。原有 `moe_trace.trace_steps` 导入路径保持可用。[分阶段诊断](ascend/moe_diagnosis.py) 在 `analyze` 的 `diagnosis` 里列出逐步最慢 rank、各阶段的 P99、首个峰值步与所有并列 rank。仅比较本地时长，阶段最大值不能相加。
+[moe_trace.py](ascend/moe_trace.py) 负责采集，[moe_manifest.py](ascend/moe_manifest.py) 负责逐 rank 文件校验，[moe_events.py](ascend/moe_events.py) 负责划分步骤、核对事件顺序和计算本地耗时。原有 `moe_trace.trace_steps` 导入路径保持可用。[分阶段诊断](ascend/moe_diagnosis.py) 在 `analyze` 的 `diagnosis` 里列出逐步最慢 rank、各阶段的 P99、首个峰值步与所有并列 rank。仅比较本地时长，阶段最大值不能相加。
 
 从仓库根目录在一处离线处理两个诊断窗口。只接受与输入摘要匹配的逐 rank 元数据和单份 trace。输出以微秒为单位，保留每个 rank 各步的各阶段时长，解读见[慢步示例](../.agents/skills/ascend-profiler-analysis/SKILL.md#固定路由慢步)。
 
 ```bash
 python3 -m autoresearch.ascend_moe_profile analyze "$OUT/eager-profile.json" "$OUT/trace-a-trace" > "$OUT/trace-a.json"
 python3 -m autoresearch.ascend_moe_profile analyze "$OUT/graph-profile.json" "$OUT/trace-b-trace" > "$OUT/trace-b.json"
+```
+
+将 `manifest` 输出保存在对应 trace 根目录，与 `rank0/` 同级。`profile_analyzer diagnose` 根据[昇腾清单与绑定规则](../docs/validation.md#昇腾-moe-原始诊断)逐文件复核，支持单独导出 findings。
+
+```bash
+dir="$OUT/trace-a-trace"
+python3 -m autoresearch.ascend_moe_profile manifest "$OUT/eager-profile.json" "$dir" > "$dir/manifest.json"
+python3 -m autoresearch.profile_analyzer diagnose "$dir/manifest.json" --findings-only
 ```
 
 离线 `migration-report` 对绑定配置且通过校验的 MoE 结果，在 `checks[].performance` 中展示计时步数 `steps`、`p999_ms`（P99.9）、`max_ms` 和 `slowest_step`。最慢步按窗口顺序拼接计时样本后从 0 编号，不含预热，并列时取首次出现的位置。这些诊断字段不改变验收状态。

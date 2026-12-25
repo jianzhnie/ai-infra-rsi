@@ -957,3 +957,162 @@ def test_moe_analysis_pairs_local_phase_peaks_and_exposes_missing_runtime(tmp_pa
     assert any(
         row["phase"] == "dispatch" and "rank 1" in row["hypothesis"] for row in findings
     )
+
+
+def test_ascend_profile_round_trip_without_optional_packages(tmp_path):
+    from workflow_samples import moe_windows
+
+    data = moe_profile_files(tmp_path)
+    cfg = tmp_path / "case.json"
+    cfg.write_text(json.dumps(data))
+
+    def invoke(module, *args):
+        return subprocess.run(
+            [sys.executable, "-S", "-m", "autoresearch." + module, *args],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+        )
+
+    result = invoke("ascend_moe_profile", "manifest", cfg, tmp_path)
+    assert result.returncode == 0, result.stderr
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(result.stdout)
+    process = invoke("profile_analyzer", "diagnose", manifest)
+    assert process.returncode == 0, process.stderr
+    diagnosis = json.loads(process.stdout)
+    assert len(diagnosis["traces"]) == 2 and diagnosis["scope"] == "profiled_steps_only"
+    assert diagnosis["steps"][0]["ranks"][1]["recv_rows"] == 2
+    assert diagnosis["capture_id"] is None
+    assert diagnosis["findings"] == json.loads(
+        invoke("profile_analyzer", "diagnose", manifest, "--findings-only").stdout
+    )
+    record = moe_windows()
+    arm = record["arms"][0]
+    link = {key: arm[key] for key in ("code_revision", "environment", "config_hash")}
+    link.update(
+        version=1,
+        task_id=record["task_id"],
+        arm_id="baseline",
+        workload=record["workload"],
+        boundary="moe_forward",
+        manifest="manifest.json",
+        manifest_sha256=diagnosis["manifest_sha256"],
+    )
+    binding = tmp_path / "binding.json"
+    binding.write_text(json.dumps(link))
+    benchmark = tmp_path / "benchmark.json"
+    for limit, expected in [(3, "accepted"), (1, "rejected")]:
+        record["measurement"]["evidence"]["max_p999_ms"] = limit
+        benchmark.write_text(json.dumps(record))
+        plain = invoke("workflow.benchmark", benchmark)
+        attached = invoke("workflow.benchmark", benchmark, "--profile", binding)
+        assert attached.returncode == 0, attached.stderr
+        report = json.loads(attached.stdout)
+        assert report.pop("profiles") == {"baseline": diagnosis}
+        assert report == json.loads(plain.stdout) and report["decision"] == expected
+    link.update(arm_id="candidate", config_hash=record["arms"][1]["config_hash"])
+    binding.write_text(json.dumps(link))
+    wrong = invoke("workflow.benchmark", benchmark, "--profile", binding)
+    assert wrong.returncode and "MoE" in wrong.stderr and not wrong.stdout
+    raw = next((tmp_path / "rank1").rglob("trace_view.json"))
+    raw.write_text(raw.read_text() + " ")
+    stale = invoke("profile_analyzer", "diagnose", manifest)
+    assert stale.returncode == 1 and not stale.stdout and "SHA-256" in stale.stderr
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "rank",
+        "extra",
+        "metadata",
+        "trace",
+        "duplicate",
+        "unit",
+        "steps",
+        "unknown",
+        "capture",
+        "omitted",
+        "format",
+    ],
+)
+def test_ascend_manifest_reopens_unique_originals(tmp_path, bad, monkeypatch):
+    from autoresearch.ascend_moe_profile import run
+    from autoresearch.profile_analyzer import trace_io
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    config = moe_profile_files(tmp_path)
+    monkeypatch.setattr(trace_io, "STREAM_CHUNK", 13)
+    manifest = run("manifest", config, tmp_path)
+    meta = tmp_path / "rank0" / "metadata.json"
+    raw = next((tmp_path / "rank1").rglob("trace_view.json"))
+    if bad == "rank":
+        meta.write_text(json.dumps(json.loads(meta.read_text()) | {"rank": False}))
+    elif bad == "extra":
+        (tmp_path / "rank2").mkdir()
+    elif bad == "metadata":
+        meta.write_text(meta.read_text() + " ")
+    elif bad == "trace":
+        raw.write_text(raw.read_text() + " trailing")
+    elif bad == "duplicate":
+        raw.write_bytes(
+            next((tmp_path / "rank0").rglob("trace_view.json")).read_bytes()
+        )
+        with pytest.raises(ValueError):
+            run("manifest", config, tmp_path)
+    elif bad == "capture":
+        meta.write_text(
+            json.dumps(json.loads(meta.read_text()) | {"capture_id": "a" * 32})
+        )
+    elif bad == "steps":
+        manifest["config"]["moe"]["steps"] = 4
+    elif bad == "unit":
+        manifest["time_unit"] = "ns"
+    elif bad == "unknown":
+        manifest["findings"] = []
+    elif bad == "omitted":
+        manifest["traces"].pop()
+    else:
+        manifest["format"] = "other"
+    with pytest.raises(ValueError):
+        diagnose(manifest, tmp_path)
+
+
+def test_moe_rotate_graph_uses_post_warmup_route_and_one_capture(tmp_path):
+    from autoresearch.ascend.inputs import input_digest
+    from autoresearch.ascend_moe_profile import run
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    data = json.loads((SKILLS / "nccl-to-hccl/templates/hotspot16.json").read_text())
+    data["moe"].update(
+        steps=3, execution="graph_counter", routing="rotate", sync="reduce"
+    )
+    for rank in range(16):
+        root = tmp_path / f"rank{rank}"
+        trace = root / "worker" / "ASCEND_PROFILER_OUTPUT" / "trace_view.json"
+        trace.parent.mkdir(parents=True)
+        meta = {
+            "rank": rank,
+            "input_sha256": input_digest(data),
+            "capture_id": "a" * 32,
+        }
+        (root / "metadata.json").write_text(json.dumps(meta))
+        rows = []
+        for step in range(3):
+            for event in level1_step(step, rank % 2):
+                if event["name"].startswith("c10d"):
+                    continue
+                event["ts"] = str(int(event["ts"]) + rank * 10000)
+                rows.append(event)
+        trace.write_text(json.dumps(rows))
+    manifest = run("manifest", data, tmp_path)
+    report = diagnose(manifest, tmp_path)
+    assert report["capture_id"] == "a" * 32
+    assert [s["route_index"] for s in report["steps"]] == [1, 0, 1]
+    assert [s["ranks"][8]["recv_rows"] for s in report["steps"]] == [736, 224, 736]
+    assert report["phases"]["max_host_alltoall_us"]["max_us"] is None
+    assert len(report["steps"][0]["slowest_ranks"]) == 8
+    (root / "metadata.json").write_text(json.dumps(meta | {"capture_id": "b" * 32}))
+    with pytest.raises(ValueError, match="metadata"):
+        run("manifest", data, tmp_path)

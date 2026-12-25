@@ -1,12 +1,11 @@
 """Collect and analyze torch_npu Level1 traces outside benchmark windows."""
 
 import json
+import secrets
 from pathlib import Path
 
-from autoresearch.common.json_io import read_json
-
-from .moe_diagnosis import summarize_profile
 from .moe_events import trace_steps as trace_steps
+from .moe_manifest import analyze as analyze
 
 
 def collect(plan, rank, device, gather):
@@ -46,36 +45,14 @@ def collect(plan, rank, device, gather):
             errors += not correct(value, tag)
             del value
             prof.step()
-    if any(row[0] for row in gather([errors])):
+    # Piggyback a launch identifier on the existing post-profile check.
+    workers = gather([errors, *secrets.token_bytes(16)])
+    if any(row[0] for row in workers):
         return {"status": "failed", "reason": "MoE output mismatch"}
-    metadata = {"rank": rank, "input_sha256": plan["profile_sha256"]}
+    metadata = {
+        "rank": rank,
+        "capture_id": bytes(workers[0][1:]).hex(),
+        "input_sha256": plan["profile_sha256"],
+    }
     (output / "metadata.json").write_text(json.dumps(metadata), encoding="utf-8")
     return {"status": "passed", "trace_dir": plan["trace_dir"]}
-
-
-def analyze(plan):
-    ranks = []
-    root = Path(plan["trace_dir"])
-    for rank in range(len(plan["send"])):
-        directory = root / f"rank{rank}"
-        if read_json(directory / "metadata.json") != {
-            "rank": rank,
-            "input_sha256": plan["profile_sha256"],
-        }:
-            raise ValueError(f"rank {rank}: mismatched profile metadata")
-        files = list(directory.glob("*/ASCEND_PROFILER_OUTPUT/trace_view.json"))
-        if len(files) != 1:
-            raise ValueError(f"rank {rank}: expected exactly one trace")
-        try:
-            rows = trace_steps(read_json(files[0]), plan["moe"]["steps"])
-        except ValueError as exc:
-            raise ValueError(f"rank {rank}: {exc}") from exc
-        eager = plan["moe"].get("execution", "eager") == "eager"
-        if any((row["max_host_alltoall_us"] is not None) != eager for row in rows):
-            raise ValueError(f"rank {rank}: unexpected eager host calls")
-        ranks.append({"rank": rank, "source": str(files[0]), "steps": rows})
-    return {
-        "status": "passed",
-        "ranks": ranks,
-        "diagnosis": summarize_profile(plan, ranks),
-    }

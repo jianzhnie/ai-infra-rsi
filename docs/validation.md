@@ -317,6 +317,22 @@ Kernel 契约至少明确数学语义、张量约束、边界行为、设备/str
 - trace 用于解释现象，采集会改变调度、同步、显存和延迟；Kernel 时间之和不等于请求延迟。
 - 根据 trace 提出假设，退出采集后用相同负载做受控 A/B，报告原始样本、波动和未覆盖范围。
 
+### 昇腾 MoE 原始诊断
+
+沿用[调研中的独立验收原则](rsi-landscape.md#benchmarks)和[动态路由慢步复盘](hccl-dynamic-routing.md#剩余瓶颈)。本节只适用于本仓采集器的 torch_npu 2.14 Level1 微秒事件数组。其他 msprof 数据库、通用 PyTorch GPU 事件和显示副本需要各自的适配器。
+
+```bash
+python3 -m autoresearch.ascend_moe_profile manifest case.json trace-dir > trace-dir/manifest.json
+python3 -m autoresearch.profile_analyzer diagnose trace-dir/manifest.json
+python3 -m autoresearch.profile_analyzer diagnose trace-dir/manifest.json --findings-only
+python3 -m autoresearch.workflow.benchmark benchmark.json --profile binding.json
+```
+
+1. `case.json` 必须是采集时的输入，单窗口、无长稳。`manifest` 逐 rank 检查 `metadata.json`、唯一 `*/ASCEND_PROFILER_OUTPUT/trace_view.json`、连续步号及算子顺序，输出 `ascend-moe-level1-v1` 清单。将它保存在含全部 rank 目录的根目录。新采集在窗口外随全局校验交换同一个 `capture_id`，混用不同批次或新旧元数据会失败。旧记录全部缺少该字段时显示 `null`，需凭启动日志确认同批次。
+2. `diagnose` 从目录重新发现所有 rank，流式读取原始事件数组，核对配置、路径及元数据与 trace 的文件字节 SHA-256，拒绝重复内容。摘要约束生成清单后的内容，无法证明生成前的真实性。报告 `scope=profiled_steps_only`。使用 `steps[].ranks` 对照同一步各 rank 的本地时长与收发行数。`route_index` 包含预热和一次 profiler 预热导致的轮换偏移。
+3. `phases` 对每个阶段逐步取所有 rank 的最大值，再计算 P99，保留首次峰值步及并列 rank。缺任何 rank 的可选量时，只报完整步数。用分发峰值步核对其他 rank 从屏障结束至分发的时长，用回传峰值步核对矩阵乘和主机调用，再将末次 Add 后间隔与同步 API 对齐。阶段可能重叠或来自不同 rank，不能相加。`findings` 只标低置信假设和 `critical_path=false`，没有跨机时钟校准或因果依赖证据。
+4. `benchmark.json` 使用[前向原始窗口](#从原始窗口复算)。按[绑定示例](../.agents/skills/compare-performance-runs/templates/profile-binding.json)填写正式对照身份，`boundary` 取 `moe_forward`，`manifest` 相对绑定文件定位，`manifest_sha256` 来自诊断输出。另核对采集配置与该组的 revision、节点、矩阵、hidden、预热、路由、执行和同步方式。活动步数可以不同。诊断在独立计时判定后追加，不能代替样本或改变结论。
+
 ### 从原始 trace 复核瓶颈
 
 按[调研报告的独立验收原则](rsi-landscape.md#benchmarks)，先用已有 trace 解释观察，再用关闭 profiler 的测量检验收益。以下命令在仓库根目录运行，使用 NumPy 和合成输入，不访问设备。

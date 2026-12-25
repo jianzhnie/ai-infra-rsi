@@ -14,9 +14,9 @@
 
 1. 使用[热点输入](../../nccl-to-hccl/templates/hotspot16.json)和[双机启动步骤](../../../../autoresearch/README.md#双节点-16-rank-尾延迟)，核对 16 个 rank 的全局顺序、镜像、挂载与版本。采集、正式计时和长稳使用不同输出目录。设置 `soak_seconds=0`，先短窗口确认产物大小和解析时间。
 2. 对 eager 和 graph 分别采集 CPU 与 NPU 的 Level1 事件。先完成 HCCL 载荷检查和前向预热。profiler 另预热一步，活动窗口内用 `moe_step_0` 起的连续编号包住输入标记、两次通信、计算、合并和 `end_sync`。步前的 barrier、设备同步与步后的逐元素校验在标记外。
-3. 每个 rank 仅使用自己的子目录。确认两个启动器成功，各目录有配置摘要和唯一的 `ASCEND_PROFILER_OUTPUT/trace_view.json`。profiler 可能向 stdout 打印进度，保存为日志，使用离线分析命令生成 JSON。解析器运行期间也需预留进程组和外层超时。
+3. 每个 rank 仅使用自己的子目录。保留同次采集一致的 `capture_id`。旧记录缺少此字段时，人工核对两端启动日志和采集目录。确认两个启动器成功，各目录有配置摘要和唯一的 `ASCEND_PROFILER_OUTPUT/trace_view.json`。profiler 可能向 stdout 打印进度，保存为日志，使用离线分析命令生成 JSON。解析器运行期间也需预留进程组和外层超时。
 4. 检查每步一条屏障 AllReduce、两条设备 AllToAllV、一次专家矩阵乘和最后的合并 Add。以活动步数为准，300 步的 16 rank 任务应有 4,800 个步标记和 9,600 条设备 AllToAllV。只看主机调用会漏掉图回放。缺失或重复时先查采集窗口、事件名和工具版本。
-5. 用[慢步判读](../../ascend-profiler-analysis/SKILL.md#固定路由慢步)形成可反驳的解释。另开无 profiler 的进程组验证假设，记录所有尝试和未通过的门槛。
+5. 在采集根目录保存[原始清单](../../../../docs/validation.md#昇腾-moe-原始诊断)，保留配置和逐 rank 文件。用[慢步判读](../../ascend-profiler-analysis/SKILL.md#固定路由慢步)形成可反驳的解释。另开无 profiler 的进程组验证假设，记录所有尝试和未通过的门槛。
 
 ## 多机采集失败的处理
 
