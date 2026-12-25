@@ -10,19 +10,17 @@ import urllib.request
 
 def github_request(url: str, user_agent: str) -> bytes:
     parsed = urllib.parse.urlsplit(url)
-    if (
-        parsed.scheme != "https"
-        or parsed.hostname
-        not in {"api.github.com", "codeload.github.com", "raw.githubusercontent.com"}
-        or parsed.username
-        or parsed.password
-    ):
+    if parsed.scheme != "https" or parsed.netloc not in {
+        "api.github.com",
+        "codeload.github.com",
+        "raw.githubusercontent.com",
+    }:
         raise ValueError("Unsupported GitHub request URL")
-    headers = {"User-Agent": user_agent}
+    request = urllib.request.Request(url, headers={"User-Agent": user_agent})
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN")
     if token:
-        headers["Authorization"] = f"token {token}"
-    request = urllib.request.Request(url, headers=headers)
+        # Redirects can change origins. Only authenticate the validated URL.
+        request.add_unredirected_header("Authorization", f"token {token}")
     with urllib.request.urlopen(request, timeout=30) as response:
         return response.read()
 

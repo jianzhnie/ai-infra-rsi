@@ -46,3 +46,17 @@ def test_invalid_hosts_are_rejected_before_request(url) -> None:
         with pytest.raises(ValueError):
             helpers.github_request(url, "test")
         request.assert_not_called()
+
+
+def test_token_is_only_attached_to_the_original_request():
+    with (
+        patch.dict(helpers.os.environ, {"GITHUB_TOKEN": "fixture-token"}),
+        patch.object(helpers.urllib.request, "urlopen") as open_url,
+    ):
+        helpers.github_request("https://api.github.com/repos/o/r", "test")
+        original = open_url.call_args.args[0]
+        assert original.get_header("Authorization") == "token fixture-token"
+        redirected = helpers.urllib.request.HTTPRedirectHandler().redirect_request(
+            original, None, 302, "Found", {}, "https://example.invalid/resource"
+        )
+        assert not redirected.has_header("Authorization")

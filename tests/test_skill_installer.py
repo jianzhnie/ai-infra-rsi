@@ -53,6 +53,50 @@ class InstallerTests(unittest.TestCase):
             status = installer.main([*args, "--dest", str(self.dest)])
         return status, output.getvalue(), error.getvalue(), prepare
 
+    def test_rejects_ambiguous_source_before_any_io(self):
+        for args in (
+            [
+                "--url",
+                "https://github.com/example/repo/tree/main/skills/one",
+                "--ref",
+                "a" * 40,
+            ],
+            [
+                "--url",
+                "https://github.com/example/repo/tree/dev/skills/one",
+                "--ref",
+                "main",
+            ],
+            ["--repo", "example//repo", "--path", "skills/one"],
+            ["--repo", "example/repo", "--path", "skills/one", "--ref=-bad"],
+            ["--url", "https://github.com/example%2Frepo/foo/tree/main/skills/one"],
+        ):
+            with self.subTest(args=args):
+                status, _, error, prepare = self.install(*args)
+                self.assertEqual(status, 1, error)
+                prepare.assert_not_called()
+
+    def test_ambiguous_archive_members_are_rejected_before_extraction(self):
+        for member in (
+            "snapshot/skills/../other",
+            "snapshot//SKILL.md",
+            "/snapshot/SKILL.md",
+            "snapshot/./SKILL.md",
+            "snapshot\\SKILL.md",
+        ):
+            with self.subTest(member=member):
+                data = io.BytesIO()
+                with zipfile.ZipFile(data, "w") as archive:
+                    archive.writestr("snapshot/SKILL.md", "first")
+                    archive.writestr(member, "second")
+                target = self.base / "extract"
+                with (
+                    zipfile.ZipFile(data) as archive,
+                    self.assertRaises(installer.InstallError),
+                ):
+                    installer._safe_extract_zip(archive, str(target))
+                self.assertFalse(target.exists())
+
     def test_default_destination_is_repository_collection(self) -> None:
         with patch.dict(os.environ, {"CODEX_HOME": str(self.base / "global")}):
             self.assertEqual(Path(installer._default_dest()), ROOT / ".agents/skills")

@@ -33,7 +33,7 @@ python3 -m autoresearch.skill_installer.install \
   --url https://github.com/owner/repository/blob/main/path/to/skill/SKILL.md
 ```
 
-优先固定用户指定版本；需要可复现快照时使用完整 commit SHA。分支名含 `/` 时，使用 `--repo`、`--path`、`--ref` 分别传参，避免 URL 的分支与路径边界歧义。
+URL 中包含版本时，额外传入的 `--ref` 必须与之相同。下载请求只在初始受信地址使用令牌，重定向不转发认证头。优先固定用户指定版本，需要可复现快照时使用完整 commit SHA。分支名含 `/` 时，使用 `--repo`、`--path`、`--ref` 分别传参，避免 URL 的分支与路径边界歧义。
 
 - `--path` 可传多个目录，或以 `SKILL.md` 结尾的路径；仓库根技能使用 `--path SKILL.md --name <skill-name>`。
 - `--dest` 显式指定其他技能集合目录；相对目标路径按调用目录解释。

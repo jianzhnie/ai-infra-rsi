@@ -27,6 +27,8 @@ description: 检索、核对或更新适用于目标版本的 vLLM 模型配方�
    bash autoresearch/tools/read-vllm-recipe.sh "$recipe" prerequisites troubleshooting
    ```
 
+   标题前缀匹配忽略大小写，包含子节，跳过代码围栏中的示例标题。未找到目标时检查命令退出码和 `guide_sections`。
+
 2. 逐项核对目标版本的 CLI 参数、并行切分、KV 容量、量化后端和精度要求。沿用真实配置源，禁止在文档中复制令牌。
 3. 更新配方时对照配置解析结果和受影响文档。未实测的容量与吞吐明确标注待验证。
 

@@ -17,7 +17,7 @@ guide_lines() {
     jq -r '.guide // ""' "$1" | awk '
         {
             marker = $0
-            sub(/^   ? ?/, "", marker)
+            sub(/^ ? ? ?/, "", marker)
             if (match(marker, /^(```+|~~~+)/)) {
                 kind = substr(marker, 1, 1)
                 size = RLENGTH
@@ -32,8 +32,12 @@ guide_lines() {
                 next
             }
         }
-        !fence && match($0, /^#+ /) {
-            print RLENGTH - 1 "\t" substr($0, RLENGTH + 1) "\t" $0
+        !fence && match(marker, /^#+[ \t]/) && RLENGTH <= 7 {
+            level = RLENGTH - 1
+            heading = substr(marker, RLENGTH + 1)
+            sub(/^[ \t]+/, "", heading)
+            gsub(/\t/, " ", heading)
+            print level "\t" heading "\t" $0
             next
         }
         { print "0\t\t" $0 }'
@@ -59,7 +63,7 @@ if [ $# -gt 1 ]; then
     exit $status
 fi
 
-sections=$(guide_lines "$1" | awk -F '\t' '$1 == 2 || $1 == 3 { print $3 }' |
+sections=$(guide_lines "$1" | awk -F '\t' '$1 == 2 || $1 == 3 { sub(/^[^\t]*\t[^\t]*\t/, ""); print }' |
     jq -R . | jq -s .)
 
 jq --argjson sections "$sections" '{

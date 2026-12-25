@@ -30,7 +30,7 @@ class Args:
     url: str | None = None
     repo: str | None = None
     path: list[str] | None = None
-    ref: str = DEFAULT_REF
+    ref: str | None = None
     dest: str | None = None
     name: str | None = None
     method: str = "auto"
@@ -59,7 +59,9 @@ def _request(url: str) -> bytes:
     return github_request(url, "agent-rsi-infra-skill-install")
 
 
-def _parse_github_url(url: str, default_ref: str) -> tuple[str, str, str, str | None]:
+def _parse_github_url(
+    url: str, default_ref: str | None
+) -> tuple[str, str, str, str | None]:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or parsed.netloc != "github.com":
         raise InstallError("Only GitHub URLs are supported for download mode.")
@@ -67,13 +69,17 @@ def _parse_github_url(url: str, default_ref: str) -> tuple[str, str, str, str | 
     if len(parts) < 2:
         raise InstallError("Invalid GitHub URL.")
     owner, repo = parts[0], parts[1]
-    ref = default_ref
+    ref = DEFAULT_REF if default_ref is None else default_ref
     subpath = ""
     if len(parts) > 2:
         if parts[2] in ("tree", "blob"):
             if len(parts) < 4:
                 raise InstallError("GitHub URL missing ref or path.")
             ref = parts[3]
+            if default_ref is not None and default_ref != ref:
+                raise InstallError(
+                    "URL ref conflicts with --ref. Use --repo, --ref and --path."
+                )
             subpath = "/".join(parts[4:])
         else:
             subpath = "/".join(parts[2:])
@@ -113,7 +119,15 @@ def _run_git(args: list[str]) -> None:
 
 def _safe_extract_zip(zip_file: zipfile.ZipFile, dest_dir: str) -> None:
     dest_root = os.path.realpath(dest_dir)
+    members = set()
     for info in zip_file.infolist():
+        # Reject aliases that extractall would silently normalize or overwrite.
+        name = info.filename.removesuffix("/")
+        if "\\" in name or any(part in ("", ".", "..") for part in name.split("/")):
+            raise InstallError(f"Noncanonical archive path: {info.filename!r}")
+        if name in members:
+            raise InstallError(f"Duplicate archive member: {name!r}")
+        members.add(name)
         extracted_path = os.path.realpath(os.path.join(dest_dir, info.filename))
         if extracted_path == dest_root or extracted_path.startswith(dest_root + os.sep):
             continue
@@ -131,7 +145,10 @@ def _normalize_skill_path(path: str) -> str:
         path = path[: -len("/SKILL.md")]
     if not path or ":" in path or path.startswith("-"):
         raise InstallError("Invalid skill path.")
-    return os.path.normpath(path)
+    normalized = os.path.normpath(path)
+    if normalized.startswith("-"):
+        raise InstallError("Invalid skill path.")
+    return normalized
 
 
 def _validate_skill_name(name: str) -> None:
@@ -284,7 +301,7 @@ def _resolve_source(args: Args) -> Source:
             Args(url=args.repo, repo=None, path=args.path, ref=args.ref)
         )
 
-    repo_parts = [p for p in args.repo.split("/") if p]
+    repo_parts = args.repo.split("/")
     if len(repo_parts) != 2:
         raise InstallError("--repo must be in owner/repo format.")
     if not args.path:
@@ -293,7 +310,7 @@ def _resolve_source(args: Args) -> Source:
     return Source(
         owner=repo_parts[0],
         repo=repo_parts[1],
-        ref=args.ref,
+        ref=DEFAULT_REF if args.ref is None else args.ref,
         paths=paths,
     )
 
@@ -312,7 +329,7 @@ def _parse_args(argv: list[str]) -> Args:
         nargs="+",
         help="Path(s) to skill(s) inside repo",
     )
-    parser.add_argument("--ref", default=DEFAULT_REF)
+    parser.add_argument("--ref", help="Commit or ref (default: URL ref or main)")
     parser.add_argument(
         "--dest",
         help="Destination collection (default: this script's skills directory)",
@@ -378,7 +395,17 @@ def main(argv: list[str]) -> int:
     created = []
     try:
         source = _resolve_source(args)
-        source.ref = source.ref or DEFAULT_REF
+        if any(
+            not re.fullmatch(r"[a-zA-Z0-9_.-]+", part) or part in (".", "..")
+            for part in (source.owner, source.repo)
+        ):
+            raise InstallError("Invalid GitHub owner or repository name.")
+        if (
+            not source.ref
+            or source.ref.startswith("-")
+            or re.search(r"[\s\x00-\x1f]", source.ref)
+        ):
+            raise InstallError("Invalid GitHub ref.")
         source.paths = [_normalize_skill_path(path) for path in source.paths]
         if args.name and len(source.paths) != 1:
             raise InstallError("--name requires exactly one skill path.")
@@ -419,6 +446,7 @@ def main(argv: list[str]) -> int:
         OSError,
         urllib.error.URLError,
         zipfile.BadZipFile,
+        ValueError,
         subprocess.SubprocessError,
     ) as exc:
         for dest in reversed(created):
