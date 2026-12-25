@@ -102,10 +102,17 @@ def trial_usage(
     }
 
 
-def serial_budget_limit(seconds: Decimal, devices: int, budget: dict) -> str | None:
+def serial_budget_limits(seconds: Decimal, devices: int, budget: dict) -> list[str]:
     """A fixed-device serial trial may finish exactly at either limit."""
+    exceeded = []
     if seconds > Decimal(str(budget["max_wall_seconds"])):
-        return "max_wall_seconds"
+        exceeded.append("max_wall_seconds")
     if seconds * devices > Decimal(str(budget["max_device_hours"])) * 3600:
-        return "max_device_hours"
-    return None
+        exceeded.append("max_device_hours")
+    return exceeded
+
+
+def serial_budget_limit(seconds: Decimal, devices: int, budget: dict) -> str | None:
+    """Replay stops at the first limit; auditing uses all simultaneous overruns."""
+    limits = serial_budget_limits(seconds, devices, budget)
+    return limits[0] if limits else None

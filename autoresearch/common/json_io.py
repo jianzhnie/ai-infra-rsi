@@ -1,9 +1,21 @@
 """Strict UTF-8 JSON for offline workflow and performance commands."""
 
+import hashlib
 import json
 from pathlib import Path
 
 from .validation import finite_value
+
+
+def json_fingerprint(value: dict) -> str:
+    encoded = json.dumps(
+        value,
+        allow_nan=False,
+        sort_keys=True,
+        separators=(",", ":"),
+        ensure_ascii=False,
+    )
+    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:

@@ -45,14 +45,14 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 
 ### 留出任务对照
 
-先按[示例计划](../.agents/skills/improve-optimization-skills/templates/transfer-plan.json)固定输入。单独保存并审查计划，禁止从获胜结果倒推门槛。以下命令从仓库根目录运行，只读 JSON。第一条检查计划，第二条按计划复核结果。
+建议使用[第二版计划](../.agents/skills/improve-optimization-skills/templates/transfer-plan-v2.json)固定输入。单独保存并审查计划，禁止从获胜结果倒推门槛。以下命令从仓库根目录运行，只读 JSON。第一条检查计划，第二条按计划复核结果。
 
 ```bash
 python3 -m autoresearch.workflow.transfer plan.json
 python3 -m autoresearch.workflow.transfer plan.json runs.json
 ```
 
-**计划**　`source_task_ids` 是提炼规则用过的任务，不能与 `tasks` 的任务 ID 重叠。每个任务与每个 `repeat_ids` 组合构成一对独立搜索。每对固定 Agent 版本、评测器、设备环境、基线版本与配置、工作负载、单位、计时和预算。一次搜索包含多次试验，`measurement.repeats` 是每次正式测量的样本数。两种重复分开计数。
+**计划**　`version: 2` 的 `source_workloads` 用开发任务 ID 映射到完整 Benchmark v2 工作负载。留出任务不能沿用这些 ID 或整份负载。相同负载、环境、指标和计时边界只记一个任务，避免改名后重复计分。每个任务与每个 `repeat_ids` 组合构成一对独立搜索。每对固定 Agent 版本、评测器、设备环境、基线版本与配置、工作负载、单位、计时和预算。一次搜索包含多次试验，`measurement.repeats` 是每次正式测量的样本数。两种重复分开计数。
 
 | 任务 | 主指标与方向 | `measurement.boundary` | 必查项 |
 | --- | --- | --- | --- |
@@ -62,26 +62,42 @@ python3 -m autoresearch.workflow.transfer plan.json runs.json
 
 训练显存上限写入 `objective.constraints`，约束为 `peak_memory_bytes <= 上限`。所有计划都显式填写最小相对改善与最大波动。把训练采样规则、服务请求轨迹和 SLO、算子布局与精度等纳入各自的工作负载标识。换口径时重建计划和基线。
 
-**结果**　`runs.json` 是数组。每条记录包含 `task_id`、`repeat_id`、`arm`、`agent_revision`、`evaluator_revision`、`rule_revision` 和非空 `trials`。每个任务、重复与组别的组合只能出现一次。所有组共用评测器版本。
+**固定版本**　预检返回 `plan_sha256`。在每组搜索启动前保存这份摘要，复核时沿用原值。摘要按排序后的紧凑 UTF-8 JSON 计算，换行、缩进和对象键顺序不影响它。修改预算、阈值或任务集合后需要新计划。摘要只能检查记录一致性，不能证明计划在运行前就已冻结。
+
+**结果**　`runs.json` 是数组。每条记录包含 `task_id`、`repeat_id`、`arm`、`agent_revision`、`evaluator_revision`、`rule_revision` 和非空 `trials`。每个任务、重复与组别的组合只能出现一次。所有组共用评测器版本。第二版每条记录另需四个字段。
+
+| 字段 | 采集要求 |
+| --- | --- |
+| `plan_sha256` | 搜索前记录的计划摘要。即使整轮 OOM 也要核对 |
+| `run_id` | 指向独立搜索日志的唯一标识，与筛选、复核、形状证据共用一个去重范围 |
+| `rule_observation` | 根据日志填写 `applied`、`absent` 或 `unknown`。只允许规则组实际应用规则 |
+| `termination` | 按原计划结束填 `completed`，提前中断填 `interrupted`。单个候选超时不等于整轮中断 |
+
+**分组与预算**
 
 - `control` 使用计划中的 Agent，规则版本为 `null`。`treatment` 使用同一 Agent 和指定规则版本。核对真实加载日志，两组隔离记忆和工作区。
 - `include_sweep=true` 时另记 `sweep`，Agent 和规则版本均为 `null`。它作为独立参照，不参与规则开关的配对。
 - `trials` 沿用[回放记录](../.agents/skills/run-bounded-optimization-loop/templates/replay.json)格式，按实际顺序记录。筛选与独立复核 ID 在全报告中不可复用。各组可以找到相同配置，但要各自测量。检查项取 `passed`、`failed`、`unknown`，后两者均不能确认为达标。
-- 仅适用于固定设备数、串行、全成本记账。每组每次搜索独立受三项预算限制，失败、超时、编译和复核均计入。超预算、版本或契约冲突、证据重复会使输入失效，保留原始记录另行审查，不截尾重算。
+- 仅适用于固定设备数、串行、全成本记账。每组每次搜索独立受三项预算限制，失败、超时、编译和复核均计入。版本或契约冲突、证据重复会使输入失效。第二版对超预算、中断、规则使用不符或未知的搜索保留账单和原始最优值，在 `exclusions` 列原因，不计为达标。超预算时保留所有超限项，不截尾重算。
 
 **成本**　回放和迁移报告的 `cost_by_outcome` 按试验结果分列次数、墙钟秒和设备小时。OOM、超时、执行失败、复核拒绝和证据不足分别记为 `oom`、`timeout`、`failed`、`rejected`、`inconclusive`。首次达标的 `first_confirmed_seconds` 和 `first_confirmed_device_hours` 包含之前失败的成本，始终未达标时为 `null`。整轮成本还包括达标后继续搜索的开销。
 
 **读结果**　先看 `arms` 的计划数、缺失数、成本，以及 `trial_counts` 中各类试验的次数。达标率分母为全部计划搜索数，缺失项没有可核算成本，总成本仅汇总已记录项。再看 `pairs` 中的首次达标秒数、最佳合格中位数和逐次结果。
 
-- 单侧或双方缺记录为 `unpaired`，对应组为 `null`。双方都有记录才区分仅一侧达标、双方达标和双方均未达标。配对不全时先补证据。
+- 单组的 `success_rate` 衡量全部计划搜索的达标比例。`excluded` 与 `not_recorded` 分开计数。前者已消耗资源，后者成本未知。读取每轮 `best_id` 前先检查 `exclusions`。
+- 单侧或双方缺记录为 `unpaired`，对应组为 `null`。任一侧被排除时为 `excluded`。两侧均合格才区分仅一侧达标、双方达标和双方均未达标。配对不全时先补证据。
 - 仅双方均达标且对照值非零时计算 `relative_improvement`。吞吐用 `(B−A)/A`，延迟用 `(A−B)/A`，正值表示观察到改善，不代表差异显著。不同指标不直接求平均。对照常规扫参组，检查付出相同预算是否值得。
+- 第二版每个任务指定 `max_baseline_drift`，取值 0 到 1。两组都有基线时，以该对全部完成试验的基线中位数计算 `(最大值−最小值)/最大值`，全零记 0。超限只排除该配对，单组成本与达标统计保留。任一组没有可测基线时漂移为 `null`，例如该组全部 OOM。
+- `pairs` 顶层比较规则组与原流程，`vs_sweep` 单独比较规则组与常规扫参。`task_summaries` 按任务和参照组分开汇总。`paired_success_rate_delta` 为（仅规则组达标次数减仅参照组达标次数）除以有效配对数。无有效配对时为 `null`。只有双方达标的配对才进入相对收益与首次达标节省秒数的中位数计算，正数表示规则组更好。结合样本数判读，不能只展示获胜配对。
 - 状态始终为 `human_review_required`。工具不能鉴别任务改名、样本泄漏、实际加载、日志真实性或未申报开销。推广前审查原始证据、失败样例、独立重复和适用范围。
+
+**兼容旧记录**　[旧版计划](../.agents/skills/improve-optimization-skills/templates/transfer-plan.json)省略版本或使用版本 1。`source_task_ids` 只检查名称，结果不带第二版四个字段，缺少负载隔离、实际使用和基线漂移检查。超预算仍按无效输入处理。不要给旧结果事后补写规则使用情况。
 
 ### 算子回接的逐形状复核
 
 训练吞吐只接受 `complete_optimizer_update`，服务达标吞吐只接受 `request_window`。这两条计时边界在回放与迁移中相同。单独运行 Benchmark v2 可以检查其他计时窗口，不能把结果直接当成整机验收。
 
-延迟任务可在回放根对象或迁移计划的单个任务中声明 `kernel_cases`。每个 `case_id` 绑定实际形状、布局、精度和适用的前反向路径，并预先给出独立参考 `reference_id`、最大绝对误差 `max_abs_error`、调用方延迟最大相对退化 `max_relative_regression`。例如 `0.05` 允许最多 5% 退化。不同输入下的阈值需分别给出。
+第二版迁移计划的延迟任务必须声明 `kernel_cases`。回放根对象与第一版计划的单个任务可以选择声明。每个 `case_id` 绑定实际形状、布局、精度和适用的前反向路径，并预先给出独立参考 `reference_id`、最大绝对误差 `max_abs_error`、调用方延迟最大相对退化 `max_relative_regression`。例如 `0.05` 允许最多 5% 退化。不同输入下的阈值需分别给出。
 
 每个完成试验的 `evidence.kernel` 指定目标实现、计时边界、单位和 `cases`。各形状用唯一 `artifact_id` 指向原始产物，记录参考版本、实际实现、最大绝对误差和两组完整调用方样本。计时包含必要的格式转换和回退。单位、计时边界、重复数和波动上限与总体测量一致。
 
@@ -100,16 +116,18 @@ python3 -m autoresearch.workflow.replay .agents/skills/optimize-kernel-end-to-en
 下面用已有模板构造三个搜索记录，依赖 jq。手工定义的样本仅演示数据格式和判断条件。对照组超出显存，规则组先失败再达标，扫参组未达标。
 
 ```bash
-plan=.agents/skills/improve-optimization-skills/templates/transfer-plan.json
+plan=.agents/skills/improve-optimization-skills/templates/transfer-plan-v2.json
 demo=.agents/skills/run-bounded-optimization-loop/templates/replay.json
 dir=$(mktemp -d)
-jq --slurpfile plan "$plan" '
+python3 -m autoresearch.workflow.transfer "$plan" > "$dir/frozen.json"
+jq --slurpfile plan "$plan" --slurpfile frozen "$dir/frozen.json" '
   .trials as $trials | $plan[0] |
   {task_id: .tasks[0].task_id, repeat_id: .repeat_ids[0], agent_revision,
-   evaluator_revision, rule_revision} as $run |
-  [ $run + {arm: "control", rule_revision: null, trials: [$trials[0]]},
-    $run + {arm: "treatment", trials: $trials},
-    $run + {arm: "sweep", agent_revision: null, rule_revision: null,
+   evaluator_revision, rule_revision, plan_sha256: $frozen[0].plan_sha256,
+   termination: "completed", rule_observation: "absent"} as $run |
+  [ $run + {arm: "control", run_id: "A", rule_revision: null, trials: [$trials[0]]},
+    $run + {arm: "treatment", run_id: "B", rule_observation: "applied", trials: $trials},
+    $run + {arm: "sweep", run_id: "grid", agent_revision: null, rule_revision: null,
             trials: [{id: "c", status: "timeout", seconds: 120, evidence: null}]} ]
 ' "$demo" > "$dir/runs.json"
 python3 -m autoresearch.workflow.transfer "$plan" "$dir/runs.json"

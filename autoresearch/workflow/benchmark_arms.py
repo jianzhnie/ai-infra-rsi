@@ -1,9 +1,8 @@
 """Benchmark metric units, environment fingerprints and paired sample validation."""
 
-import hashlib
-import json
 import re
 
+from autoresearch.common.json_io import json_fingerprint as environment_fingerprint
 from autoresearch.common.stats import summarize_samples
 from autoresearch.common.validation import (
     exact_fields,
@@ -37,13 +36,6 @@ def validate_environment(value: object) -> dict:
         required_text(environment[field], f"environment {field}")
     nonnegative_integer(environment["device_count"], "device_count", positive=True)
     return environment
-
-
-def environment_fingerprint(environment: dict) -> str:
-    encoded = json.dumps(
-        environment, sort_keys=True, separators=(",", ":"), ensure_ascii=False
-    )
-    return hashlib.sha256(encoded.encode()).hexdigest()
 
 
 def arm_identity(arm: dict) -> tuple[str, str]:

@@ -33,7 +33,7 @@ description: 组织训练环境核对、完整更新分析、单变量优化与�
 6. 性能验收前运行 `verify-training-semantics`；涉及驻留、启动、通信或 allocator 时运行 `validate-training-lifecycle`。
 7. 在相同 workload 下关闭 profiler，用 `compare-performance-runs` 判定 accepted/rejected/inconclusive。最后独立复测并交由人工审查。
 
-冻结训练量时要包括辅助预测采样、掩码、有效 token 统计和梯度更新频率。改变这些条件后重建基线，避免把少做的计算记成系统加速。迁移旧硬件经验时，在新设备上用相同预算分别验证启用与关闭规则的搜索结果。
+冻结训练量时要包括辅助预测采样、掩码、有效 token 统计和梯度更新频率。改变这些条件后重建基线，避免把少做的计算记成系统加速。迁移旧硬件经验时，在新设备上用相同预算分别验证启用与关闭规则的搜索结果。相同负载只换硬件时单列跨设备复测，不能算成[未见工作负载](../../../docs/validation.md#留出任务对照)。
 
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准

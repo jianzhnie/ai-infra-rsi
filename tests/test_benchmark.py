@@ -838,3 +838,175 @@ def test_kernel_case_checks_cannot_override_full_update_regression():
     evidence["kernel"]["unit"] = "us"
     with pytest.raises(ValueError, match="unit"):
         replay(spec)
+
+
+def plan_v2():
+    return read_json(
+        Path(__file__).resolve().parents[1]
+        / ".agents/skills/improve-optimization-skills/templates/transfer-plan-v2.json"
+    )
+
+
+def observed_run(plan, arm):
+    run = search_run(arm)
+    ev = run["trials"][1]["evidence"]
+    ev.update(screen_id=f"{arm}/screen", confirmation_id=f"{arm}/confirmation")
+    return run | {
+        "run_id": f"{arm}/receipt",
+        "plan_sha256": transfer.compare(plan, [])["plan_sha256"],
+        "rule_observation": "applied" if arm == "treatment" else "absent",
+        "termination": "completed",
+    }
+
+
+def test_transfer_v2_blocks_renamed_development_workloads():
+    plan = plan_v2()
+    plan["source_workloads"]["alias"] = plan["tasks"][0]["workload"]
+    with pytest.raises(ValueError, match="workload.*develop"):
+        transfer.validate_plan(plan)
+
+
+def test_transfer_v2_excludes_stale_or_duplicate_search_receipts():
+    plan = plan_v2()
+    run = observed_run(plan, "control")
+    other = observed_run(plan, "treatment")
+    other["run_id"] = run["run_id"]
+    with pytest.raises(ValueError, match="Duplicate"):
+        transfer.compare(plan, [run, other])
+    plan["tasks"][0]["budget"]["max_wall_seconds"] += 1
+    with pytest.raises(ValueError, match="plan_sha256"):
+        transfer.compare(plan, [run])
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "reason"),
+    [
+        ("rule_observation", "absent", "rule_observation"),
+        ("rule_observation", "unknown", "rule_observation"),
+        ("termination", "interrupted", "interrupted"),
+    ],
+)
+def test_excluded_runs_keep_actual_costs(field, value, reason):
+    plan = plan_v2()
+    treatment = observed_run(plan, "treatment")
+    treatment[field] = value
+    result = transfer.compare(plan, [observed_run(plan, "control"), treatment])
+    assert result["arms"]["treatment"]["confirmed"] == 0
+    assert result["arms"]["treatment"]["excluded"] == 1
+    assert result["arms"]["treatment"]["wall_seconds"] == 120
+    assert result["pairs"][0]["treatment"]["exclusions"] == [reason]
+    assert result["pair_counts"] == {"excluded": 1}
+
+
+def test_transfer_distinguishes_sweep_from_control_and_first_success_from_best():
+    plan = plan_v2()
+    control, treatment, sweep = (
+        observed_run(plan, arm) for arm in ("control", "treatment", "sweep")
+    )
+    for run, median in [(control, 110), (treatment, 121), (sweep, 125)]:
+        run["trials"][1]["evidence"]["benchmark"]["arms"][1]["raw_metrics"][
+            "samples"
+        ] = [median] * 3
+    treatment["trials"].reverse()
+    result = transfer.compare(plan, [control, treatment, sweep])
+    row = result["pairs"][0]
+    assert row["relative_improvement"] == pytest.approx(0.1)
+    assert row["first_confirmed_seconds_saved"] == 60
+    assert row["vs_sweep"]["relative_improvement"] == pytest.approx(-4 / 125)
+    assert result["task_summaries"]["synthetic-v2"]["sweep"][
+        "median_relative_improvement"
+    ] == pytest.approx(-4 / 125)
+
+
+def test_transfer_baseline_drift_excludes_only_affected_pair():
+    plan = plan_v2()
+    control = observed_run(plan, "control")
+    arms = control["trials"][1]["evidence"]["benchmark"]["arms"]
+    arms[0]["raw_metrics"]["samples"] = [80] * 3
+    pair = transfer.compare(
+        plan, [control, observed_run(plan, "treatment"), observed_run(plan, "sweep")]
+    )["pairs"][0]
+    assert pair["outcome"] == "excluded"
+    assert pair["relative_improvement"] is None
+    assert pair["baseline_drift"] == pytest.approx(21 / 101)
+    assert pair["vs_sweep"]["outcome"] == "both_confirmed"
+
+
+def test_transfer_v2_overrun_is_not_a_win_and_does_not_hide_failure_costs():
+    plan = plan_v2()
+    plan["tasks"][0]["budget"].update(
+        max_wall_seconds=119, max_experiments=1, max_device_hours=0.02
+    )
+    run = observed_run(plan, "treatment")
+    control = observed_run(plan, "control")
+    control["trials"].pop()
+    result = transfer.compare(plan, [control, run])
+    row = result["pairs"][0]
+    assert row["outcome"] == "excluded"
+    assert row["treatment"]["wall_seconds"] == 120
+    assert result["arms"]["treatment"]["confirmed"] == 0
+    assert set(row["treatment"]["exclusions"]) == {
+        "max_experiments",
+        "max_wall_seconds",
+        "max_device_hours",
+    }
+
+
+def test_transfer_paired_success_delta_excludes_missing_repeats():
+    plan = plan_v2()
+    plan["repeat_ids"].append("seed-2")
+    control = observed_run(plan, "control")
+    control["trials"].pop()
+    result = transfer.compare(plan, [control, observed_run(plan, "treatment")])
+    assert result["arms"]["treatment"]["success_rate"] == 0.5
+    summary = result["task_summaries"]["synthetic-v2"]
+    assert summary["control"]["eligible_pairs"] == 1
+    assert summary["control"]["paired_success_rate_delta"] == 1.0
+    assert summary["control"]["median_relative_improvement"] is None
+    assert summary["sweep"]["paired_success_rate_delta"] is None
+
+
+def test_v2_plan_rejects_alias_repetitions_and_requires_kernel_cases():
+    plan = plan_v2()
+    task = plan["tasks"][0]
+    plan["tasks"].append(task | {"task_id": "renamed"})
+    with pytest.raises(ValueError, match="Duplicate holdout workload"):
+        transfer.validate_plan(plan)
+    plan["tasks"].pop()
+    record = kernel_replay()["trials"][1]["evidence"]["benchmark"]
+    task.update(unit="ms", objective=record["objective"])
+    with pytest.raises(ValueError, match="kernel_cases"):
+        transfer.validate_plan(plan)
+    task["kernel_cases"] = kernel_case_replay()["kernel_cases"]
+    run = observed_run(plan, "treatment")
+    run["trials"] = kernel_case_replay()["trials"]
+    assert transfer.compare(plan, [run])["arms"]["treatment"]["confirmed"] == 0
+
+
+def test_transfer_hash_ignores_json_key_order_and_validates_failed_runs():
+    plan = plan_v2()
+    run = observed_run(plan, "control")
+    run["trials"].pop()
+    reordered = dict(reversed(list(plan.items())))
+    assert transfer.compare(reordered, [run])["plan_sha256"] == run["plan_sha256"]
+    run["plan_sha256"] = "wrong"
+    with pytest.raises(ValueError, match="plan_sha256"):
+        transfer.compare(plan, [run])
+
+
+def test_transfer_incomplete_evidence_does_not_discard_timeout_costs():
+    plan = plan_v2()
+    plan["include_sweep"] = False
+    control = observed_run(plan, "control")
+    control.update(rule_observation="applied", termination="interrupted")
+    control["trials"] = [
+        {"id": "a", "status": "timeout", "seconds": 120, "evidence": None}
+    ]
+    report = transfer.compare(plan, [control, observed_run(plan, "treatment")])
+    pair = report["pairs"][0]
+    assert pair["outcome"] == "excluded"
+    assert pair["control"]["exclusions"] == ["interrupted", "rule_observation"]
+    assert (
+        report["arms"]["control"]["cost_by_outcome"]["timeout"]["wall_seconds"] == 120
+    )
+    assert "vs_sweep" not in pair

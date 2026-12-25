@@ -109,10 +109,17 @@ def _validate_v1(value: BenchmarkRecord) -> dict[str, object]:
     }
 
 
-def _require_strings(value: dict, fields: set[str], label: str) -> None:
-    exact_fields(value, fields, label)
+def validate_workload(workload: object) -> None:
+    fields = {
+        "model_revision",
+        "dataset_revision",
+        "tokenizer_revision",
+        "semantics_hash",
+        "batch_and_sequence",
+    }
+    mapping = exact_fields(workload, fields, "workload")
     for field in sorted(fields):
-        required_text(value[field], f"{label} {field}")
+        required_text(mapping[field], f"workload {field}")
 
 
 def validate_settings(value: dict) -> tuple[float, float | None]:
@@ -154,18 +161,7 @@ def validate_settings(value: dict) -> tuple[float, float | None]:
             raise ValueError("constraint op must be <= or >=")
         finite_number(constraint["value"], "constraint value", allow_zero=True)
 
-    workload = required_mapping(value.get("workload"), "workload")
-    _require_strings(
-        workload,
-        {
-            "model_revision",
-            "dataset_revision",
-            "tokenizer_revision",
-            "semantics_hash",
-            "batch_and_sequence",
-        },
-        "workload",
-    )
+    validate_workload(value.get("workload"))
     measurement = required_mapping(value.get("measurement"), "measurement")
     if set(measurement) != {"boundary", "warmup", "repeats", "profiler_enabled"}:
         raise ValueError("measurement requires exactly the documented fields")

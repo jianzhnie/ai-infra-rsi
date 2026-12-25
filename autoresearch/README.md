@@ -65,7 +65,7 @@ python3 -m autoresearch.workflow.task_results validate result.json --contract co
 python3 -m autoresearch.workflow.task_results compare contract.json baseline.json candidate.json
 ```
 
-[benchmark_arms.py](workflow/benchmark_arms.py) 校验环境指纹、版本与配置标识、配对样本和单位，基准判定与回放共用同一套配置标识规则。[trials.py](workflow/trials.py) 统一复核训练吞吐、服务达标吞吐和算子回接后的完整延迟。回放和跨任务对照共用检查项、证据 ID 与候选去重规则。
+[benchmark_arms.py](workflow/benchmark_arms.py) 校验环境指纹、版本与配置标识、配对样本和单位，基准判定与回放共用同一套配置标识规则。[trials.py](workflow/trials.py) 统一复核训练吞吐、服务达标吞吐和算子回接后的完整延迟。回放和跨任务对照共用检查项、证据 ID 与候选去重规则。[kernel_cases.py](workflow/kernel_cases.py) 复核代表性形状。[transfer_plan.py](workflow/transfer_plan.py) 校验开发集、计划与搜索记录，[transfer_results.py](workflow/transfer_results.py) 按重复编号配对。
 
 场景、账本和回放共用 [budget.py](workflow/budget.py)。实验次数上限必须是正整数。设备时长和墙钟时间在规划时必须为正，检查账本时可以为零，表示预算耗尽。串行预测和回放允许任务恰好用完预算。账本按十进制累计已启动项的成本，达到上限后禁止再启动。工作流与性能分析共用 [validation.py](common/validation.py) 校验数值、非空文本和字段集合。
 
@@ -104,7 +104,7 @@ python3 -m autoresearch.performance serving-sweep "$skills/optimize-serving-sche
 | [hp-parser](../.agents/skills/choose-parallel-layout/references/search.md) | 并行计划、可信 YAML、固定版本 HyperParallel checkout，支持核对已有组成员 |
 | [hp-progress](../.agents/skills/compute-model-mfu/references/sweep.md) | 逐步文本日志，复算窗口吞吐与预留显存峰值 |
 | [vllm-details](../.agents/skills/optimize-serving-scheduler/references/sweep.md) | 详细结果 JSON，交叉核对失败数、token 与首 token 延迟 |
-| [python3 -m autoresearch.workflow.transfer](../docs/validation.md#留出任务对照) | 只传计划时校验留出任务与计量口径，另传结果数组时汇总独立搜索的达标率、成本和缺失配对 |
+| [python3 -m autoresearch.workflow.transfer](../docs/validation.md#留出任务对照) | 只传计划时校验留出任务与计量口径，另传结果数组时按任务比较规则、原流程及常规扫参。第二版绑定计划摘要并排除受污染的配对 |
 | [python3 -m autoresearch.workflow.replay](../.agents/skills/run-bounded-optimization-loop/SKILL.md) | 仅用预测建议候选，或按相同预算回放两种次序。运行方法和模板见 Skill |
 
 ## 离线性能分析
