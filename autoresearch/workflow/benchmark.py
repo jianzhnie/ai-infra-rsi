@@ -265,6 +265,12 @@ def main() -> None:
         metavar="BINDING",
         help="Attach independently verified diagnostic traces after scoring (one per arm)",
     )
+    parser.add_argument(
+        "--microbenchmark",
+        type=Path,
+        metavar="BINDING",
+        help="Attach a paired BF16 GEMM review after scoring the caller",
+    )
     args = parser.parse_args()
     try:
         record = read_json(args.report)
@@ -273,6 +279,12 @@ def main() -> None:
             from .profile_review import review_profiles
 
             result["profiles"] = review_profiles(record, result, args.profile)
+        if args.microbenchmark:
+            from .microbenchmark_review import review_microbenchmark
+
+            result["microbenchmark"] = review_microbenchmark(
+                record, result, args.microbenchmark
+            )
         print_json(result)
     except (OSError, ValueError, OverflowError, EOFError) as error:
         parser.exit(1, f"Invalid benchmark: {error}\n")

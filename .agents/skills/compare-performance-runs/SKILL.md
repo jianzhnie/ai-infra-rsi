@@ -52,6 +52,8 @@ python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 
 如需附上独立的逐 rank 诊断，用 `--profile` 指定[绑定记录](templates/profile-binding.json)。先核对任务、工作负载、计时边界、臂、代码、配置、环境与采集清单摘要。正式样本必须关闭 profiler。附加诊断只用于分析原因，不改变门限、样本和判定。
 
+使用 `--microbenchmark` 时按[算子证据关联](../../../docs/validation.md#关联算子微基准与调用方)核对两组文件摘要和形状清单。检查中位数和尾部是否同向，微基准记录仅作判定后的解释。
+
 ### 独立复核与失败留档
 
 有逐 rank 或请求日志时按[原始窗口样例](templates/benchmark-windows.json)冻结 `measurement.evidence`。按[复算规则](../../../docs/validation.md#从原始窗口复算)检查各窗耗时、样本、日志摘要和 `blocked_by`。原始窗口模式不得另填样本或约束实测值。

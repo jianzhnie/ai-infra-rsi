@@ -28,7 +28,7 @@
 
 微基准模板共用矩阵用例和统计模块，请保留完整的 `autoresearch/`，按[微基准命令](../autoresearch/README.md#gpu-微基准)使用 `python3 -m` 或 `torchrun --module`。
 
-[GPU 微基准](../autoresearch/README.md#gpu-微基准)的离线复算需要同版本的 `autoresearch/benchmarks`、`performance` 和 `common`。采集用目标环境的 PyTorch，CUPTI 另需 FlashInfer，多卡模板另需 vLLM、NCCL 和对称内存支持。`--output` 只由 rank 0 保存原始 JSON，默认表格另需 pandas。
+[GPU 微基准](../autoresearch/README.md#gpu-微基准)的离线复算需要同版本的 `autoresearch/benchmarks`、`performance` 和 `common`。采集用目标环境的 PyTorch，CUPTI 另需 FlashInfer，多卡模板另需 vLLM、NCCL 和对称内存支持。`--output` 只由 rank 0 保存原始 JSON，默认表格另需 pandas。部署 `workflow.benchmark --microbenchmark` 时同时保留[绑定样例](../.agents/skills/kernel-microbenchmark/templates/binding.json)及同目录的输入文件。合并 `--profile` 示例还需保留原始 GPU trace 的相对路径。
 
 场景、实验、基准和任务报告从 `autoresearch.workflow` 下的模块运行，离线指标使用 `python3 -m autoresearch.performance`。两者依赖完整的 [common 公共模块](../autoresearch/README.md#公共模块)，运行这些工具无需部署仓库根目录的 `scripts/`。留出任务对照使用 `python3 -m autoresearch.workflow.transfer`，与同一版本的[计划模板](../.agents/skills/improve-optimization-skills/templates/transfer-plan-v2.json)配套。命令只依赖 Python 标准库，[合成示例](validation.md#复算合成示例)另外使用 jq 拼装输入。
 

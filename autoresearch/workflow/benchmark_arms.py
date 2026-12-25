@@ -58,6 +58,30 @@ def claim_artifact(artifacts: set[str], value, field: str) -> None:
     artifacts.add(artifact)
 
 
+def check_binding(record, arm, link, source):
+    """The task and arm must both match, independent of diagnostic file format."""
+    environment = validate_environment(source["environment"])
+    if (
+        arm_identity(source) != arm_identity(arm)
+        or environment != arm["environment"]
+        or link["task_id"] != record["task_id"]
+        or link["workload"] != record["workload"]
+        or link["boundary"] != record["measurement"]["boundary"]
+    ):
+        raise ValueError(
+            f"Diagnostic binding differs from {arm['id']} benchmark contract"
+        )
+    return environment
+
+
+def evidence_ids(summary):
+    return {
+        row["artifact_id"]
+        for windows in summary.get("evidence", {}).values()
+        for row in windows
+    }
+
+
 def summarize_arms(arms, metric, constraints, measurement):
     repeats = measurement["repeats"]
     receipts = {}

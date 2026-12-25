@@ -36,6 +36,8 @@
 
 Ascend 实现按职责集中在 [autoresearch/ascend](autoresearch/README.md#ascend-migration)，并行布局筛选见 [布局搜索](autoresearch/performance/layouts/search.py)。迁移可从 [17 个迁移子命令](.agents/skills/port-infra-to-ascend/references/acceptance.md)选择检查。按[单机 HCCL 示例](autoresearch/README.md#单机-hccl-验证与多用例报告)核对收发计划与载荷，再用[跨节点示例](autoresearch/README.md#跨节点-hccl-与-moe-前向)验证空 rank、固定路由 MoE 前向性能和长稳。[双节点 16 rank 示例](autoresearch/README.md#双节点-16-rank-尾延迟)覆盖 torch_npu.profiler 采集、慢步分析、图回放对照、[动态路由](autoresearch/README.md#动态路由和同步对照)和小时级验证。已有产物可按[昇腾原始诊断](docs/validation.md#昇腾-moe-原始诊断)复核 Level1 文件，独立复算 MoE 前向 A/B。多种精度和通信布局可以分别绑定输入配置，汇总为一份 JSON 或 Markdown 报告。
 
+[算子微基准与调用方](docs/validation.md#关联算子微基准与调用方)提供可离线复算的 GEMM 样例。可用 `performance gemm` 检查逐轮耗时，用 `workflow.benchmark --microbenchmark` 关联正式对照及原始 GPU 事件。
+
 验证优化经验能否迁移时，用 `python3 -m autoresearch.workflow.transfer plan.json runs.json` 比较原流程、增加规则的流程和可选的常规扫参。第二版还能核对计划摘要、负载隔离、基线漂移和失败开销。见[固定计划与离线示例](docs/validation.md#留出任务对照)。工具只汇总已有数据，结果交由人工审查。
 
 ## 典型任务：优化一个 Triton Kernel

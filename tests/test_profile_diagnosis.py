@@ -459,3 +459,35 @@ def test_declared_kernel_must_identify_one_in_step_gpu_event(tmp_path, fault):
         spec["kernel_events"].append(target | {"case_id": "other"})
     with pytest.raises(ValueError):
         diagnose(spec, tmp_path)
+
+
+def test_workflow_cross_checks_kernel_targets_with_gemm_cases(tmp_path):
+    from workflow_samples import training_windows
+
+    from autoresearch.common.json_io import json_fingerprint
+    from autoresearch.workflow.benchmark import validate
+    from autoresearch.workflow.microbenchmark_review import review_microbenchmark
+    from autoresearch.workflow.profile_review import review_profiles
+
+    folder = ROOT / ".agents/skills/kernel-microbenchmark/templates"
+    record = training_windows()
+    summary = validate(record)
+    summary["profiles"] = review_profiles(
+        record, summary, [folder / "profile-binding.json"]
+    )
+    result = review_microbenchmark(record, summary, folder / "binding.json")
+    assert [e["event_index"] for e in result["profile_events"]["tail"]["baseline"]] == [
+        1,
+        3,
+    ]
+    source = json.loads((folder / "trace-manifest.json").read_text())
+    source["traces"][0]["path"] = str(folder / source["traces"][0]["path"])
+    source["kernel_events"][1]["case_id"] = "other"
+    (tmp_path / "trace-manifest.json").write_text(json.dumps(source))
+    link = json.loads((folder / "profile-binding.json").read_text())
+    link["manifest_sha256"] = json_fingerprint(source)
+    path = tmp_path / "binding.json"
+    path.write_text(json.dumps(link))
+    summary["profiles"] = review_profiles(record, summary, [path])
+    with pytest.raises(ValueError, match="case"):
+        review_microbenchmark(record, summary, folder / "binding.json")

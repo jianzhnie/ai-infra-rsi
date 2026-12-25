@@ -1,0 +1,51 @@
+{
+  "version": 1,
+  "task_id": "synthetic-v2",
+  "workload": {
+    "model_revision": "synthetic-model",
+    "dataset_revision": "synthetic-data",
+    "tokenizer_revision": "synthetic-tokenizer",
+    "semantics_hash": "synthetic-semantics",
+    "batch_and_sequence": "synthetic-shape"
+  },
+  "boundary": "complete_optimizer_update",
+  "case_ids": [
+    "tail"
+  ],
+  "arms": [
+    {
+      "arm_id": "baseline",
+      "code_revision": "same-code",
+      "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment": {
+        "device": "synthetic",
+        "device_count": 1,
+        "topology": "single",
+        "driver": "n/a",
+        "runtime": "n/a",
+        "compiler": "n/a",
+        "framework": "n/a"
+      },
+      "artifact_id": "baseline/gemm.json",
+      "path": "baseline.json",
+      "raw_sha256": "f706544159e3ac328e8b88c50b5423935490d4493b9173123b8b22225c40f70a"
+    },
+    {
+      "arm_id": "candidate",
+      "code_revision": "same-code",
+      "config_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "environment": {
+        "device": "synthetic",
+        "device_count": 1,
+        "topology": "single",
+        "driver": "n/a",
+        "runtime": "n/a",
+        "compiler": "n/a",
+        "framework": "n/a"
+      },
+      "artifact_id": "candidate/gemm.json",
+      "path": "candidate.json",
+      "raw_sha256": "aa93198413b6f897720939ecec2041d1acccfeaf858310a72d1b14647b5d7e92"
+    }
+  ]
+}

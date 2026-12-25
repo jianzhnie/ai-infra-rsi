@@ -3,8 +3,8 @@
   "environment": {
     "device": "synthetic",
     "device_count": 1,
-    "framework": "synthetic",
-    "runtime": "synthetic"
+    "framework": "n/a",
+    "runtime": "n/a"
   },
   "cases": [
     {

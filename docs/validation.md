@@ -143,6 +143,29 @@ python3 -m autoresearch.workflow.transfer plan.json runs.json
 
 **兼容旧记录**　[旧版计划](../.agents/skills/improve-optimization-skills/templates/transfer-plan.json)省略版本或使用版本 1。`source_task_ids` 只检查名称，结果不带第二版四个字段，缺少负载隔离、实际使用和基线漂移检查。超预算仍按无效输入处理。不要给旧结果事后补写规则使用情况。
 
+### 关联算子微基准与调用方
+
+[调研中的算子算例](rsi-landscape.md#gpu)解释了局部加速为何可能被转换开销抵消。先检查[微基准原始记录](../autoresearch/README.md#gpu-微基准)，再核对调用方的完整计时边界。下面的合成示例只读本地 JSON，最后的 GPU trace 选项需要 NumPy。
+
+```bash
+cases=.agents/skills/kernel-microbenchmark/templates
+caller=.agents/skills/compare-performance-runs/templates/benchmark-windows.json
+python3 -m autoresearch.performance gemm "$cases/baseline.json" --candidate "$cases/candidate.json"
+python3 -m autoresearch.workflow.benchmark "$caller" --microbenchmark "$cases/binding.json" --profile "$cases/profile-binding.json"
+```
+
+| 检查位置 | 要核对的原始值 | 结果解释 |
+| --- | --- | --- |
+| `bf16-gemm-v1` | M、N、每 rank 的 K、NN 或 NT 布局、种子、预热、工作区和轮次 | 单卡按 NN，多卡转置权重按 NT。种子描述模板生成方式，仍需核对实际输入。 |
+| `elapsed_ms` | rank 顺序为 0 到设备数减一，每个数组按计时轮次排列，排除捕获和预热 | 单卡图按 `slots × inner × replays` 折算每调用耗时。多卡一轮一个工作区，每轮取最慢 rank。P99 描述每轮折算值的分布。 |
+| `checks` | 每个 rank 每个工作区保存一组局部扁平下标、参考与实际值 | 检查 `abs(actual - reference) ≤ atol + rtol × abs(reference)`。单卡容差为 0.1、0.1，多卡为 4、0.05，补齐行必须精确为零。仅能复核记录的位置。 |
+| `microbenchmark.comparisons` | 按相同形状顺序、变体、环境和采样配置计算基线值除以候选值 | 示例中位加速比 2，P99 加速比约 0.756。分别解释，不平均各形状的加速比。 |
+| `microbenchmark.profile_events` | 按 `case_id` 关联[原始事件](#从原始-trace-复核瓶颈)及各自 rank | 只在附有事件映射时出现。形状、布局和实际分发依赖外部调用记录。 |
+
+按[绑定模板](../.agents/skills/kernel-microbenchmark/templates/binding.json)固定任务、调用方边界、工作负载、形状 ID 顺序及两组的代码版本、配置摘要、环境。`path` 相对绑定文件，`raw_sha256` 取 `performance gemm` 对原始对象排序键、紧凑 UTF-8 JSON 的摘要。两组记录必须独立，产物 ID 不能与正式窗口或 trace 重用。设备型号、框架及运行时与调用方一致，可给多卡调用方附一份单卡形状分析。原始文件只包含部分环境字段，仍须核对驱动、拓扑、编译器、源代码和实际计时后端。
+
+`--microbenchmark` 在 Benchmark v2 判定后追加诊断。绑定错误会阻止报告输出。局部计时不计入正式样本、预算和约束，不能代替端到端证据。训练须另验反向和梯度。下节的逐形状调用方检查独立执行。
+
 ### 算子回接的逐形状复核
 
 训练吞吐只接受 `complete_optimizer_update`，服务达标吞吐只接受 `request_window`。这两条计时边界在回放与迁移中相同。单独运行 Benchmark v2 可以检查其他计时窗口，不能把结果直接当成整机验收。
@@ -212,6 +235,7 @@ python3 -m autoresearch.workflow.transfer "$plan" "$dir/runs.json"
 | KV cache | `... kv-cache kv.json` | prefix hit 与 block utilization；不证明输出正确或请求隔离 |
 | Speculative | `... speculative-decoding speculative.json` | 包含 draft、verification 和回退全成本；输出未知为 inconclusive |
 | Kernel Fusion | `... kernel-fusion fusion.json` | 检查流量、launch、前反向和延迟。仅显式 `mode=inference` 允许跳过反向，旧记录缺少模式且跳过反向时无法确认 |
+| BF16 GEMM | `... gemm baseline.json --candidate candidate.json` | 从逐轮事件复算局部延迟、理论速率与波动，见[算子证据关联](#关联算子微基准与调用方) |
 | Graph | `... graph-execution graph.json` | 稳态提速单列。`break_even_replays` 是抵消一次 capture 的最少成功回放数，不含回退和重捕获 |
 | 量化 | `... quantization quantization.json` | 基线和候选都须达到质量阈值，并核对实际 backend、耗时和峰值字节数 |
 | MFU/HFU | `... mfu mfu-ledger.json` | 有效 token 用正整数，按 FLOPs 账本和逐设备峰值核算。未测实际 FLOPs 时保留空 HFU |

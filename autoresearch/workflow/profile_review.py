@@ -8,7 +8,7 @@ from autoresearch.common.validation import exact_fields, required_mapping, requi
 from autoresearch.performance import moe_windows
 from autoresearch.profile_analyzer.diagnosis import diagnose
 
-from .benchmark_arms import arm_identity, claim_artifact, validate_environment
+from .benchmark_arms import check_binding, claim_artifact, evidence_ids
 
 BINDING_FIELDS = {
     "version",
@@ -44,11 +44,7 @@ def review_profiles(record: dict, summary: dict, paths: list[Path]) -> dict:
     if summary.get("version") != 2:
         raise ValueError("Profile evidence requires Benchmark v2")
     arms = {arm["id"]: arm for arm in record["arms"]}
-    artifacts = {
-        row["artifact_id"]
-        for windows in summary.get("evidence", {}).values()
-        for row in windows
-    }
+    artifacts = evidence_ids(summary)
     digests = set()
     reports = {}
     for path in paths:
@@ -59,15 +55,7 @@ def review_profiles(record: dict, summary: dict, paths: list[Path]) -> dict:
         if key not in arms or key in reports:
             raise ValueError("Expected one profile per distinct benchmark arm")
         arm = arms[key]
-        environment = validate_environment(link["environment"])
-        if (
-            arm_identity(link) != arm_identity(arm)
-            or environment != arm["environment"]
-            or link["task_id"] != record["task_id"]
-            or link["workload"] != record["workload"]
-            or link["boundary"] != record["measurement"]["boundary"]
-        ):
-            raise ValueError(f"Trace binding differs from {key} benchmark contract")
+        environment = check_binding(record, arm, link, link)
         source = path.parent / required_text(link["manifest"], "manifest")
         manifest = required_mapping(read_json(source), "trace manifest")
         if json_fingerprint(manifest) != link["manifest_sha256"]:

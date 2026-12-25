@@ -738,3 +738,103 @@ def test_multi_gpu_timer_rotates_without_reducing_local_intervals(monkeypatch):
     result = benchmark_graphs(graphs, 1, 3, lambda: timeline.append(0))
     assert timeline == [0, 1, 0, 3, 0, 1, 0, 3, 0, 4, 0, 2, 0, 1, 0, 3]
     assert result == {"standard": [1, 2, 1], "symmetric": [3, 4, 3]}
+
+
+def test_microbenchmark_binding_preserves_caller_verdict_without_numpy(tmp_path):
+    from pathlib import Path
+
+    from workflow_samples import training_windows
+
+    root = Path(__file__).resolve().parents[1]
+    folder = root / ".agents/skills/kernel-microbenchmark/templates"
+    record = training_windows()
+    source = tmp_path / "benchmark.json"
+    command = [sys.executable, "-S", "-m", "autoresearch.workflow.benchmark", source]
+    for peak, decision in [(900, "accepted"), (1001, "rejected")]:
+        record["arms"][1]["raw_metrics"]["windows"][0]["log"]["records"][0][
+            "peak_bytes"
+        ] = peak
+        source.write_text(json.dumps(record))
+        plain = json.loads(subprocess.check_output(command, cwd=root))
+        summary = json.loads(
+            subprocess.check_output(
+                [*command, "--microbenchmark", folder / "binding.json"], cwd=root
+            )
+        )
+        review = summary.pop("microbenchmark")
+        assert summary == plain and summary["decision"] == decision
+        assert review["scope"] == "device_microbenchmark_only"
+        assert review["comparisons"][0]["median_speedup"] == 2
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "arm",
+        "env",
+        "digest",
+        "task",
+        "boundary",
+        "workload",
+        "case",
+        "repeat",
+        "evidence",
+        "unmatched",
+        "file",
+        "typed",
+        "version",
+    ],
+)
+def test_microbenchmark_binding_rejects_unrelated_or_reused_inputs(tmp_path, fault):
+    from pathlib import Path
+
+    from workflow_samples import training_windows
+
+    from autoresearch.common.json_io import json_fingerprint
+    from autoresearch.workflow.microbenchmark_review import review_microbenchmark
+
+    folder = (
+        Path(__file__).resolve().parents[1]
+        / ".agents/skills/kernel-microbenchmark/templates"
+    )
+    record = training_windows()
+    summary = validate(record)
+    binding = json.loads((folder / "binding.json").read_text())
+    for arm in binding["arms"]:
+        arm["path"] = str(folder / arm["path"])
+    arm = binding["arms"][1]
+    if fault == "arm":
+        arm["config_hash"] = "f" * 64
+    elif fault == "env":
+        arm["environment"]["topology"] = "other"
+    elif fault == "digest":
+        arm["raw_sha256"] = "0" * 64
+    elif fault == "task":
+        binding["task_id"] = "other"
+    elif fault == "boundary":
+        binding["boundary"] = "moe_forward"
+    elif fault == "workload":
+        binding["workload"]["model_revision"] = "other"
+    elif fault == "case":
+        binding["case_ids"] = ["other"]
+    elif fault == "repeat":
+        arm["artifact_id"] = binding["arms"][0]["artifact_id"]
+    elif fault == "evidence":
+        arm["artifact_id"] = summary["evidence"]["baseline"][0]["artifact_id"]
+    elif fault == "unmatched":
+        arm["arm_id"] = "baseline"
+    elif fault == "file":
+        for row in binding["arms"]:
+            raw = json.loads(Path(row["path"]).read_text())
+            raw["environment"]["framework"] = "other"
+            path = tmp_path / (row["arm_id"] + ".json")
+            path.write_text(json.dumps(raw))
+            row.update(path=str(path), raw_sha256=json_fingerprint(raw))
+    elif fault == "typed":
+        binding["version"] = True
+    else:
+        summary["version"] = 1
+    path = tmp_path / "binding.json"
+    path.write_text(json.dumps(binding))
+    with pytest.raises(ValueError):
+        review_microbenchmark(record, summary, path)

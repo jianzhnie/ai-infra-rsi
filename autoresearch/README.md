@@ -47,7 +47,7 @@ cases=.agents/skills/kernel-microbenchmark/templates
 python3 -m autoresearch.performance gemm "$cases/baseline.json" --candidate "$cases/candidate.json"
 ```
 
-[原始记录校验](benchmarks/evidence.py)逐工作区核查数值证据，重算逐轮最慢 rank、波动、分位数及理论速率。省略 `--candidate` 可单独读取一个记录。成对比较保留每个形状和变体的结果，同一文件不能同时充当基线和候选。
+[原始记录校验](benchmarks/evidence.py)逐工作区核查数值证据，重算逐轮最慢 rank、波动、分位数及理论速率。省略 `--candidate` 可单独读取一个记录。成对比较保留每个形状和变体的结果，同一文件不能同时充当基线和候选。用 [`--microbenchmark`](../docs/validation.md#关联算子微基准与调用方) 将局部记录和指定原始 GPU 事件附到调用方报告。
 
 以下三条命令会使用设备，第三条以单节点 8 卡为例。添加 `--output raw.json` 可保存完整记录，目标文件须尚不存在。默认打印表格，只有表格需要 pandas。查看 `--help` 无需设备或第三方库。
 
