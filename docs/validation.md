@@ -305,6 +305,40 @@ Kernel 契约至少明确数学语义、张量约束、边界行为、设备/str
 - trace 用于解释现象，采集会改变调度、同步、显存和延迟；Kernel 时间之和不等于请求延迟。
 - 根据 trace 提出假设，退出采集后用相同负载做受控 A/B，报告原始样本、波动和未覆盖范围。
 
+### 从原始 trace 复核瓶颈
+
+按[调研报告的独立验收原则](rsi-landscape.md#benchmarks)，先用已有 trace 解释观察，再用关闭 profiler 的测量检验收益。以下命令在仓库根目录运行，使用 NumPy 和合成输入，不访问设备。
+
+```bash
+traces=.agents/skills/llm-torch-profiler-analysis/templates
+bench=.agents/skills/compare-performance-runs/templates
+python3 -m autoresearch.profile_analyzer diagnose "$traces/trace-manifest.json"
+python3 -m autoresearch.profile_analyzer diagnose "$traces/trace-manifest.json" --findings-only
+python3 -m autoresearch.workflow.benchmark "$bench/benchmark-windows.json" --profile "$bench/profile-binding.json"
+```
+
+**先核对三个数字**　[原始样例](../.agents/skills/llm-torch-profiler-analysis/templates/rank0.pt.trace.json)的 ProfilerStep 长 100 µs。两段计算分别覆盖 [0, 20) 和 [5, 35)，通信覆盖 [30, 90)。所有活动的并集为 90 µs，不能把三段耗时相加当作步长。
+
+| 观察 | 结果 | 复核方法 |
+| --- | --- | --- |
+| 设备忙时 | 90 µs | 第 1、2、3 号事件的区间并集，序号从 0 开始 |
+| 观察到的最长依赖链 | 80 µs | 事件 1 和 2 被第 4、5 号 flow 端点连接。计算 20 加通信 60，中间 10 µs 的空隙单列 |
+| 链上暴露通信 | 55 µs | 通信前 5 µs 与计算重叠。其余 55 µs 仍可能包含等待其他 rank 的时间 |
+
+**输入清单**　按[清单样例](../.agents/skills/llm-torch-profiler-analysis/templates/trace-manifest.json)指定按时间递增的唯一数字步号、`world_size` 和每个 rank 的原始文件。`time_unit` 固定为 `us`，由采集方核对 `ts`、`dur` 的实际单位。每条 `traces` 记录提供全局 `rank`、唯一 `artifact_id`、相对清单所在目录的 `path` 和小写 `sha256`。对原文件运行 `sha256sum`，gzip 使用压缩文件字节。诊断跳过两级缓存，要求每个文件的 `distributedInfo.rank` 与 `world_size` 匹配、一 rank 一设备、所有请求步都有完整标记。缺失、冲突、摘要不符或本仓标记的显示副本都会使诊断失败。
+
+**判断边界**　先读 `steps[].slowest_ranks` 和 `rank_spread_us`。同一逻辑步取各 rank 本地时长最大值，保留所有并列 rank。`start_us` 和 `end_us` 只用于回查本地时间线。跨度差无法证明到达偏差，跨机时钟未经对齐时禁止直接相减。采集方仍需核实步标记是否包住完整更新、工作量是否相同，以及是否遗漏异步尾部。
+
+- `critical_path` 在当前 rank、设备和步窗内按原始 stream 串行顺序建边。跨流仅采用类别、scope 和 id 一致的唯一 s/f 对，且两端的 pid、tid、时间戳必须精确匹配一段 GPU 活动的结束与另一段的开始。CPU 发射和前反向关联不作 GPU 依赖。核对 `event_indices`、`flow_edges`、`unresolved_flows` 及 trace 生产者的 flow 语义。
+- 按窗内活动时长求一条最长链，`work_us` 是可观察工作量下界，`gap_us` 只计链首至链尾之间未归属的时间。缺流标识、同流重叠或没有 GPU 活动时返回 `unknown`。没有完整的等待、跨 rank 和主机依赖时，无法据此得到全局因果关键路径或可节省时间。
+- `bottlenecks` 只检查每步最慢 rank 的最大墙钟分项。计算、通信、拷贝按此顺序分配重叠区间，GPU 诊断仅计该分项和观察链相交的时间。主机活动与空闲重合仅提示检查提交线程。主导项并列、空闲未解释或缺少路径证据时保留未知。根据 `falsifier` 查反例，勿直接把通信时间解释成带宽瓶颈。
+- `--findings-only` 仅输出 `performance.findings` 校验过的 v1 对象。`critical_path=true` 仅指上述本地链，`shape=unknown` 表示未从 trace 推测形状。空 findings 表示未形成可路由假设，须回查完整报告。
+
+**关联正式对照**　按[绑定记录](../.agents/skills/compare-performance-runs/templates/profile-binding.json)固定任务、工作负载、正式计时边界、臂、代码版本、配置和设备环境。`manifest` 相对绑定文件解析，`manifest_sha256` 取 `diagnose` 对清单计算的摘要，按排序键紧凑 UTF-8 JSON 计算，保留数组顺序。运行时重读原文件。可重复传入 `--profile`，每臂最多一次，禁止两臂复用同一份 trace 或复用正式窗口 ID。诊断步与正式窗口独立采集，步号不必相同。
+
+`profiles` 只附加说明，不进入样本、约束、预算或接受判定。绑定不匹配时命令报错，不输出半份报告。记录一致性无法证明采集来源、实际调度或隔离性。正式收益仍按[原始窗口](#从原始窗口复算)检验，另行记录诊断开销和人工复核结论。
+
+
 ### 编译优化：先测量再选择区域
 
 固定 eager、当前编译路径和候选策略，确认真实 backend 与精度，区分冷编译、重编译、稳态墙钟和 launch 开销。选择能捕获收益的最小区域，记录 shape/调用点/no_grad 变体，不能只提高编译上限掩盖重编译增长。按影响验证 forward/backward、重计算、TP/EP 和普通 launch/CUDA Graph replay。

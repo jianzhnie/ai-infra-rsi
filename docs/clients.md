@@ -36,7 +36,7 @@ Ascend 专项使用 `python3 -m autoresearch.ascend_migration`。离线规划和
 
 [HCCL 尾延迟采集](../autoresearch/README.md#双节点-16-rank-尾延迟)另用 `python3 -m autoresearch.ascend_moe_profile collect`，依赖目标环境的 torch_npu.profiler Level1 和每个 rank 独立可写的输出目录。离线 `analyze` 只依赖标准库，需要配置、各 rank 的 metadata.json 和完整的 trace_view.json。容器生成的文件应对分析用户可读。图回放另要求 torch.npu.NPUGraph 和图内 HCCL，默认仍为 eager。 [双热点对照](../autoresearch/README.md#动态路由和同步对照)需要为两套路由保留独立图和设备缓冲。
 
-通用 PyTorch trace 分析从 `python3 -m autoresearch.profile_analyzer` 运行。离线指标和 trace 分析均依赖 `autoresearch/common/stats.py`，部署时保留整个 `autoresearch/` 目录。Kernel 归因、CUDA Graph 显示整理和 Markdown 汇总分别使用 `triage`、`compact`、`bundle` 子命令，三者只依赖 Python 标准库。查看主命令和子命令的帮助无需 NumPy。直接导入内部函数的脚本请将 `cli.analyze_path` 和 `cli.load_run` 迁到 `rank_analysis` 下的同名函数。`compact.compact_trace` 与 `compact.merge_pp_traces` 继续可用。多 rank 分析另需 NumPy。
+通用 PyTorch trace 分析从 `python3 -m autoresearch.profile_analyzer` 运行。离线指标和 trace 分析均依赖 `autoresearch/common/stats.py`，部署时保留整个 `autoresearch/` 目录。Kernel 归因、CUDA Graph 显示整理和 Markdown 汇总分别使用 `triage`、`compact`、`bundle` 子命令，三者只依赖 Python 标准库。查看主命令和子命令的帮助无需 NumPy。直接导入内部函数的脚本请将 `cli.analyze_path` 和 `cli.load_run` 迁到 `rank_analysis` 下的同名函数。`compact.compact_trace` 与 `compact.merge_pp_traces` 继续可用。多 rank 分析和 `diagnose` 需要 NumPy。使用 `workflow.benchmark --profile` 时保留完整的 `autoresearch/`，以及 `llm-torch-profiler-analysis/templates/` 和 `compare-performance-runs/templates/` 之间的相对位置。独立基准和命令帮助仍只依赖标准库。参见[诊断与绑定示例](validation.md#从原始-trace-复核瓶颈)。
 
 更新工具时一并部署新增的步时、报告和泳道模块。原有 `decompose.Rank`、`decompose.v1_compat`、`report` 报告函数和 `rank_analysis.run_json` 入口保留。分析缓存键新增 Kernel 和空闲间隔的保留上限，首次使用会重建旧分析缓存。原始 trace 和解析缓存无需删除。
 

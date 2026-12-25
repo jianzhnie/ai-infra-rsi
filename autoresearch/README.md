@@ -158,7 +158,7 @@ python3 -m autoresearch.performance rl-iteration iterations.json
 
 `python3 -m autoresearch.profile_analyzer --help` 可在标准库环境中查看。实际运行 rank 分析需安装 `.[profiler]`。生成数值报告、显示副本或 Markdown 汇总时，输出不能与输入指向同一文件，包括符号链接和硬链接。汇总命令可以替换已有的独立报告。
 
-Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JSON 和 gzip。自动识别框架时优先使用服务配置和路径提示，再检查选中的 trace。`server_args.json` 使用公共 JSON 读取器，要求为没有重复键和非有限数值的对象。Triage 支持裸事件列表，跳过时间戳无效或时长非正、非有限的事件。
+Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JSON 和 gzip。自动识别框架时优先使用服务配置和路径提示，再检查选中的 trace。`server_args.json` 使用公共 JSON 读取器，要求为没有重复键和非有限数值的对象。Triage 支持裸事件列表。文件含重复键或非有限 JSON 数字时拒绝解析，事件筛选会跳过非法时间戳或非正时长。
 
 - 查看 Kernel 的调用位置、重叠与融合机会时，使用 `triage`。它只依赖 Python 标准库，默认按阶段选择 trace。双文件模式用 mapping 还原调用位置，用 formal 计算重叠。
 - 查看完整 step 中的计算、通信、空闲和跨 rank 差异时，使用默认的 overview 或 rank 子命令。这里按时间区间归并，多个并发 Kernel 的耗时之和可能超过实际经过时间。
@@ -171,6 +171,8 @@ python3 -m autoresearch.profile_analyzer bundle --analysis-file analysis.txt -o 
 python3 -m autoresearch.profile_analyzer compact trace.json.gz -o view.json.gz
 python3 -m autoresearch.profile_analyzer triage --mapping-input mapping.json --formal-input formal.json
 ```
+
+使用 `diagnose` 从[原始清单](../.agents/skills/llm-torch-profiler-analysis/templates/trace-manifest.json)复核依赖与瓶颈。[critical_path.py](profile_analyzer/critical_path.py) 计算单步 GPU 依赖链，[bottlenecks.py](profile_analyzer/bottlenecks.py) 根据墙钟分项提出可反驳的假设。[profile_review.py](workflow/profile_review.py) 仅在 `workflow.benchmark --profile` 下把原始诊断附到已判定的对照上。输入、命令及手算见[验证指南](../docs/validation.md#从原始-trace-复核瓶颈)。
 
 多 rank 分析需要 NumPy。默认使用标准库流式解析，确保即使安装了 orjson 也会检查重复字段和非有限值。
 

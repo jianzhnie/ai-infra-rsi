@@ -13,6 +13,12 @@ python3 -m autoresearch.profile_analyzer triage --mapping-input <mapping-trace> 
 
 输出 Kernel、重叠机会与融合模式三张表；默认过滤阈值为累计 GPU 时间占比 1%。表格上限可用 --kernel-table-limit 和 --overlap-table-limit 设置，0 表示不限制数量。
 
+## 从窗口到依赖
+
+用[原始 trace 核查示例](../../../../docs/validation.md#从原始-trace-复核瓶颈)练习区分设备忙时、最长观察链和暴露时间。先检查 `coverage.aligned_steps`。当各 rank 选到不同主步、world_size 冲突或有重复 rank 文件时，`aggregate_blocked` 为真，跨 rank 通信、流水线与阶段汇总不再混算。先选择共同的 `--step` 并核对文件，再用 `diagnose` 复算。
+
+按 `critical_path.event_indices` 定位原始数组，核对 `flow_edges` 对应的发射与接收标记。未知流、缺失依赖和图回放重排都应单独说明。多次调用共享同一 External id 时不把完整 FLOPs 重复分配给各个 Kernel。跨窗事件只计窗内时间，不据截断时间计算完整工作量的速率。
+
 ## 核对同一步的逐 rank 报告
 
 以下命令需要 NumPy。示例假定原始文件位于 `traces/`，包含 rank 0 的 `ProfilerStep#5`。
