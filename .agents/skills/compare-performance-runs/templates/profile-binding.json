@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "task_id": "synthetic-v2",
+  "arm_id": "baseline",
+  "boundary": "complete_optimizer_update",
+  "workload": {
+    "model_revision": "synthetic-model",
+    "dataset_revision": "synthetic-data",
+    "tokenizer_revision": "synthetic-tokenizer",
+    "semantics_hash": "synthetic-semantics",
+    "batch_and_sequence": "synthetic-shape"
+  },
+  "code_revision": "same-code",
+  "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "environment": {
+    "device": "synthetic",
+    "device_count": 1,
+    "topology": "single",
+    "driver": "n/a",
+    "runtime": "n/a",
+    "compiler": "n/a",
+    "framework": "n/a"
+  },
+  "manifest": "../../llm-torch-profiler-analysis/templates/trace-manifest.json",
+  "manifest_sha256": "578a5e925f1955eaeaf381970aac67e6e528c166f7ce9a86e5f4b470f7a3c03a"
+}

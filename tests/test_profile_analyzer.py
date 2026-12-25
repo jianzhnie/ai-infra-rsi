@@ -853,7 +853,10 @@ def test_diagnose_gzip_tied_slow_ranks_and_clipped_edges(tmp_path):
     (tmp_path / row["path"]).write_bytes(blob)
     first = diagnose(spec, tmp_path)
     spec["traces"].reverse()
-    assert diagnose(spec, tmp_path) == first
+    reordered = diagnose(spec, tmp_path)
+    # Manifests cover array order. Normalized analysis is independent of it.
+    assert reordered.pop("manifest_sha256") != first.pop("manifest_sha256")
+    assert reordered == first
     step = first["steps"][0]
     assert step["slowest_ranks"] == [0, 1]
     for result in step["ranks"]:
@@ -938,3 +941,118 @@ def test_equal_wall_buckets_do_not_break_ties_by_event_order(tmp_path):
     result = diagnose(manifest_for(tmp_path, [rows]), tmp_path)
     assert result["steps"][0]["bottlenecks"][0]["reason"] == "tied_wall_buckets"
     assert not result["findings"]["findings"]
+
+
+def test_bound_diagnosis_cannot_change_benchmark_or_replace_windows(tmp_path):
+    folder = ROOT / ".agents/skills/compare-performance-runs/templates"
+    cmd = [sys.executable, "-m", "autoresearch.workflow.benchmark"]
+    for peak, expected in ((900, "accepted"), (1001, "rejected")):
+        record = json.loads((folder / "benchmark-windows.json").read_text())
+        record["arms"][0]["raw_metrics"]["windows"][0]["log"]["records"][0][
+            "peak_bytes"
+        ] = peak
+        path = tmp_path / "benchmark.json"
+        path.write_text(json.dumps(record))
+        plain = json.loads(subprocess.check_output([*cmd, path], cwd=ROOT))
+        report = json.loads(
+            subprocess.check_output(
+                [*cmd, path, "--profile", folder / "profile-binding.json"], cwd=ROOT
+            )
+        )
+        diagnosis = report.pop("profiles")["baseline"]
+        assert report == plain and report["decision"] == expected
+        assert diagnosis["findings"]["findings"][0]["duration_us"] == 55
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "arm",
+        "workload",
+        "config",
+        "environment",
+        "artifact_id",
+        "digest",
+        "world",
+        "boundary",
+        "repeat",
+        "formal",
+    ],
+)
+def test_profile_binding_rejects_stale_or_reused_evidence(
+    tmp_path, monkeypatch, capsys, fault
+):
+    from autoresearch.workflow import benchmark
+
+    folder = ROOT / ".agents/skills/compare-performance-runs/templates"
+    data = json.loads((folder / "benchmark-windows.json").read_text())
+    link = json.loads((folder / "profile-binding.json").read_text())
+    link["manifest"] = str(folder / link["manifest"])
+    if fault == "arm":
+        link["arm_id"] = "candidate"
+    elif fault == "workload":
+        link["workload"]["dataset_revision"] = "other"
+    elif fault == "config":
+        link["config_hash"] = "f" * 64
+    elif fault == "environment":
+        link["environment"]["device_count"] = True
+    elif fault == "artifact_id":
+        data["arms"][0]["raw_metrics"]["windows"][0]["artifact_id"] = (
+            "synthetic-trace-rank0"
+        )
+    elif fault == "digest":
+        link["manifest_sha256"] = "b" * 64
+    elif fault == "world":
+        link["environment"]["device_count"] = 2
+        for arm in data["arms"]:
+            arm["environment"]["device_count"] = 2
+            for window in arm["raw_metrics"]["windows"]:
+                window["log"]["world_size"] = 2
+                rows = window["log"]["records"]
+                rows.append(rows[0] | {"rank": 1})
+    elif fault == "boundary":
+        link["boundary"] = "isolated_kernel"
+    elif fault == "formal":
+        data["measurement"]["profiler_enabled"] = True
+    record = tmp_path / "record.json"
+    profile = tmp_path / "profile.json"
+    record.write_text(json.dumps(data))
+    profile.write_text(json.dumps(link))
+    args = ["--profile", str(profile)]
+    monkeypatch.setattr(
+        sys,
+        "argv",
+        ["benchmark", str(record), *args, *(args if fault == "repeat" else [])],
+    )
+    with pytest.raises(SystemExit) as error:
+        benchmark.main()
+    assert error.value.code == 1
+    captured = capsys.readouterr()
+    assert not captured.out and "Invalid benchmark" in captured.err
+
+
+def test_distinct_arm_labels_cannot_recycle_identical_trace_bytes(tmp_path):
+    from autoresearch.common.json_io import json_fingerprint, read_json
+    from autoresearch.workflow.benchmark import validate
+    from autoresearch.workflow.profile_review import review_profiles
+
+    folder = ROOT / ".agents/skills/compare-performance-runs/templates"
+    record = read_json(folder / "benchmark-windows.json")
+    initial = folder / "profile-binding.json"
+    candidate = read_json(initial)
+    source = folder / candidate["manifest"]
+    manifest = read_json(source)
+    row = manifest["traces"][0]
+    row["path"] = str(source.parent / row["path"])
+    row["artifact_id"] = "new-label"
+    candidate.update(
+        arm_id="candidate",
+        config_hash=record["arms"][1]["config_hash"],
+        manifest="other.json",
+        manifest_sha256=json_fingerprint(manifest),
+    )
+    (tmp_path / "other.json").write_text(json.dumps(manifest))
+    alternate = tmp_path / "candidate.json"
+    alternate.write_text(json.dumps(candidate))
+    with pytest.raises(ValueError, match="Reused raw trace"):
+        review_profiles(record, validate(record), [initial, alternate])

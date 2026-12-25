@@ -258,11 +258,23 @@ def main() -> None:
         prog="python3 -m autoresearch.workflow.benchmark", description=__doc__
     )
     parser.add_argument("report", type=Path)
+    parser.add_argument(
+        "--profile",
+        action="append",
+        type=Path,
+        metavar="BINDING",
+        help="Attach independently verified diagnostic traces after scoring (one per arm)",
+    )
     args = parser.parse_args()
     try:
-        result = validate(read_json(args.report))
+        record = read_json(args.report)
+        result = validate(record)
+        if args.profile:
+            from .profile_review import review_profiles
+
+            result["profiles"] = review_profiles(record, result, args.profile)
         print_json(result)
-    except (OSError, ValueError, OverflowError) as error:
+    except (OSError, ValueError, OverflowError, EOFError) as error:
         parser.exit(1, f"Invalid benchmark: {error}\n")
 
 

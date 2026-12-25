@@ -3,6 +3,7 @@
 import hashlib
 from pathlib import Path
 
+from autoresearch.common.json_io import json_fingerprint
 from autoresearch.common.validation import (
     exact_fields,
     nonnegative_integer,
@@ -116,6 +117,7 @@ def diagnose(manifest: dict, root: Path) -> dict:
     return {
         "schema": "profile_analyzer/diagnosis-v1",
         "scope": "profiled_steps_only",
+        "manifest_sha256": json_fingerprint(manifest),
         "findings": validate_findings({"version": 1, "findings": findings}),
         "traces": [
             {k: s[k] for k in ("rank", "artifact_id", "sha256")} for s in sources
