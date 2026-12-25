@@ -158,6 +158,8 @@ Kernel 契约至少明确数学语义、张量约束、边界行为、设备/str
 
 ### 本仓离线工具
 
+对照逐 rank 报告时先检查 `coverage.errors`、`duplicates_skipped` 和 `primary.window`，再核对 `primary.conservation.ok`。时间守恒仅说明分项与选中窗口一致，不能证明窗口覆盖完整更新。缺少步骤标注时，GPU 活动跨度可能漏掉首尾等待。
+
 - [autoresearch](../autoresearch/README.md)：逐 rank 计算、通信、Host、内存和流水线分析。
 - [LLM profiler Skill](../.agents/skills/llm-torch-profiler-analysis/SKILL.md)：Kernel 归属、重叠与融合线索。
 - [CUDA Graph trace 整理](../.agents/skills/llm-torch-profiler-analysis/references/cuda-graph-trace.md)：生成显示副本，不改变原始证据。

@@ -7,7 +7,7 @@ python3 -m autoresearch.profile_analyzer compact input.json.gz -o view.json.gz
 python3 -m autoresearch.profile_analyzer compact trace_directory --merge-pp-ranks -o merged.json.gz
 ```
 
-输入为 PyTorch Chrome trace JSON 对象（含 `traceEvents`），支持 `.json`/`.json.gz`。GPU slice 需有合法 `pid/tid/ts/dur/args.stream`，原始 `tid` 应等于 stream；不兼容格式应报告，不能靠修改原 trace 伪造。
+输入为 PyTorch Chrome trace JSON 对象（含 `traceEvents`），支持 `.json`/`.json.gz`。GPU slice 需有合法 `pid/tid/ts/dur/args.stream`，原始 `tid` 应等于 stream；开始时间、时长和结束时间均须有限，时长须非负。不兼容格式应报告，不能靠修改原 trace 伪造。
 
 单 rank 重新分配显示用 `tid`/`args.stream`，保留 GPU slice 的名称、pid、时间戳、时长和其他参数；也会整理 annotation、metadata 和 flow。脚本验证 slice 不变和每个显示泳道不重叠，输出 JSON 摘要。原 trace 用于正式分析，生成副本只用于阅读：显示泳道不是运行时真实 stream。
 

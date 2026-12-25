@@ -13,6 +13,23 @@ python3 -m autoresearch.profile_analyzer triage --mapping-input <mapping-trace> 
 
 输出 Kernel、重叠机会与融合模式三张表；默认过滤阈值为累计 GPU 时间占比 1%。表格上限可用 --kernel-table-limit 和 --overlap-table-limit 设置，0 表示不限制数量。
 
+## 核对同一步的逐 rank 报告
+
+以下命令需要 NumPy。示例假定原始文件位于 `traces/`，包含 rank 0 的 `ProfilerStep#5`。
+
+```bash
+python3 -m autoresearch.profile_analyzer overview --profile-dir traces --step 5 --json
+python3 -m autoresearch.profile_analyzer phases 0 --profile-dir traces --step 5 --json
+python3 -m autoresearch.profile_analyzer gaps 0 --profile-dir traces --step 5 --top 10
+python3 -m autoresearch.profile_analyzer kernels --profile-dir traces --step 5 --top-n 40
+```
+
+1. 从 `coverage` 核对步号、窗口来源和错误文件。同一 rank 有多份文件时，失败记录保留在 `errors`，重复有效文件列入顶层 `duplicates_skipped`。
+2. 先检查 `primary.conservation.ok`。用 `buckets_us` 的计算、暴露通信、暴露拷贝、主机空闲总计、未归因空闲和细粒度空闲核对窗口时长。不要再加一次主机子项。并发流的 `sum_us` 会重复计算重叠时间。
+3. 比较运行时使用 `python3 -m autoresearch.profile_analyzer diff traces-a traces-b` 检查匹配数、未匹配数和角色坐标。文本输出说明配对依据，JSON 输出保留两份报告。缺失 rank 或回退到全局 rank 时先复核映射。
+
+## 汇总归因报告
+
 案例事实见 [统一目录](fuse-overlap-catalog.md)，仅查 overlap 时使用 [专题索引](overlap-catalog.md)。模式匹配不证明数据依赖允许并行、模型结果不变或端到端加速。用独立数值测试和受控 benchmark 验证候选。
 
 `bundle` 可替换已有的独立汇总文件，不能覆盖输入报告或其链接别名。[CUDA Graph 整理参考](cuda-graph-trace.md) 只生成显示副本，原始 trace 仍是分析依据。

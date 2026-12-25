@@ -140,7 +140,10 @@ python3 -m autoresearch.performance rl-iteration iterations.json
 | 维护内容 | 代码位置 |
 | --- | --- |
 | 命令参数和 rank 分析 | [cli.py](profile_analyzer/cli.py) 解析参数，[rank_analysis.py](profile_analyzer/rank_analysis.py) 在运行时加载 NumPy，管理并行解析、缓存和报告 |
-| CUDA Graph 显示副本 | [compact.py](profile_analyzer/compact.py) 负责文件与 rank 合并，[replay_lanes.py](profile_analyzer/replay_lanes.py) 分配泳道并校验切片，[pipeline_flows.py](profile_analyzer/pipeline_flows.py) 关联流水线依赖 |
+| 逐 rank 步时分解 | [decompose.py](profile_analyzer/decompose.py) 组织窗口，[gpu_activity.py](profile_analyzer/gpu_activity.py) 核算 GPU 重叠与独占时间，[step_phases.py](profile_analyzer/step_phases.py) 统一阶段优先级，[host_idle.py](profile_analyzer/host_idle.py) 归因主机空闲 |
+| 跨 rank 汇总与兼容指标 | [run_metrics.py](profile_analyzer/run_metrics.py) 统计覆盖、通信和 rank 配对，[legacy_metrics.py](profile_analyzer/legacy_metrics.py) 保留 v1 指标口径 |
+| 输出格式 | [overview.py](profile_analyzer/overview.py) 构建摘要，[report.py](profile_analyzer/report.py) 和 [rank_report.py](profile_analyzer/rank_report.py) 渲染跨 rank 和单 rank 文本，[json_report.py](profile_analyzer/json_report.py) 管理 JSON 层级和序列化 |
+| CUDA Graph 显示副本 | [compact.py](profile_analyzer/compact.py) 负责文件与 rank 合并，[lane_packing.py](profile_analyzer/lane_packing.py) 分配泳道，[replay_annotations.py](profile_analyzer/replay_annotations.py) 合并标注，[replay_lanes.py](profile_analyzer/replay_lanes.py) 重映射事件并校验切片，[pipeline_flows.py](profile_analyzer/pipeline_flows.py) 关联流水线依赖 |
 | Trace 文件识别、流式 JSON 解析与事件列表校验 | [trace_io.py](profile_analyzer/trace_io.py) |
 | Trace 文件、TP rank、阶段和服务配置发现 | [triage/discovery.py](profile_analyzer/triage/discovery.py) |
 | 服务框架识别与名称、源码路径归一化 | [triage/frameworks.py](profile_analyzer/triage/frameworks.py)、[triage/normalization.py](profile_analyzer/triage/normalization.py) |
@@ -156,6 +159,8 @@ Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JS
 
 - 查看 Kernel 的调用位置、重叠与融合机会时，使用 `triage`。它只依赖 Python 标准库，默认按阶段选择 trace。双文件模式用 mapping 还原调用位置，用 formal 计算重叠。
 - 查看完整 step 中的计算、通信、空闲和跨 rank 差异时，使用默认的 overview 或 rank 子命令。这里按时间区间归并，多个并发 Kernel 的耗时之和可能超过实际经过时间。
+
+`overview --json` 保留 `profile_analyzer/v2.2` schema，先输出 `summary`，默认每个 rank 最多显示 5 个空闲间隔和 10 个 Kernel。`--json-full` 包含保留的完整明细，`--quick --json` 仅含摘要及版本、路径和明细级别。更改 Kernel 或空闲间隔的保留上限会重新计算分析结果，可复用解析缓存。逐步核对方法见[离线工作流](../.agents/skills/llm-torch-profiler-analysis/references/offline-analysis-workflow.md)。
 
 ```bash
 python3 -m autoresearch.profile_analyzer triage --input trace.json.gz > analysis.txt
