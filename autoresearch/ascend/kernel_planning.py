@@ -2,10 +2,10 @@
 
 import time
 
-from autoresearch.common.validation import required_text
+from autoresearch.common.stats import relative_spread, summarize_samples
+from autoresearch.common.validation import finite_number, required_identifier
 
-from .inputs import count
-from .measurements import typical
+from .inputs import count, vector
 
 
 def grid(elements, tile, cores):
@@ -29,7 +29,17 @@ def tiling(
 
 
 def benchmark_candidates(
-    names, *, build, verify, synchronize, memory, budget, max_bytes, warmup=3, repeat=10
+    names,
+    *,
+    build,
+    verify,
+    synchronize,
+    memory,
+    budget,
+    max_bytes,
+    warmup=3,
+    repeat=10,
+    max_relative_spread=None,
 ):
     """Run trusted target callbacks. Never import a runner from a JSON input."""
     if (
@@ -43,8 +53,10 @@ def benchmark_candidates(
     count(warmup, True)
     if count(repeat) < 3:
         raise ValueError("need at least three measurements")
+    if max_relative_spread is not None:
+        finite_number(max_relative_spread, "max_relative_spread", allow_zero=True)
     for name in names:
-        required_text(name, "name")
+        required_identifier(name, "name")
     samples = []
     for name in names:
         fn = build(name)
@@ -69,25 +81,37 @@ def benchmark_candidates(
                 del output
             row["peak_bytes"] = count(memory.peak(), True)
         del fn
-    return {"candidates": samples, "budget": budget, "max_bytes": max_bytes}
+    record = {"candidates": samples, "budget": budget, "max_bytes": max_bytes}
+    if max_relative_spread is not None:
+        record["max_relative_spread"] = max_relative_spread
+    return record
 
 
-def tune(budget, max_bytes, candidates):
+def tune(budget, max_bytes, candidates, max_relative_spread=None):
     count(max_bytes)
+    spreads = {}
+    if max_relative_spread is not None:
+        finite_number(max_relative_spread, "max_relative_spread", allow_zero=True)
     if len(candidates) > count(budget):
         raise ValueError("trial budget exceeded")
     ranking = []
     seen = set()
     for row in candidates:
-        name = required_text(row["name"], "name")
+        name = required_identifier(row["name"], "name")
         if name in seen or type(row["correct"]) is not bool:
             raise ValueError("duplicate trial or invalid correctness")
         seen.add(name)
         if row["correct"] and count(row["peak_bytes"], True) <= max_bytes:
-            ranking.append((typical(row["ms"]), name))
+            stats = summarize_samples(vector(row["ms"]), "latency", allow_zero=False)
+            if max_relative_spread is not None:
+                spreads[name] = relative_spread(stats)
+                if spreads[name] > max_relative_spread:
+                    continue
+            ranking.append((stats["median"], name))
     ranking.sort()
     return {
         "status": "passed" if ranking else "failed",
         "ranking": ranking,
+        **({"relative_spread": spreads} if max_relative_spread is not None else {}),
         "rejected": sorted(seen - {n for _, n in ranking}),
     }

@@ -1,8 +1,10 @@
 """Interval overlap and paired regression checks."""
 
-from statistics import median
-
-from autoresearch.common.stats import occupied_duration
+from autoresearch.common.stats import (
+    occupied_duration,
+    relative_delta,
+    summarize_samples,
+)
 from autoresearch.common.validation import finite_number, finite_value
 
 from .inputs import vector
@@ -32,15 +34,15 @@ def profile(ranks, unit):
 
 
 def typical(values):
-    data = vector(values)
-    if len(data) < 3 or min(data) <= 0:
-        raise ValueError("need at least three positive samples")
-    return median(data)
+    return summarize_samples(vector(values), "latency", allow_zero=False)["median"]
 
 
 def regression(baseline, candidate, direction, max_regression_pct):
     before, after = typical(baseline), typical(candidate)
-    loss = {"lower": 1, "higher": -1}[direction] * (after - before) * 100 / before
+    if direction not in ("lower", "higher"):
+        raise ValueError("direction must be lower or higher")
+    left, right = (after, before) if direction == "lower" else (before, after)
+    loss = relative_delta(left, right, before, percent=True)
     limit = finite_number(max_regression_pct, "limit", allow_zero=True)
     return {
         "status": "failed" if loss > limit else "passed",

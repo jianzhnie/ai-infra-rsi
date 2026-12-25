@@ -3,6 +3,7 @@
 """Scalar statistics shared by offline records and profiler reports."""
 
 import math
+from decimal import Decimal
 from typing import TypedDict
 
 from .validation import finite_number, finite_value, require_list_size
@@ -11,6 +12,18 @@ from .validation import finite_number, finite_value, require_list_size
 def ratio(part: float, whole: float, *, zero: float | None = None) -> float | None:
     """Keep an undefined ratio distinct from a measured zero unless specified."""
     return part / whole if whole else zero
+
+
+def relative_delta(
+    left: float, right: float, base: float, *, percent: bool = False
+) -> float | None:
+    """Subtract decimal readings before division so e.g. 1.1 - 1 meets a 10% limit."""
+    if not base:
+        return None
+    delta = Decimal(str(left)) - Decimal(str(right))
+    if percent:
+        delta *= 100
+    return finite_value(float(delta / Decimal(str(base))), "relative change")
 
 
 def pct(part: float, whole: float) -> float:
@@ -56,14 +69,16 @@ def summarize_samples(
     median = ordered[middle]
     if count % 2 == 0:
         left, right = ordered[middle - 1], median
-        total = left + right
-        # Adding two large floats can overflow even when their mean is finite.
-        median = (
-            left / 2 + right / 2
-            if isinstance(total, float) and math.isinf(total)
-            else total / 2
-        )
+        # Average decimal readings without overflow or crossing an exact gate
+        # through rounding the intermediate sum (e.g. 1.1 and 1.3).
+        median = float((Decimal(str(left)) + Decimal(str(right))) / 2)
     return {"median": median, "min": ordered[0], "max": ordered[-1], "count": count}
+
+
+def relative_spread(summary: SampleStatistics) -> float | None:
+    if summary["median"] == 0:
+        return 0.0 if summary["max"] == 0 else None
+    return relative_delta(summary["max"], summary["min"], summary["median"])
 
 
 def merged_intervals(intervals: list[list[float]]) -> list[list[float]]:

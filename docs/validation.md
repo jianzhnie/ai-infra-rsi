@@ -35,6 +35,8 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 
 环境 hash 只表示字段一致，不证明环境真实。吞吐跨窗口用 `sum(work)/sum(time)`，请求延迟分位数从原始请求计算，不能平均多个 P99。
 
+迁移工具 `performance-regression` 仍按百分数接受恰好等于上限的退化。旧报告若因浮点边界的修正与离线复算不一致，保留原件并用原始配置重新生成离线结果。`migration-report` 中每个用例须提供独立结果文件。算子调优可按[稳定性规则](../.agents/skills/kernel-autotuning/references/guide.md)设置波动上限。
+
 ### 从原始窗口复算
 
 优先使用[原始窗口样例](../.agents/skills/compare-performance-runs/templates/benchmark-windows.json)检查从采集到判定的过程。以下命令只读取合成记录。样例中两组各三次，基线中位数为 100 tokens/s，候选约为 111.11 tokens/s。任一窗口的峰值改为 1001 字节就会超过双方共用的 1000 字节上限。

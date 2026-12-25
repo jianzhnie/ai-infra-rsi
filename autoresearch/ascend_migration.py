@@ -33,6 +33,7 @@ def report(revision, required, results):
         raise ValueError("invalid acceptance scope")
     checks = []
     seen = set()
+    files = {}
     for item in required:
         digest = None
         config = None
@@ -62,7 +63,13 @@ def report(revision, required, results):
             "reason": "missing evidence",
         }
         if case in results:
-            row = read_json(Path(required_text(results[case], "evidence")))
+            receipt = Path(required_text(results[case], "evidence"))
+            info = receipt.stat()
+            identity = (info.st_dev, info.st_ino)
+            if identity in files:
+                raise ValueError(f"{case}: reused evidence from {files[identity]}")
+            files[identity] = case
+            row = read_json(receipt)
             if (
                 not isinstance(row, dict)
                 or row.get("skill") != name

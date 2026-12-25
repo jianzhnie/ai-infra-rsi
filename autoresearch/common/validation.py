@@ -23,6 +23,14 @@ def required_text(value: object, label: str) -> str:
     return value
 
 
+def required_identifier(value: object, label: str) -> str:
+    """Reject padding instead of silently changing the identity in a receipt."""
+    identifier = required_text(value, label)
+    if identifier != identifier.strip():
+        raise ValueError(f"Unexpected whitespace in {label}")
+    return identifier
+
+
 def required_mapping(value: object, label: str) -> dict:
     if not isinstance(value, dict):
         raise ValueError(f"{label} must be an object")
@@ -87,9 +95,7 @@ def unique_records(
 
 def unique_identifiers(values: list, label: str) -> set[str]:
     require_list_size(values, label, 1)
-    ids = {required_text(item, label) for item in values}
-    if any(item != item.strip() for item in ids):
-        raise ValueError(f"Unexpected whitespace in {label}")
+    ids = {required_identifier(item, label) for item in values}
     if len(ids) != len(values):
         raise ValueError(f"Duplicate {label}")
     return ids

@@ -1218,3 +1218,83 @@ def test_formal_rotate_resets_after_each_odd_length_window():
     assert shifted["p99_ms"] == pytest.approx(5.94)
     assert shifted["slowest_step"] == 3 and shifted["slowest_ranks"] == [0, 1, 2, 3]
     assert stats["p99_ms"] == pytest.approx(5.95)
+
+
+@pytest.mark.parametrize("alias", ["same", "symlink", "hardlink"])
+def test_pinned_cases_cannot_share_one_receipt(tmp_path, alias):
+    skill = "kernel-correctness"
+    case = config(skill)
+    original = tmp_path / "case.json"
+    original.write_text(json.dumps(case))
+    evidence = tmp_path / "result.json"
+    evidence.write_text(json.dumps(m.run(skill, case)))
+    other = tmp_path / "second.json"
+    if alias == "same":
+        other = evidence
+    elif alias == "symlink":
+        other.symlink_to(evidence)
+    else:
+        other.hardlink_to(evidence)
+    checks = [
+        {"id": key, "skill": skill, "config": str(original)} for key in ("a", "b")
+    ]
+    with pytest.raises(ValueError, match="reused evidence"):
+        m.report(case["revision"], checks, {"a": str(evidence), "b": str(other)})
+
+
+@pytest.mark.parametrize(
+    ("direction", "value", "limit"),
+    [("lower", 1.1, 10), ("higher", 0.7, 30), ("lower", 1.07, 7)],
+)
+def test_migration_regression_includes_decimal_limit(direction, value, limit):
+    result = m.regression([1] * 3, [value] * 3, direction, limit)
+    assert result["status"] == "passed"
+    assert result["regression_pct"] == limit
+    assert (
+        m.regression([1] * 3, [value] * 3, direction, limit - 0.00001)["status"]
+        == "failed"
+    )
+
+
+def test_tuning_optional_spread_gate_is_recomputed_in_migration_report(tmp_path):
+    task = "kernel-autotuning"
+    case = config(task)
+    stable, noisy = case["candidates"]
+    stable.update(ms=[1.14, 1.2, 1.26])
+    noisy.update(ms=[0.1, 0.1, 5], correct=True)
+    assert m.run(task, case)["ranking"][0][1] == noisy["name"]
+    case["max_relative_spread"] = 0.1
+    result = m.run(task, case)
+    assert result["ranking"] == [(1.2, stable["name"])]
+    assert result["rejected"] == [noisy["name"]]
+    assert result["relative_spread"][stable["name"]] == 0.1
+    assert result["relative_spread"][noisy["name"]] == 49
+    original, receipt = tmp_path / "input", tmp_path / "result"
+    original.write_text(json.dumps(case))
+    checks = [{"id": "tune", "skill": task, "config": str(original)}]
+    receipt.write_text(json.dumps(result))
+    assert (
+        m.report(case["revision"], checks, {"tune": str(receipt)})["status"] == "passed"
+    )
+    result["relative_spread"][noisy["name"]] = 0
+    receipt.write_text(json.dumps(result))
+    with pytest.raises(ValueError, match="offline replay"):
+        m.report(case["revision"], checks, {"tune": str(receipt)})
+
+
+@pytest.mark.parametrize("limit", [True, -1, float("inf")])
+def test_bad_spread_limit_is_rejected_before_callbacks(limit):
+    def unexpected(*args):
+        pytest.fail("invalid planning must not build a candidate")
+
+    with pytest.raises(ValueError, match="max_relative_spread"):
+        m.benchmark_candidates(
+            ["x"],
+            build=unexpected,
+            verify=unexpected,
+            synchronize=unexpected,
+            memory=None,
+            budget=1,
+            max_bytes=3,
+            max_relative_spread=limit,
+        )

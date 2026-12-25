@@ -1,7 +1,11 @@
 """Replay BF16 GEMM timing intervals and numerical witnesses without device libraries."""
 
 from autoresearch.common.json_io import json_fingerprint
-from autoresearch.common.stats import sorted_percentile, summarize_samples
+from autoresearch.common.stats import (
+    relative_spread,
+    sorted_percentile,
+    summarize_samples,
+)
 from autoresearch.common.validation import (
     exact_fields,
     finite_number,
@@ -98,9 +102,7 @@ def _variant(variant, case, world, rows, calls):
         p90=sorted_percentile(ordered, 0.90), p99=sorted_percentile(ordered, 0.99)
     )
     us = summary["median"]
-    summary["relative_spread"] = finite_number(
-        (ordered[-1] - ordered[0]) / us, "relative spread", allow_zero=True
-    )
+    summary["relative_spread"] = relative_spread(summary)
     m, n, k = case["m"], case["n"], case["k_per_rank"] * world
     result = {
         "name": variant["name"],
