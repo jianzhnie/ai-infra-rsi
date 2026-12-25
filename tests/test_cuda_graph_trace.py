@@ -26,6 +26,27 @@ from autoresearch.profile_analyzer.compact import compact_trace, merge_pp_traces
 
 
 class TestCompactCudaGraphTrace(unittest.TestCase):
+    def test_display_lanes_are_local_to_process_and_group(self) -> None:
+        events = [
+            self._kernel("matmul", stream=1, timestamp=1, duration=4),
+            self._kernel("softmax", stream=2, timestamp=2, duration=2),
+            self._kernel("matmul", stream=3, timestamp=5),
+            self._kernel("matmul", stream=1, timestamp=2) | {"pid": 1},
+        ]
+        original = json.dumps(events)
+        trace, summary = compact_trace({"traceEvents": events})
+        self.assertEqual(json.dumps(events), original)
+        self.assertEqual(summary["lanes_by_group"], {"compute": 3})
+        labels = [
+            (e["pid"], e["args"]["name"])
+            for e in trace["traceEvents"]
+            if e.get("name") == "thread_name"
+        ]
+        self.assertEqual(labels, [(0, "Compute 1"), (0, "Compute 2"), (1, "Compute")])
+        kernels = [e for e in trace["traceEvents"] if e.get("cat") == "kernel"]
+        self.assertEqual(kernels[0]["tid"], kernels[2]["tid"])
+        self.assertTrue(all(e["tid"] == e["args"]["stream"] for e in kernels))
+
     def test_gpu_dependency_starts_at_source_end(self) -> None:
         for source_timestamp in (12.0, math.nextafter(12.0, math.inf)):
             with self.subTest(source_timestamp=source_timestamp):
@@ -783,8 +804,27 @@ class TestTraceCli(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertEqual(source.read_bytes(), original)
 
+    def test_malformed_gpu_slice_is_a_cli_error(self) -> None:
+        kernel = TestCompactCudaGraphTrace._kernel("compute", stream=1, timestamp=1)
+        with tempfile.TemporaryDirectory() as folder:
+            source = Path(folder) / "input.json"
+            output = Path(folder) / "view.json"
+            for update in ({"args": None}, {"dur": []}, {"ts": 1e308, "dur": 1e308}):
+                with self.subTest(update=update):
+                    source.write_text(json.dumps({"traceEvents": [kernel | update]}))
+                    result = self.run_cli(source, "-o", output)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn("GPU slice 0", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertFalse(output.exists())
+
     def test_invalid_timing_is_rejected(self) -> None:
-        for timestamp, duration in ((math.nan, 1), (0, math.inf), (0, -1)):
+        for timestamp, duration in (
+            (math.nan, 1),
+            (0, math.inf),
+            (0, -1),
+            (1e308, 1e308),
+        ):
             with self.subTest(timestamp=timestamp, duration=duration):
                 trace = {
                     "traceEvents": [

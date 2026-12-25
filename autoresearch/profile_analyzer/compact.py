@@ -34,12 +34,13 @@ from typing import Any
 
 from autoresearch.common.validation import output_aliases_input
 
+from .lane_packing import SLICE_CATEGORIES
 from .pipeline_flows import (
     communication_flow_events,
     global_rank_for_trace,
     pp_rank_mapping,
 )
-from .replay_lanes import SLICE_CATEGORIES, compact_trace, copy_events
+from .replay_lanes import compact_trace, copy_events
 from .trace_io import load_trace_json, require_trace_events
 
 
