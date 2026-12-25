@@ -12,20 +12,24 @@ import sys
 import time
 import traceback
 
-import numpy as np
-
 from autoresearch.profile_analyzer import (
     decompose,
     legacy_metrics,
     memory,
-    overview,
     parse,
     pipeline,
     report,
+    run_metrics,
     trace_io,
 )
 
-SCHEMA = "profile_analyzer/v2.2"
+from .json_report import SCHEMA as SCHEMA
+from .json_report import compact_rank as compact_rank
+from .json_report import dump_json as dump_json
+from .json_report import dumps as dumps
+from .json_report import jsonable as _jsonable
+from .json_report import run_json as run_json
+
 ANALYSIS_SUFFIX = parse.CACHE_TAG + ".analysis.json"
 # peak RSS per worker ~ this many times the compressed trace size (measured: stdlib json streamed 0.4 GiB for a
 # 150 MB trace; orjson loads the whole file, ~90x)
@@ -86,18 +90,6 @@ def save_analysis(path, res, opts):
             return
         except OSError as error:
             logger.debug(f"Cannot write analysis cache {target}: {error}")
-
-
-def _jsonable(o):
-    if isinstance(o, np.integer):
-        return int(o)
-    if isinstance(o, np.floating):
-        return float(o)
-    if isinstance(o, np.ndarray):
-        return o.tolist()
-    if isinstance(o, set):
-        return sorted(o)
-    return str(o)
 
 
 def build_rank_result(r, opts):
@@ -345,12 +337,14 @@ def load_run(d, opts, only_rank=None):
         if not r.get("error") and k is not None and k in seen:
             dups.append(r["path"])
             continue
-        seen.add(k)
+        if not r.get("error"):
+            seen.add(k)
         uniq.append(r)
     uniq.sort(
         key=lambda r: (
             r.get("rank") is None,
             r.get("rank") if r.get("rank") is not None else 0,
+            bool(r.get("error")),
         )
     )
     if only_rank is not None:
@@ -394,128 +388,8 @@ def load_run(d, opts, only_rank=None):
     run["pipeline"] = pipeline.pipeline_view(uniq)
     run["contrasts"] = pipeline.contrasts(uniq)
     run["memory_mgmt"] = memory.stage_view(uniq)
-    run["coverage"] = report.coverage(run)
+    run["coverage"] = run_metrics.coverage(run)
     return run
-
-
-def run_json(run, full=False, quick=False):
-    """`summary` first (the key facts), then v1 ledger keys, then detail. Compact per-rank detail unless full."""
-    rs = overview.ok_ranks(run)
-    prim = rs[0] if rs else None
-    _, summ = overview.build(run)
-    out = {
-        "summary": summ,
-        "schema": SCHEMA,
-        "analysis_version": decompose.ANALYSIS_VERSION,
-        "profile_dir": run["dir"],
-        "detail": "full"
-        if full
-        else (
-            "summary only (--quick)"
-            if quick
-            else "compact (--json-full adds all gaps, kernels, per-rank v1 keys)"
-        ),
-    }
-    if quick:
-        return out
-    if prim is not None:
-        out.update(
-            prim["v1"]
-        )  # v1 top-level keys (ledger compatibility) for the lowest profiled rank
-    out["coverage"] = run["coverage"]
-    out["pipeline"] = run["pipeline"]
-    out["contrasts"] = run["contrasts"]
-    out["memory_mgmt"] = run.get("memory_mgmt")
-    out["comm_by_dim"] = report.comm_by_dim(run)
-    out["ranks"] = [
-        ({k: v for k, v in r.items() if k != "_key"} if full else compact_rank(r))
-        for r in run["ranks"]
-    ]
-    out["duplicates_skipped"] = run["duplicates_skipped"]
-    return out
-
-
-def compact_rank(r):
-    if r.get("error"):
-        return {k: r.get(k) for k in ("rank", "path", "error")}
-    out = {
-        k: r[k]
-        for k in (
-            "rank",
-            "path",
-            "coords",
-            "device",
-            "flags",
-            "windows",
-            "comm_meta",
-            "cache",
-        )
-        if k in r
-    }
-    p = r["primary"]
-    pc = {
-        k: p[k]
-        for k in (
-            "window",
-            "buckets_us",
-            "conservation",
-            "gpu_busy_us",
-            "gpu_idle_us",
-            "compute",
-            "comm",
-            "memcpy",
-            "idle",
-            "phases",
-            "phase_method",
-            "microbatches",
-            "memory",
-            "kernel_share",
-            "p2p",
-            "optimizer",
-            "comm_bw",
-            "memory_mgmt",
-        )
-        if k in p
-    }
-    pc["host_classes"] = {
-        c: {"us": v["us"], "n_calls": v["n_calls"], "top_frames": v["top_frames"][:2]}
-        for c, v in p["host_classes"].items()
-    }
-    pc["gaps_top"] = p["gaps_top"][:5]
-    k = dict(p["kernels"])
-    k["top"] = (k.get("top") or [])[:10]
-    pc["kernels"] = k
-    out["primary"] = pc
-    out["per_step"] = r.get("per_step")
-    return out
-
-
-def dumps(o):
-    return json.dumps(o, default=_jsonable)
-
-
-def dump_json(out):
-    """Render JSON with one top-level field per line for terminal inspection."""
-    parts = []
-    for name, value in out.items():
-        if name == "summary" and isinstance(value, dict):
-            summary_fields = []
-            for field_name, field_value in value.items():
-                if isinstance(field_value, list) and field_value:
-                    rows = ",\n".join("   " + dumps(row) for row in field_value)
-                    summary_fields.append(f"  {json.dumps(field_name)}: [\n{rows}\n  ]")
-                else:
-                    summary_fields.append(
-                        f"  {json.dumps(field_name)}: {dumps(field_value)}"
-                    )
-            fields = ",\n".join(summary_fields)
-            parts.append(f' "summary": {{\n{fields}\n }}')
-        elif name == "ranks" and isinstance(value, list) and value:
-            rows = ",\n".join("  " + dumps(row) for row in value)
-            parts.append(f' "ranks": [\n{rows}\n ]')
-        else:
-            parts.append(f" {json.dumps(name)}: {dumps(value)}")
-    return "{\n" + ",\n".join(parts) + "\n}"
 
 
 def run(sub, a, opts):
@@ -524,13 +398,12 @@ def run(sub, a, opts):
         rb = load_run(a.RUN_B, opts)
         if a.json:
             print(
-                json.dumps(
+                dumps(
                     {
                         "schema": SCHEMA,
                         "A": run_json(ra, a.json_full),
                         "B": run_json(rb, a.json_full),
                     },
-                    default=_jsonable,
                 )
             )
         else:
@@ -552,12 +425,11 @@ def run(sub, a, opts):
         return 0
     if sub == "ranks":
         print(
-            json.dumps(
+            dumps(
                 [
                     {k: r.get(k) for k in ("rank", "path", "coords", "error")}
                     for r in run["ranks"]
                 ],
-                default=_jsonable,
             )
             if a.json
             else report.ranks_table(run)
@@ -565,7 +437,7 @@ def run(sub, a, opts):
         return 0
     if sub == "comm":
         print(
-            json.dumps(report.comm_by_dim(run), default=_jsonable)
+            dumps(run_metrics.comm_by_dim(run))
             if a.json
             else report.comm_text(run, a.dim)
         )
@@ -574,21 +446,15 @@ def run(sub, a, opts):
         print(report.kernels_text(run, a.cls, a.rank, a.top_n))
         return 0
     r = _pick(run, a.R)
+    if r.get("error") and sub != "rank":
+        raise SystemExit(f"rank {a.R}: {r['error']} ({r['path']})")
     if sub == "rank":
-        print(
-            json.dumps(r, default=_jsonable)
-            if a.json
-            else report.rank_detail(r, a.top_n)
-        )
+        print(dumps(r) if a.json else report.rank_detail(r, a.top_n))
     elif sub == "phases":
-        print(
-            json.dumps(r["primary"]["phases"], default=_jsonable)
-            if a.json
-            else report.phases_text(r)
-        )
+        print(dumps(r["primary"]["phases"]) if a.json else report.phases_text(r))
     elif sub == "gaps":
         print(
-            json.dumps(r["primary"]["gaps_top"][: a.top], default=_jsonable)
+            dumps(r["primary"]["gaps_top"][: a.top])
             if a.json
             else report.gaps_text(r, a.top)
         )
@@ -597,9 +463,7 @@ def run(sub, a, opts):
         w = r["primary"]["window"]
         tl = memory.timeline(ro, w["t0"], w["t1"], a.bins)
         print(
-            json.dumps(
-                {"summary": r["primary"]["memory"], "timeline": tl}, default=_jsonable
-            )
+            dumps({"summary": r["primary"]["memory"], "timeline": tl})
             if a.json
             else report.memory_text(r, tl)
         )

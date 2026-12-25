@@ -9,31 +9,16 @@ from autoresearch.common.stats import pct
 from autoresearch.profile_analyzer import memory, taxonomy
 
 from .formatting import HOST_LABELS, trunc
+from .formatting import pp_of as pp_of
+from .formatting import rlabel as rlabel
+from .run_metrics import ok_ranks as ok_ranks
 
 HOST_LIST_PCT = 5.0
 GIB = 1024.0**3
 
 
-def ok_ranks(run):
-    return [r for r in run["ranks"] if not r.get("error")]
-
-
 def yn(value):
     return "yes" if value else "NO"
-
-
-def pp_of(r):
-    c = r["coords"]
-    return (
-        (f"pp{int(c['pp']):d}")
-        if c.get("pp") is not None and (c.get("pp_size") or 1) > 1
-        else None
-    )
-
-
-def rlabel(r):
-    p = pp_of(r)
-    return f"rank {r['coords'].get('rank')}{(f' ({p})' if p else '')}"
 
 
 def dim_label(d):

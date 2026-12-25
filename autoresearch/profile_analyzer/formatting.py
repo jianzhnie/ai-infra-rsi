@@ -20,3 +20,17 @@ HOST_LABELS = {
 def trunc(value: object, limit: int) -> str:
     text = str(value)
     return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+def pp_of(r):
+    c = r["coords"]
+    return (
+        (f"pp{int(c['pp']):d}")
+        if c.get("pp") is not None and (c.get("pp_size") or 1) > 1
+        else None
+    )
+
+
+def rlabel(r):
+    p = pp_of(r)
+    return f"rank {r['coords'].get('rank')}{(f' ({p})' if p else '')}"

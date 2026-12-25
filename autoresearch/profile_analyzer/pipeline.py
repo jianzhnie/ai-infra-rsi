@@ -6,6 +6,8 @@ import numpy as np
 
 from autoresearch.common.stats import linear_percentile
 
+from .formatting import rlabel as label
+
 COORD_GROUPS = (
     ("pp", ("PIPELINE_MODEL_PARALLEL_GROUP",)),
     ("tp", ("TENSOR_MODEL_PARALLEL_GROUP",)),
@@ -241,14 +243,6 @@ def rank_metrics(r):
         "wall_s": w / 1e6,
         "peak_alloc_gib": p["memory"].get("peak_allocated_gib"),
     }
-
-
-def label(r):
-    c = r["coords"]
-    s = f"rank {c.get('rank')}"
-    if c.get("pp_size", 1) and c.get("pp_size", 1) > 1 and c.get("pp") is not None:
-        s += f" (pp{int(c['pp']):d})"
-    return s
 
 
 def _peer_ranges(values):

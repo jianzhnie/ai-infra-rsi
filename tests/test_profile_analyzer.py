@@ -351,3 +351,98 @@ def test_overlapping_phases_conserve_busy_and_idle_time(trace_path):
         )
     assert result["v1"]["gpu_active_span_ms"] == 1.7
     assert primary["window"]["wall_us"] == 6000
+
+
+def test_diff_keeps_all_ranks_without_role_metadata(trace_path, capsys):
+    from autoresearch.profile_analyzer import cli
+
+    other = trace_path.with_name("rank1.pt.trace.json")
+    other.write_bytes(trace_path.read_bytes())
+    folder = str(trace_path.parent)
+    assert cli.main(["diff", folder, folder, "--no-cache", "--jobs", "1"]) == 0
+    text = capsys.readouterr().out
+    assert "matched 2 rank(s) by global rank" in text
+    assert "A rank 0 -> B rank 0" in text
+    assert "A rank 1 -> B rank 1" in text
+
+
+def test_failed_rank_file_does_not_hide_valid_trace(trace_path):
+    invalid = trace_path.with_name("rank0-broken.pt.trace.json")
+    invalid.write_text('{"traceEvents": false}')
+    result = rank_analysis.load_run(
+        str(trace_path.parent), {"jobs": 1, "no_cache": True}
+    )
+    assert result["coverage"]["ranks_profiled"] == [0]
+    assert result["coverage"]["errors"][0]["path"] == str(invalid)
+    assert result["duplicates_skipped"] == []
+
+
+def test_overview_cli_schema_and_legacy_detail_levels(trace_path, capsys):
+    from autoresearch.profile_analyzer import cli
+
+    args = ["overview", "--profile-dir", str(trace_path), "--jobs", "1", "--no-cache"]
+
+    def get(*flags):
+        assert cli.main([*args, *flags]) == 0
+        return capsys.readouterr().out
+
+    header = ["summary", "schema", "analysis_version", "profile_dir", "detail"]
+    quick = json.loads(get("--json", "--quick"))
+    assert list(quick) == header
+    assert quick["schema"] == "profile_analyzer/v2.2"
+    compact = json.loads(get("--json"))
+    full = json.loads(get("--json-full"))
+    assert list(compact) == list(full)
+    assert list(full)[:5] == header
+    assert "_key" not in full["ranks"][0]
+    assert "v1" not in compact["ranks"][0]
+    assert (
+        full["ranks"][0]["v1"]["total_kernel_ms"] == compact["total_kernel_ms"] == 0.02
+    )
+    assert (
+        full["ranks"][0]["primary"]["buckets_us"]
+        == compact["ranks"][0]["primary"]["buckets_us"]
+    )
+    assert "======== detail ========" not in get("--quick")
+    assert "======== detail ========" in get()
+
+
+def test_phase_cli_reports_invalid_trace_instead_of_missing_primary(trace_path):
+    from autoresearch.profile_analyzer import cli
+
+    trace_path.write_text('{"traceEvents": false}')
+    with pytest.raises(SystemExit, match="traceEvents"):
+        cli.main(["phases", "0", "--profile-dir", str(trace_path), "--no-cache"])
+
+
+def test_gpu_ownership_and_raw_activity_are_distinct_in_reports(trace_path):
+    kernel = json.loads(trace_path.read_text())["traceEvents"][0]
+    trace_path.write_text(
+        json.dumps(
+            {
+                "traceEvents": [
+                    kernel | {"ts": 0, "dur": 10},
+                    kernel | {"name": "ncclDevKernel_AllReduce", "ts": 5, "dur": 15},
+                    kernel
+                    | {
+                        "name": "Memcpy HtoD",
+                        "cat": "gpu_memcpy",
+                        "ts": 7,
+                        "dur": 18,
+                        "args": {"device": 0, "stream": 8, "bytes": 4096},
+                    },
+                ]
+            }
+        )
+    )
+    run = rank_analysis.load_run(str(trace_path), {"no_cache": True})
+    full = rank_analysis.run_json(run, full=True)
+    rank = full["ranks"][0]["primary"]
+    assert rank["window"]["wall_us"] == 25
+    assert rank["kernel_share"]["gpu_activity_sum_us"] == 43
+    assert rank["buckets_us"]["compute"] == 10
+    assert rank["buckets_us"]["comm_exposed"] == 10
+    assert rank["buckets_us"]["memcpy_exposed"] == 5
+    assert sum(row["bytes"] for row in rank["memcpy"].values()) == 4096
+    assert full["comm_by_dim"][0]["exposed_us"] == 10
+    assert rank["conservation"]["ok"]
