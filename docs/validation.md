@@ -135,9 +135,24 @@ python3 -m autoresearch.workflow.transfer plan.json runs.json
 
 训练吞吐只接受 `complete_optimizer_update`，服务达标吞吐只接受 `request_window`。这两条计时边界在回放与迁移中相同。单独运行 Benchmark v2 可以检查其他计时窗口，不能把结果直接当成整机验收。
 
-第二版迁移计划的延迟任务必须声明 `kernel_cases`。回放根对象与第一版计划的单个任务可以选择声明。每个 `case_id` 绑定实际形状、布局、精度和适用的前反向路径，并预先给出独立参考 `reference_id`、最大绝对误差 `max_abs_error`、调用方延迟最大相对退化 `max_relative_regression`。例如 `0.05` 允许最多 5% 退化。不同输入下的阈值需分别给出。
+第二版迁移计划的延迟任务必须声明 `kernel_cases`。回放和第一版计划的延迟任务在启用原始窗口时同样必须声明，旧样本模式可选。每个 `case_id` 绑定实际形状、布局、精度和适用的前反向路径，并预先给出独立参考 `reference_id`、最大绝对误差 `max_abs_error`、调用方延迟最大相对退化 `max_relative_regression`。例如 `0.05` 允许最多 5% 退化。不同输入下的阈值需分别给出。
 
-每个完成试验的 `evidence.kernel` 指定目标实现、计时边界、单位和 `cases`。各形状用唯一 `artifact_id` 指向原始产物，记录参考版本、实际实现、最大绝对误差和两组完整调用方样本。计时包含必要的格式转换和回退。单位、计时边界、重复数和波动上限与总体测量一致。
+启用逐形状复核后，每个完成试验的 `evidence.kernel` 指定目标实现、计时边界、单位和 `cases`。各形状用唯一 `artifact_id` 指向原始产物，记录参考版本、实际实现、最大绝对误差和两组完整调用方样本。计时包含必要的格式转换和回退。单位、计时边界、重复数和波动上限与总体测量一致。
+
+**原始窗口模式**　每个 case 只填 `case_id`、`reference_id`、`artifact_id` 和 `observations`。下例是其中一次观测，需按 `repeats` 提供独立实测记录。两组毫秒数使用相同的完整调用方边界。服务场景在每次重复中使用对应形状的端到端 P99。
+
+```json
+{
+  "actual_implementation": "fused",
+  "baseline_ms": 100,
+  "candidate_ms": 90,
+  "reference": [0, 1],
+  "baseline_output": [0, 1],
+  "candidate_output": [0.005, 1]
+}
+```
+
+三组数值须按同一顺序展平为非空、等长的有限数数组。同一形状的长度保持固定。使用可公开的小型输入，勿写入私有模型输出。工具对每次观测的两组输出分别计算与独立参考的最大绝对误差，取两组所有重复的最大值判定，输出 `case_sha256` 和双方误差，不回显向量。样例只能验证已提交的数据，仍需单独核对覆盖范围与训练梯度。
 
 - 实现不符、精度超限或任一形状的中位延迟退化超限，拒绝该候选。缺形状、实际实现未知（`null`）或噪声超限时结论不确定。已知失败优先。
 - 参考版本冲突、额外形状、样本数不符和复用证据 ID 会使输入无效。检查 `trials.<id>.decision` 的最终结论，`comparison.decision` 只代表总体测量。迁移报告在各轮的 `kernel_reviews` 保留明细。

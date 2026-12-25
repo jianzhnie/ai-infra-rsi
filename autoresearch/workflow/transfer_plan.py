@@ -68,8 +68,10 @@ def _task(task, *, strict):
         if objective["metric"] != "latency":
             raise ValueError("Kernel cases require caller latency")
         cases = validate_cases(task["kernel_cases"])
-    elif strict and objective["metric"] == "latency":
-        raise ValueError("Version 2 latency tasks require kernel_cases")
+    elif objective["metric"] == "latency" and (
+        strict or "evidence" in task["measurement"]
+    ):
+        raise ValueError("Version 2 or raw latency tasks require kernel_cases")
     drift = None
     if strict:
         drift = finite_number(

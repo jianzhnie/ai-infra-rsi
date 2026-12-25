@@ -83,6 +83,12 @@ def _confirmation(evidence, devices, artifacts, kernel_cases):
     for windows in summary.get("evidence", {}).values():
         for window in windows:
             claim_artifact(artifacts, window["artifact_id"], "artifact_id")
+    if (
+        "evidence" in summary
+        and summary["metric"] == "latency"
+        and kernel_cases is None
+    ):
+        raise ValueError("Raw caller latency requires planned kernel_cases")
     checks = exact_fields(evidence["checks"], required_gates(record), "gates")
     if any(value not in ("passed", "failed", "unknown") for value in checks.values()):
         raise ValueError("Invalid gate status")

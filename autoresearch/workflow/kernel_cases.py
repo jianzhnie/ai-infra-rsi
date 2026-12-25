@@ -8,6 +8,7 @@ from autoresearch.common.validation import (
     required_text,
     unique_records,
 )
+from autoresearch.performance.kernel_observations import reduce_observations
 
 from .benchmark import relative_spread
 
@@ -74,15 +75,19 @@ def review_kernel(kernel: dict, limits: dict, benchmark: dict) -> dict:
         raise ValueError("Kernel cases require max_relative_spread")
     implementation = required_text(kernel["implementation"], "implementation")
     cases = {}
-    fields = {
-        "case_id",
-        "reference_id",
-        "artifact_id",
-        "actual_implementation",
-        "max_abs_error",
-        "baseline_samples",
-        "candidate_samples",
-    }
+    raw = "evidence" in measurement
+    fields = {"case_id", "reference_id", "artifact_id"}
+    if raw:
+        fields.add("observations")
+    else:
+        fields.update(
+            {
+                "actual_implementation",
+                "max_abs_error",
+                "baseline_samples",
+                "candidate_samples",
+            }
+        )
     rows = kernel["cases"]
     # A missing shape prevents confirmation, but its search still consumed resources.
     if not isinstance(rows, list):
@@ -92,9 +97,18 @@ def review_kernel(kernel: dict, limits: dict, benchmark: dict) -> dict:
             key = case["case_id"]
             if key not in limits:
                 raise ValueError(f"Unplanned kernel case {key}")
+            if raw:
+                case = reduce_observations(case, implementation, measurement["repeats"])
             cases[key] = _review_case(
                 case, limits[key], implementation, measurement["repeats"], max_spread
             )
+            if raw:
+                for field in (
+                    "case_sha256",
+                    "baseline_max_abs_error",
+                    "candidate_max_abs_error",
+                ):
+                    cases[key][field] = case[field]
     missing = [key for key in limits if key not in cases]
     decisions = [case["decision"] for case in cases.values()]
     return {

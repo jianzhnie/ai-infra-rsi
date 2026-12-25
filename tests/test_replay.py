@@ -3,7 +3,13 @@
 import copy
 
 import pytest
-from workflow_samples import kernel_case_replay, kernel_replay, replay_spec
+from workflow_samples import (
+    kernel_case_replay,
+    kernel_replay,
+    raw_caller,
+    replay_spec,
+    serving_windows,
+)
 
 from autoresearch.workflow.replay import recommend, replay
 
@@ -257,51 +263,6 @@ def test_kernel_case_checks_cannot_override_full_update_regression():
         replay(spec)
 
 
-def serving_windows():
-    spec = replay_spec()
-    ev = spec["trials"][1]["evidence"]
-    ev["checks"] = dict.fromkeys(["quality", "tail_latency", "failure_rate"], "passed")
-    bench = ev["benchmark"]
-    bench["objective"].update(metric="goodput", constraints=[])
-    fmt = "vllm-ascend-request-v1"
-    bench["measurement"].update(
-        boundary="request_window",
-        evidence={
-            "format": fmt,
-            "replay_id": "fixed",
-            "request_ids": ["x", "y"],
-            "slo": {"max_ttft_ms": 50, "max_latency_ms": 300, "max_tpot_ms": None},
-            "min_attainment": 0.5,
-            "max_failure_ratio": 0,
-            "max_p99_ms": 250,
-        },
-    )
-    for arm, seconds in zip(bench["arms"], [1, 0.8], strict=True):
-        windows = []
-        for i in range(3):
-            row = {
-                "request_id": "x",
-                "status": "success",
-                "ttft_seconds": 0.04,
-                "latency_seconds": 0.2,
-                "output_tokens": 2,
-            }
-            records = [row | {"request_id": "y"}, row]
-            windows.append(
-                {
-                    "artifact_id": f"{arm['id']}-{i}",
-                    "replay_id": "fixed",
-                    "log": {
-                        "format": fmt,
-                        "records": records,
-                        "window_seconds": seconds,
-                    },
-                }
-            )
-        arm["raw_metrics"] = {"unit": "requests/s", "windows": windows}
-    return spec
-
-
 @pytest.mark.parametrize("fault", ["timeout", "p99", "attainment"])
 def test_one_bad_window_blocks_goodput_despite_passed_manual_checks(fault):
     spec = serving_windows()
@@ -385,3 +346,65 @@ def test_all_timeout_window_is_counted_as_zero_goodput():
     assert report["candidate"]["min"] == 0
     assert report["decision"] == "rejected"
     assert report["evidence"]["candidate"][0]["latency_p99_ms"] is None
+
+
+@pytest.mark.parametrize("serving", [True, False])
+def test_raw_caller_recomputes_each_shape_without_exposing_vectors(serving):
+    spec = raw_caller(serving)
+    trial = replay(spec)["trials"]["b"]
+    assert trial["decision"] == "accepted"
+    assert trial["comparison"]["candidate"]["median"] == (160 if serving else 900)
+    case = trial["kernel"]["cases"]["tail"]
+    assert case["max_abs_error"] == 0.005
+    assert case["baseline_max_abs_error"] == 0
+    assert len(case["case_sha256"]) == 64
+    assert "observations" not in case
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "decision"),
+    [
+        ("actual_implementation", "fallback", "rejected"),
+        ("actual_implementation", None, "inconclusive"),
+        ("baseline_output", [0, 1.5], "rejected"),
+        ("candidate_output", [0, 1.5], "rejected"),
+        ("candidate_ms", 150, "inconclusive"),
+    ],
+)
+def test_one_bad_kernel_observation_cannot_be_hidden_by_median(field, value, decision):
+    spec = raw_caller()
+    case = spec["trials"][1]["evidence"]["kernel"]["cases"][0]
+    case["observations"][1][field] = value
+    trial = replay(spec)["trials"]["b"]
+    assert trial["comparison"]["decision"] == "accepted"
+    assert trial["decision"] == decision
+
+
+@pytest.mark.parametrize(
+    "fault",
+    ["length", "boolean", "empty", "count", "mix", "missing_cases", "wrong_unit"],
+)
+def test_raw_caller_requires_full_consistent_observations(fault):
+    spec = raw_caller()
+    ev = spec["trials"][1]["evidence"]
+    case = ev["kernel"]["cases"][0]
+    observations = case["observations"]
+    if fault == "length":
+        observations[0]["candidate_output"].pop()
+    elif fault == "boolean":
+        observations[0]["reference"][1] = True
+    elif fault == "empty":
+        observations[2]["reference"] = []
+    elif fault == "count":
+        observations.pop()
+    elif fault == "mix":
+        case["max_abs_error"] = 0
+    elif fault == "wrong_unit":
+        for arm in ev["benchmark"]["arms"]:
+            arm["raw_metrics"]["unit"] = "s"
+        ev["kernel"]["unit"] = "s"
+    else:
+        del spec["kernel_cases"]
+        del ev["kernel"]
+    with pytest.raises(ValueError):
+        replay(spec)

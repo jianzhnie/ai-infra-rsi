@@ -9,6 +9,7 @@ import pytest
 from workflow_samples import (
     kernel_case_replay,
     kernel_replay,
+    raw_caller,
     replay_spec,
     training_windows,
 )
@@ -470,4 +471,29 @@ def test_plan_preflight_rejects_invalid_window_policy_even_without_runs():
     task["measurement"] = training_windows()["measurement"]
     task["measurement"]["evidence"]["updates"][0]["step"] = False
     with pytest.raises(ValueError, match="step"):
+        transfer.compare(plan, [])
+
+
+def test_raw_serving_kernel_review_keeps_failed_observation_costs():
+    spec = raw_caller(serving=True)
+    ev = spec["trials"][1]["evidence"]
+    bench = ev["benchmark"]
+    plan = plan_v2()
+    plan["tasks"][0].update(
+        measurement=bench["measurement"],
+        objective=bench["objective"],
+        unit="ms",
+        kernel_cases=spec["kernel_cases"],
+    )
+    run = observed_run(plan, "treatment")
+    run["trials"] = spec["trials"]
+    rows = ev["kernel"]["cases"][1]["observations"]
+    rows[0]["actual_implementation"] = "fallback"
+    rows[1]["actual_implementation"] = None
+    report = transfer.compare(plan, [run])["pairs"][0]["treatment"]
+    assert report["kernel_reviews"]["b"]["cases"]["tail"]["failures"] == ["dispatch"]
+    assert report["window_reviews"]["b"]["candidate"][0]["sample"] == 160
+    assert report["cost_by_outcome"]["rejected"]["wall_seconds"] == 60
+    del plan["tasks"][0]["kernel_cases"]
+    with pytest.raises(ValueError, match="kernel_cases"):
         transfer.compare(plan, [])
