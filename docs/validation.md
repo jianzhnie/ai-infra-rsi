@@ -51,6 +51,7 @@ python3 -m autoresearch.workflow.benchmark .agents/skills/compare-performance-ru
 | 服务 `goodput` ↑ | `request_window` | 同时满足全部已启用 SLO 的成功请求数除以排空窗口秒数，单位 `requests/s` |
 | 训练算子 `latency` ↓ | `complete_optimizer_update` | 每窗恰好一个完整更新，取最慢 rank 耗时，单位 `ms` |
 | 服务算子 `latency` ↓ | `end_to_end_request` | 每窗成功请求的端到端 P99，单位 `ms`。跨窗取这些 P99 的中位数，不能解读为所有请求的总体 P99 |
+| 昇腾 MoE 前向 `latency` ↓ | `moe_forward` | 每步取 rank 最大耗时，同一启动内拼接计时步，再按预设分位数生成一个 ms 样本 |
 
 **训练**　`format` 取 `hyperparallel-rank-v1`。按步号顺序给出 `updates`，每项包含 `step`、`global_effective_tokens` 和 `global_model_flops`。每窗的 [log](../.agents/skills/compute-model-mfu/templates/training-log.json) 须匹配完整清单和设备数，拒绝首尾截断、跳步、缺 rank 和全局工作量漂移。对齐各步起点，计时区间不能重叠。必须约束 `peak_memory_bytes <= 上限`，每组使用所有步、rank 和窗口的最高字节数。原始模式仅支持主指标约束和训练显存约束。
 
@@ -69,6 +70,17 @@ python3 -m autoresearch.workflow.benchmark .agents/skills/compare-performance-ru
 ```
 
 至少启用一项 SLO。达标率与失败率都以全部请求为分母。成功请求的 P99、达标率、失败率按每个窗口分别验收，任一组任一窗口超限均拒绝，手填 `passed` 无法覆盖。整窗全失败时保留零 goodput 和空 P99。延迟目标无成功请求时没有有效样本，按失败或超时试验记账。小样本只能核对计算，不能证明尾延迟稳定。
+
+**昇腾 MoE 前向**　按[动态路由复盘](hccl-dynamic-routing.md)区分独立启动与进程内窗口。例如用以下 `measurement.evidence` 描述一个两节点小输入。阈值仅为示例。
+
+```json
+{"format":"ascend-moe-forward-v1","nodes":2,"send":[[1,1],[1,1]],"hidden":4,
+ "routing":"fixed","steps":10000,"windows":6,"statistic":"p99_ms","max_p999_ms":3}
+```
+
+- `measurement.warmup` 是每个内部窗口的预热步数。`repeats` 统计独立启动。`statistic` 选 `p50_ms`、`p99_ms` 或 `p999_ms`。可提前指定 `max_p999_ms`，任一组任一次超限都会触发 `blocked_by` 中的 `p999_latency`。未设置时只记录尾部风险。少于 1,000 步的 P99.9 对极值很敏感。
+- 每个 `raw_metrics.windows[]` 用唯一的 `artifact_id`，`log` 只含 `config` 与 `result`，分别放完整的 `nccl-to-hccl` 输入和 rank 0 JSON。`mode=hccl`，`soak_seconds=0`。两组可比较不同 execution 或 sync。每组 `code_revision` 和 `config_hash` 必须分别等于该组的 `revision` 和 `input_sha256`。后者沿用迁移工具的排序键 JSON 摘要，和窗口整体的 `log_sha256` 口径不同。
+- 要求拓扑、rank 到主机的映射、路由矩阵、固定或轮换方式及窗口预算一致。重放计数、载荷检查、逐 rank 计时与资源校验，拒绝重复的完整计时矩阵。`wall_seconds` 是计时段之和，不包含预热和校验。此边界只用于前向筛选，不能替代训练更新、服务请求或长稳验收。
 
 **审计**　`evidence` 输出逐窗样本、耗时、阻断原因和 `log_sha256`。摘要按原始 `log` 对象的排序键紧凑 UTF-8 JSON 计算。回放和迁移还检查跨试验和搜索组的产物 ID 复用，串行总成本至少覆盖两组正式窗口。留出计划须冻结同一 `measurement`，迁移报告在各轮的 `window_reviews` 中保留逐窗结果。仍需人工核对原始文件、采集独立性、请求内容、到达时间表和实际执行路径。摘要和 ID 无法验证这些事实。
 

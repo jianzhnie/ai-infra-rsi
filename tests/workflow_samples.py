@@ -131,3 +131,85 @@ def raw_caller(serving=False):
             for _ in range(3)
         ]
     return spec
+
+
+def moe_windows():
+    """Synthetic timings with the same envelope as an HCCL launch."""
+    from autoresearch.ascend.hccl_exchange import build_plan
+    from autoresearch.ascend.inputs import input_digest
+    from autoresearch.ascend.moe_evidence import summarize_times
+
+    spec = training_windows()
+    policy = {
+        "format": "ascend-moe-forward-v1",
+        "nodes": 2,
+        "send": [[1, 1], [1, 1]],
+        "hidden": 4,
+        "routing": "fixed",
+        "steps": 3,
+        "windows": 1,
+        "statistic": "p99_ms",
+        "max_p999_ms": 3,
+    }
+    spec["objective"].update(metric="latency", direction="minimize", constraints=[])
+    spec["measurement"].update(
+        boundary="moe_forward", warmup=1, repeats=3, evidence=policy
+    )
+    for i, arm in enumerate(spec["arms"]):
+        arm["environment"]["device_count"] = 2
+        config = {k: policy[k] for k in ("nodes", "send", "hidden")}
+        config.update(
+            mode="hccl",
+            moe={
+                "warmup": 1,
+                "steps": 3,
+                "soak_seconds": 0,
+                "max_growth_bytes": 0,
+                "sync": ("device", "stream")[i],
+                "execution": "eager",
+            },
+        )
+        plan = build_plan(**config)
+        config["revision"] = arm["code_revision"]
+        arm["config_hash"] = input_digest(config)
+        windows = []
+        for j in range(3):
+            samples = [[1000, 1000 + j, 1000], [2000 - 500 * i, 999, 998]]
+            perf = dict(
+                **summarize_times(samples, 2),
+                execution="eager",
+                capture_us=[0, 0],
+                peak_allocated_kib=[1, 1],
+                peak_reserved_kib=[2, 2],
+                dtype="float32",
+                cross_node_bytes_per_step=64,
+            )
+            result = dict(
+                **plan,
+                skill="nccl-to-hccl",
+                revision=config["revision"],
+                input_sha256=arm["config_hash"],
+                status="passed",
+                world_size=2,
+                observed_recv=plan["recv"],
+                dtype="int32",
+                performance=perf,
+                ranks=[
+                    {
+                        "rank": r,
+                        "device": 0,
+                        "host": f"worker{r}",
+                        "dispatch": True,
+                        "round_trip": True,
+                    }
+                    for r in range(2)
+                ],
+            )
+            windows.append(
+                {
+                    "artifact_id": f"launch-{i}-{j}",
+                    "log": {"config": config, "result": result},
+                }
+            )
+        arm["raw_metrics"] = {"unit": "ms", "windows": windows}
+    return spec

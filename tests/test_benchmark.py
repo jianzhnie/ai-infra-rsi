@@ -419,3 +419,77 @@ def test_window_cli_uses_published_template_and_rejects_mixed_samples(tmp_path):
         else:
             assert result.returncode == 1 and not result.stdout
             assert "raw_metrics" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_moe_raw_window_is_one_launch_with_independent_tail_gate():
+    from workflow_samples import moe_windows
+
+    record = moe_windows()
+    result = validate(record)
+    assert result["decision"] == "accepted"
+    assert result["baseline"]["median"] == pytest.approx(1.98002)
+    receipt = result["evidence"]["candidate"][0]
+    assert receipt["slowest_ranks"] == [1]
+    assert receipt["p999_ms"] == pytest.approx(1.499)
+    assert receipt["wall_seconds"] == pytest.approx(0.0035)
+    policy = record["measurement"]["evidence"]
+    policy["max_p999_ms"] = 1.99
+    assert validate(record)["decision"] == "rejected"
+    del policy["max_p999_ms"]
+    assert validate(record)["decision"] == "accepted"
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "revision",
+        "hash",
+        "boundary",
+        "warmup",
+        "devices",
+        "send",
+        "routing",
+        "host",
+        "copy",
+        "summary",
+        "plan",
+        "profile",
+        "missing",
+    ],
+)
+def test_moe_evidence_requires_matching_measurements(fault):
+    from workflow_samples import moe_windows
+
+    record = moe_windows()
+    arm = record["arms"][1]
+    measurement = record["measurement"]
+    windows = arm["raw_metrics"]["windows"]
+    result = windows[1]["log"]["result"]
+    if fault == "revision":
+        arm["code_revision"] = "unrelated"
+    elif fault == "hash":
+        arm["config_hash"] = "c" * 64
+    elif fault == "boundary":
+        measurement["boundary"] = "complete_optimizer_update"
+    elif fault == "warmup":
+        measurement["warmup"] = 2
+    elif fault == "devices":
+        arm["environment"]["device_count"] = 4
+    elif fault == "send":
+        measurement["evidence"]["send"] = [[2, 2], [2, 2]]
+    elif fault == "routing":
+        measurement["evidence"]["routing"] = "rotate"
+    elif fault == "host":
+        result["ranks"][1]["host"] = "different"
+    elif fault == "copy":
+        windows[1]["log"] = windows[0]["log"]
+    elif fault == "summary":
+        result["performance"]["step_ms"][0] = 0.1
+    elif fault == "plan":
+        result["mode"] = "plan"
+    elif fault == "profile":
+        result["phase"] = "collect"
+    else:
+        del windows[1]["log"]["config"]["moe"]
+    with pytest.raises(ValueError):
+        validate(record)

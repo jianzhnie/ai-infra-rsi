@@ -56,6 +56,8 @@ python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 
 有逐 rank 或请求日志时按[原始窗口样例](templates/benchmark-windows.json)冻结 `measurement.evidence`。按[复算规则](../../../docs/validation.md#从原始窗口复算)检查各窗耗时、样本、日志摘要和 `blocked_by`。原始窗口模式不得另填样本或约束实测值。
 
+昇腾 MoE 前向用 `ascend-moe-forward-v1` 和 `moe_forward`。每次无 profiler 的独立启动提供一份配置和一份 rank 0 结果。检查 `config_hash`、预热、路由、主机映射与尾部上限。进程内窗口合并后只计一个样本，前向结果不能用于整步回放。
+
 使用[同预算回放模板](../run-bounded-optimization-loop/templates/replay.json)记录筛选和独立复核的不同产物 ID。以关闭 profiler 的交错 A/B 完整窗口填 Benchmark v2。训练主指标选 effective_tokens_per_second，必须有 peak_memory_bytes 上限，同时核验 loss、grad、recovery。推理选 goodput，核验 quality、tail_latency、failure_rate。各检查项只接受 passed、failed、unknown。任一失败优先拒绝，缺证据不能认定通过。保留原始产物，标识不同不能证明样本独立。
 
 同一回放需固定任务、环境、基线、工作负载、测量边界与判定阈值。不同设备规模、自然与热点路由、冷与热缓存分别建账。数值失败、噪声过大和吞吐回退仍计入成本。

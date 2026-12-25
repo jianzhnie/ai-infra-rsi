@@ -11,6 +11,7 @@ from autoresearch.common.validation import (
     required_mapping,
     required_text,
 )
+from autoresearch.performance import moe_windows
 from autoresearch.performance.evidence import recompute_windows
 
 METRIC_REGISTRY = {
@@ -131,6 +132,8 @@ def summarize_arms(arms, metric, constraints, measurement):
             raise ValueError(
                 f"{expected_id} sample count must equal measurement repeats"
             )
+    if measurement.get("evidence", {}).get("format") == moe_windows.FORMAT:
+        moe_windows.check_arms(arms, receipts, measurement["warmup"])
     if len(observed_units) != 1:
         raise ValueError("Baseline and candidate must use the same unit")
     if len(identities) != 2:

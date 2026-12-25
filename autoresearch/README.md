@@ -65,7 +65,7 @@ python3 -m autoresearch.workflow.task_results validate result.json --contract co
 python3 -m autoresearch.workflow.task_results compare contract.json baseline.json candidate.json
 ```
 
-可按[原始窗口协议](../docs/validation.md#从原始窗口复算)提供训练或服务日志。[evidence.py](performance/evidence.py) 从逐 rank 或逐请求记录复算样本，复用正式对照、回放和留出任务预检时的同一口径。
+可按[原始窗口协议](../docs/validation.md#从原始窗口复算)提供训练、服务或昇腾 MoE 前向日志。[evidence.py](performance/evidence.py) 从逐 rank 或逐请求记录复算样本，复用正式对照、回放和留出任务预检时的同一口径。[MoE 适配](performance/moe_windows.py) 仅供 Benchmark v2 的 `moe_forward` 前向筛选。
 
 [benchmark_arms.py](workflow/benchmark_arms.py) 校验环境指纹、版本与配置标识、配对样本和单位，基准判定与回放共用同一套配置标识规则。[trials.py](workflow/trials.py) 统一复核训练吞吐、服务达标吞吐和算子回接后的完整延迟。回放和跨任务对照共用检查项、证据 ID 与候选去重规则。[kernel_cases.py](workflow/kernel_cases.py) 复核代表性形状，原始窗口模式由 [kernel_observations.py](performance/kernel_observations.py) 逐次核对执行路径和两组数值误差。[transfer_plan.py](workflow/transfer_plan.py) 校验开发集、计划与搜索记录，[transfer_results.py](workflow/transfer_results.py) 按重复编号配对。
 

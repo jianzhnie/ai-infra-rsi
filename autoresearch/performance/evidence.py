@@ -12,6 +12,7 @@ from autoresearch.common.validation import (
     unique_records,
 )
 
+from . import moe_windows
 from .log_adapters import request_records, training_log
 from .serving.sweep import evaluate_window, validate_policy
 
@@ -26,6 +27,9 @@ def validate_evidence(measurement: dict, objective: dict) -> str:
     latency = metric == "latency"
     constraints = objective.get("constraints", [])
     supported = {metric}
+    if policy.get("format") == moe_windows.FORMAT:
+        moe_windows.validate_policy(measurement, objective)
+        return "ms"
     if policy.get("format") == TRAINING:
         exact_fields(policy, {"format", "updates"}, "training evidence")
         updates = policy["updates"]
@@ -133,7 +137,7 @@ def recompute_windows(
     exact_fields(raw, {"unit", "windows"}, "window raw_metrics")
     fields = {"artifact_id", "log"}
     training = policy["format"] == TRAINING
-    if not training:
+    if policy["format"] == SERVING:
         fields.add("replay_id")
     receipts = []
     latency = metric == "latency"
@@ -141,6 +145,8 @@ def recompute_windows(
         log = window["log"]
         if training:
             result = _training_window(log, policy, devices, latency)
+        elif policy["format"] == moe_windows.FORMAT:
+            result = moe_windows.launch(log, policy, devices)
         else:
             result = _serving_window(window, policy, latency)
         receipts.append(

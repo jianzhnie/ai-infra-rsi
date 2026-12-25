@@ -24,7 +24,8 @@ revision、send、hidden，默认离线 plan。实测指定 hccl、节点数 nod
 3. 按组内源 rank 行、目的 rank 列填写 token 数。核对计划后，在已授权的空闲设备上使用[实测配置](templates/hccl.json)。运行 `torchrun --standalone --nproc-per-node=2 -m autoresearch.ascend_migration nccl-to-hccl hccl.json > pair.json`，进程数应等于矩阵行数。仅 rank 0 打印汇总 JSON，另存启动器退出码和 stderr。
 4. 跨节点时按[多机指南](references/multinode.md)检查映射。先跑[含空 rank 的通信](templates/empty-rank.json)，再用[固定路由 MoE](templates/multinode.json)验证端到端前向和长稳。每个节点使用同一份输入，分别保存日志与退出码。
 5. 用[双节点 16 rank 配置](templates/hotspot16.json)复测热点路由。先[定位慢步](../ascend-profiler-analysis/SKILL.md#固定路由慢步)，再独立做 eager 与 graph 对照和持续验证。用[动态路由对照](references/multinode.md#动态路由与同步对照)验证跨步切换和同步策略。
-6. 用[验收单](templates/acceptance.md)记录结果。专项退出 0 表示完成，1 表示输入错误或检查失败，2 表示缺测。torchrun 可能重映射退出码，须同时复核全局结果和所有启动器。
+6. [复算前向对照](../../../docs/validation.md#从原始窗口复算)时，固定 send、hidden、节点数、路由与窗口预算。按独立启动保留 rank 0 完整结果、配置及各节点退出码，另存长稳记录。
+7. 用[验收单](templates/acceptance.md)记录结果。专项退出 0 表示完成，1 表示输入错误或检查失败，2 表示缺测。torchrun 可能重映射退出码，须同时复核全局结果和所有启动器。
 
 关联流程见 [port-communication-to-ascend](../port-communication-to-ascend/SKILL.md)。
 

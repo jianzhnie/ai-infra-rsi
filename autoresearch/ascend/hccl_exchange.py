@@ -6,7 +6,7 @@ import os
 import socket
 from datetime import timedelta
 
-from autoresearch.common.validation import required_mapping, required_text
+from autoresearch.common.validation import exact_fields, required_mapping, required_text
 
 from .communication import exchange_plan
 from .inputs import input_digest
@@ -215,5 +215,23 @@ def replay_hccl(config, result):
         or result.get("input_sha256") != input_digest(config)
     ):
         raise ValueError("Expected matching passed HCCL evidence")
+    fields = {"revision", "mode", "send", "hidden"} | ({"nodes", "moe"} & config.keys())
+    exact_fields(config, fields, "HCCL configuration")
     plan = build_plan(**{k: v for k, v in config.items() if k != "revision"})
-    return validate_evidence(plan, result, plan.get("moe"))
+    summary = validate_evidence(plan, result, plan.get("moe"))
+    fields = set(plan) | {
+        "skill",
+        "revision",
+        "input_sha256",
+        "status",
+        "dtype",
+        "world_size",
+        "observed_recv",
+        "ranks",
+    }
+    if "performance" in summary:
+        fields.add("performance")
+    if "soak_ms" in summary:
+        fields.add("soak")
+    exact_fields(result, fields, "passed HCCL result")
+    return summary
