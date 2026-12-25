@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="510" viewBox="0 0 1120 510" role="img" aria-labelledby="routes-title routes-desc">
+  <title id="routes-title">训练、推理和算子生成如何选择优化目标</title>
+  <desc id="routes-desc">训练用完整更新验收，推理用达标请求验收，算子用真实调用方验收。三条路径均需固定条件、独立复测并保留失败。</desc>
+  <style>
+    text{font-family:Arial,"Noto Sans CJK SC","Microsoft YaHei","PingFang SC","Droid Sans Fallback",sans-serif;fill:#15324a;font-size:20px}
+    .h{font-size:28px;font-weight:bold}.label{font-weight:bold;font-size:23px}.sub{font-size:18px;fill:#465f73}.cap{fill:#4e697f;font-size:18px}
+    .light{fill:white}.t{fill:#1555a6}.s{fill:#006b61}.k{fill:#7542a3}
+  </style>
+  <defs>
+    <path id="next" d="M0 0h24m-8-8 8 8-8 8" fill="none" stroke="#91a5b8" stroke-width="2.6" stroke-linejoin="round" stroke-linecap="round"/>
+  </defs>
+  <rect width="1120" height="510" rx="20" fill="#f1f5f9"/>
+  <text x="36" y="50" class="h">同一个优化循环，三种验收方式</text>
+  <g class="headers">
+    <text x="45" y="99" class="cap">任务</text>
+    <text x="222" y="99" class="cap">先固定什么</text>
+    <text x="522" y="99" class="cap">允许改什么</text>
+    <text x="834" y="99" class="cap">最终看什么</text>
+  </g>
+  <g transform="translate(0 115)">
+    <rect x="26" width="1068" height="96" rx="12" fill="white"/>
+    <rect x="26" width="168" height="96" rx="12" fill="#e0ecff"/>
+    <text x="45" y="39" class="label t">训练提速</text><text x="45" y="70" class="t">InfraRSI</text>
+    <text x="222" y="38">相同训练工作量</text><text x="222" y="69" class="sub">数据、批量、更新语义</text>
+    <use href="#next" x="462" y="48"/>
+    <text x="522" y="38">并行、重算、通信</text><text x="522" y="69" class="sub">看同一步最慢的 rank</text>
+    <use href="#next" x="775" y="48"/>
+    <text x="834" y="38" class="label t">完整更新的有效吞吐</text><text x="834" y="69" class="sub">核对损失、梯度、恢复与显存</text>
+  </g>
+  <g transform="translate(0 224)">
+    <rect x="26" width="1068" height="96" rx="12" fill="white"/>
+    <rect x="26" width="168" height="96" rx="12" fill="#d8f4ee"/>
+    <text x="45" y="39" class="label s">推理服务</text><text x="45" y="70" class="s">InferRSI</text>
+    <text x="222" y="38">相同请求轨迹</text><text x="222" y="69" class="sub">到达率、长度、质量线</text>
+    <use href="#next" x="462" y="48"/>
+    <text x="522" y="38">调度、缓存、解码</text><text x="522" y="69" class="sub">逐个负载点回放</text>
+    <use href="#next" x="775" y="48"/>
+    <text x="834" y="38" class="label s">每秒达标请求数</text><text x="834" y="69" class="sub">核对长尾、失败率和质量</text>
+  </g>
+  <g transform="translate(0 333)">
+    <rect x="26" width="1068" height="96" rx="12" fill="white"/>
+    <rect x="26" width="168" height="96" rx="12" fill="#efe5fa"/>
+    <text x="45" y="39" class="label k">算子生成</text><text x="45" y="70" class="k">KDA</text>
+    <text x="222" y="38">相同输入与参考值</text><text x="222" y="69" class="sub">形状、精度、内存布局</text>
+    <use href="#next" x="462" y="48"/>
+    <text x="522" y="38">分块、访存、融合</text><text x="522" y="69" class="sub">先验数值，再测局部速度</text>
+    <use href="#next" x="775" y="48"/>
+    <text x="834" y="38" class="label k">调用方净收益</text><text x="834" y="69" class="sub">回到完整训练步或服务</text>
+  </g>
+  <rect x="26" y="443" width="1068" height="48" rx="12" fill="#193950"/>
+  <text class="light" x="560" y="475" text-anchor="middle">共同要求　固定预算与评测规则　·　独立复验　·　记录失败成本　·　保留回滚点</text>
+</svg>

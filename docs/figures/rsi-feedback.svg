@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="548" viewBox="0 0 1120 548" role="img" aria-labelledby="loop-title loop-desc">
+  <title id="loop-title">把当前任务的优化与优化方法的验证分开</title>
+  <desc id="loop-desc">在任务甲迭代并记录成败。从历史中提取候选规则，在未参与提炼的任务乙上比较旧方法与带规则的新方法。保留通过复验的规则。</desc>
+  <style>
+    text{font-family:Arial,"Noto Sans CJK SC","Microsoft YaHei","PingFang SC","Droid Sans Fallback",sans-serif;fill:#15324a;font-size:20px;text-anchor:middle}
+    .title{font-size:25px;font-weight:bold;text-anchor:start}.bold{font-size:22px;font-weight:bold}.note{fill:#465f73;font-size:18px}
+    .line{fill:none;stroke:#526e83;stroke-width:2.2;marker-end:url(#tip)}
+    .blue{fill:#1555a6}.green{fill:#006b61}
+  </style>
+  <defs>
+    <marker id="tip" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0 10 5 0 10Z" fill="#526e83"/></marker>
+  </defs>
+  <rect width="1120" height="548" rx="20" fill="#f1f5f9"/>
+  <text class="title blue" x="34" y="46">01　任务甲　这次改动有效吗？</text>
+  <g transform="translate(0 70)">
+    <rect x="34" width="211" height="88" rx="12" fill="white"/>
+    <text x="140" y="36" class="bold">固定基线</text><text x="140" y="66" class="note">工作量与预算</text>
+    <path class="line" d="M245 44H299"/>
+    <rect x="302" width="211" height="88" rx="12" fill="#e0ecff"/>
+    <text x="408" y="36" class="bold blue">提出候选</text><text x="408" y="66" class="note">写下可证伪的预测</text>
+    <path class="line" d="M513 44H567"/>
+    <rect x="570" width="211" height="88" rx="12" fill="white"/>
+    <text x="676" y="36" class="bold">筛选后独立复测</text><text x="676" y="66" class="note">正确性与端到端指标</text>
+    <path class="line" d="M781 44H835"/>
+    <rect x="838" width="248" height="88" rx="12" fill="white"/>
+    <text x="962" y="36" class="bold">保留或回退</text><text x="962" y="66" class="note">成功与失败均入账</text>
+    <path class="line" d="M860 88V136H408V91"/>
+    <text x="632" y="126" class="note">预算允许时，反馈给下一轮</text>
+    <path class="line" d="M983 88V191H18V345H31"/>
+    <rect x="400" y="170" width="348" height="42" rx="20" fill="#193950"/>
+    <text x="574" y="198" style="fill:white">提取候选规则、适用条件与反例</text>
+  </g>
+  <text class="title green" x="34" y="322">02　新任务乙　这条经验能迁移吗？</text>
+  <rect x="34" y="360" width="267" height="110" rx="12" fill="white"/>
+  <text x="167" y="403" class="bold">留出任务</text><text x="167" y="438" class="note">未用于提炼规则</text>
+  <path class="line" d="M301 415H342V379H385"/><path class="line" d="M342 415V453H385"/>
+  <rect x="388" y="350" width="310" height="58" rx="12" fill="white"/>
+  <text x="543" y="386">A　原有优化流程</text>
+  <rect x="388" y="424" width="310" height="58" rx="12" fill="#d8f4ee"/>
+  <text x="543" y="460" class="green">B　同一流程 ＋ 候选规则</text>
+  <path class="line" d="M698 379H745V415H792"/><path d="M698 453H745V415" stroke="#526e83" stroke-width="2.2" fill="none"/>
+  <rect x="795" y="360" width="291" height="110" rx="12" fill="white"/>
+  <text x="940" y="403" class="bold green">比较达标率与代价</text><text x="940" y="438" class="note">评审后保留、限用或撤回</text>
+  <text class="note" x="560" y="521">同一模型、评测器和预算，独立重复搜索。缺失配对单列，失败成本入账。</text>
+</svg>

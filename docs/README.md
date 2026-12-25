@@ -14,6 +14,7 @@
 
 ## 模板与调研
 
+- [训练、推理与算子生成 RSI 调研](rsi-landscape.md)从实际任务选择项目、评测基准和上游 Skill。
 - [训练与推理优化调研及路线图](infra-optimization-roadmap.md)覆盖模型接入、并行搜索和实测复核。
 - [训练优化任务模板](templates/training-optimization-task.md)：固定 workload、授权、预算和验收。
 - [性能场景模板](templates/performance-scenario.json)：结构化场景路由输入。

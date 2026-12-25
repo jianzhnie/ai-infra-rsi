@@ -4,6 +4,7 @@ import json
 import re
 import tempfile
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from scripts.sync_agents import render
@@ -155,6 +156,28 @@ class LayoutTests(unittest.TestCase):
             self.assertTrue(imports, name)
             for target in imports:
                 self.assertTrue((entry.parent / target).is_file(), (name, target))
+
+    def test_rsi_report_references_are_versioned(self) -> None:
+        report = (ROOT / "docs/rsi-landscape.md").read_text()
+        for url in re.findall(r"\]\((https?://[^)]+)\)", report):
+            if url.startswith("https://github.com/"):
+                self.assertRegex(url, r"/(?:blob|tree)/[0-9a-f]{40}/")
+            elif url.startswith("https://arxiv.org/"):
+                self.assertRegex(url, r"/abs/\d{4}\.\d+v[1-9]\d*$")
+
+    def test_rsi_diagrams_are_self_contained(self) -> None:
+        report = ROOT / "docs/rsi-landscape.md"
+        figures = re.findall(r"!\[[^\]]+\]\(([^)]+\.svg)\)", report.read_text())
+        self.assertTrue(figures)
+        for path in figures:
+            svg = ET.parse(report.parent / path).getroot()
+            ids = {element.get("id") for element in svg.iter()}
+            for ref in svg.attrib["aria-labelledby"].split():
+                self.assertIn(ref, ids, path)
+            for element in svg.iter():
+                for key, ref in element.attrib.items():
+                    if key.endswith("href"):
+                        self.assertTrue(ref.startswith("#") and ref[1:] in ids, path)
 
     def test_local_document_links_resolve(self) -> None:
         for doc in [

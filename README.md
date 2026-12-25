@@ -56,6 +56,7 @@ Ascend 实现按职责集中在 [autoresearch/ascend](autoresearch/README.md#asc
 
 - [工具索引](autoresearch/README.md) 汇总 Skill 调用的 Python 模块、Shell 工具、[微基准模块命令](autoresearch/README.md#gpu-微基准)、[离线数值诊断](autoresearch/README.md#离线数值诊断)和性能分析命令。
 - [资源索引](.agents/README.md)：角色、Skills、[本仓 Skill 契约](.agents/local-skill-contracts.json)及同步命令。
+- [训练、推理与算子生成 RSI 调研](docs/rsi-landscape.md)用两张图对照优化目标，按任务索引 25 个项目与研究、7 个基准和 14 份上游 Skill。
 - [RSI 设计](docs/rsi-design.md)：架构边界与改进闭环。
 - [文档索引](docs/README.md)：工程标准、领域实践、调研与部署。
 - [贡献指南](CONTRIBUTING.md)：变更、审查与验证要求。
