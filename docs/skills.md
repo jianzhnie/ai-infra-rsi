@@ -74,9 +74,11 @@ python3 -m autoresearch.workflow.scenario scenario.json
 | serving | model_onboarding、serving_sweep、high_ttft、high_tpot、p99、low_goodput、kv_pressure、host_bound、capacity_planning、speculative_candidate、precision_candidate |
 | rl | slow_iteration、rollout_bound、actor_bound、weight_sync、policy_staleness、communication_exposed |
 | moe | expert_imbalance、dispatch_bound、expert_compute_bound、communication_exposed、precision_candidate |
-| kernel | kernel_slow、fusion_candidate、ascend_port、memory_bound、precision_candidate |
+| kernel | kernel_slow、fusion_candidate、ascend_port、ascend_tuning、memory_bound、precision_candidate |
 
 新模型使用 `model_onboarding`，可与训练 `parallel_search` 或推理 `serving_sweep` 组合。出现 `preflight` 时先检查模型或布局，再采集可比基线。示例输入和命令见[模型接入与配置筛选](../autoresearch/README.md#模型接入与配置筛选)。
+
+首次移植昇腾算子用 `kernel + ascend_port`，先核实软件栈、独立参考和目标实现。即使已有源设备基线，下一步仍为 `verify_ascend_port_before_benchmark`。已验证的后端调优使用 `ascend_tuning`。原先依赖 `ascend_port` 同时列出调优步骤的调用方，改为同时传入这两个症状，移植通过后再进入调优。
 
 场景路由支持上表所列的五类性能任务，其余任务直接查领域清单。路由只生成加载顺序，不执行任务。同一 Skill 只在首次使用的阶段出现，后续阶段复用其证据。`specialists` 为空表示主流程或其他阶段已覆盖该症状。
 
@@ -119,6 +121,8 @@ python3 -m autoresearch.workflow.scenario scenario.json
 python3 scripts/sync_skills.py
 python3 scripts/check_skills.py
 ```
+
+`check_skills.py` 会检查 JSON 模板的键、数值和对象结构，以及 `agents/openai.yaml` 的显式调用策略与默认提示中的 Skill 名。模板的业务含义仍由相应 CLI 回归验证。
 
 清单的任务索引和依赖由脚本生成。[上游参考](skill-catalog.md#上游参考)及之后的附录只在清单中编辑。每个引用外部资源的入口用三级标题写本地名称，逐项列出原技能名和可直接访问的完整提交链接。保留所需署名、许可与快照说明，分发时包含根许可、清单和相关 NOTICE。静态检查通过不表示设备已验证。
 

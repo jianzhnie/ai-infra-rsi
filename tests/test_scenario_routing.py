@@ -219,3 +219,29 @@ def test_evidence_selects_specialists(domain, symptoms, expected):
     case = scenario(domain)
     case["symptoms"] = symptoms
     assert route_scenario(case)["phases"]["specialists"] == expected
+
+
+@pytest.mark.parametrize("has_baseline", [False, True])
+def test_ascend_port_does_not_assume_verified_backend(has_baseline):
+    case = scenario("kernel")
+    case.update(symptoms=["ascend_port"], has_baseline=has_baseline)
+    result = route_scenario(case)
+    assert result["next_action"] == "verify_ascend_port_before_benchmark"
+    assert result["phases"]["preflight"] == [
+        "ascend-environment-check",
+        "define-accelerator-reference",
+        "port-kernel-to-ascend",
+    ]
+    assert "ascend-kernel-optimization" not in result["phases"]["specialists"]
+
+
+def test_ascend_tuning_reuses_verified_port_only_when_requested():
+    case = scenario("kernel")
+    case.update(symptoms=["ascend_tuning"], has_baseline=True)
+    result = route_scenario(case)
+    assert "preflight" not in result["phases"]
+    assert result["phases"]["specialists"] == ["ascend-kernel-optimization"]
+    case["symptoms"].append("ascend_port")
+    result = route_scenario(case)
+    assert result["phases"]["preflight"][-1] == "port-kernel-to-ascend"
+    assert result["phases"]["specialists"] == ["ascend-kernel-optimization"]

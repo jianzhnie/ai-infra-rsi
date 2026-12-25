@@ -2,10 +2,16 @@
 
 import argparse
 import json
+import math
 import re
 from pathlib import Path
 
 import yaml
+
+if __package__:
+    from .agent_metadata import FRONTMATTER, parse_metadata
+else:
+    from agent_metadata import FRONTMATTER, parse_metadata
 
 ROOT = Path(__file__).resolve().parents[1]
 OUTPUT = Path("docs/skill-catalog.md")
@@ -23,41 +29,6 @@ FOOTER = "<!-- BEGIN ACCEPTANCE -->"
 FOOTER_END = "<!-- END ACCEPTANCE -->"
 START = "<!-- BEGIN LOCAL CONTRACT -->"
 END = "<!-- END LOCAL CONTRACT -->"
-FRONTMATTER = re.compile(r"\A---\r?\n(.*?)\r?\n---(?:\r?\n|$)", re.S)
-
-
-class _UniqueKeyLoader(yaml.SafeLoader):
-    """Safe YAML loader that rejects ambiguous duplicate mapping keys."""
-
-
-def _construct_unique_mapping(loader, node, deep=False):
-    # Check keys before SafeLoader flattens YAML merge keys. Explicit values
-    # may override merged defaults, but duplicate keys in the authored mapping
-    # itself are almost certainly an authoring error.
-    seen = set()
-    for key_node, _value_node in node.value:
-        if key_node.tag == "tag:yaml.org,2002:merge":
-            continue
-        key = loader.construct_object(key_node, deep=deep)
-        try:
-            duplicate = key in seen
-        except TypeError:
-            # Let SafeLoader raise its normal error for an unhashable key.
-            continue
-        if duplicate:
-            raise yaml.constructor.ConstructorError(
-                "while constructing a mapping",
-                node.start_mark,
-                f"found duplicate key {key!r}",
-                key_node.start_mark,
-            )
-        seen.add(key)
-    return yaml.SafeLoader.construct_mapping(loader, node, deep=deep)
-
-
-_UniqueKeyLoader.add_constructor(
-    yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_unique_mapping
-)
 
 
 def _unique_json_object(pairs):
@@ -69,25 +40,27 @@ def _unique_json_object(pairs):
     return result
 
 
+def _finite_json_number(token: str) -> float:
+    number = float(token)
+    if not math.isfinite(number):
+        raise ValueError(f"Non-finite JSON number: {token}")
+    return number
+
+
 def load_json_object(path: Path) -> dict[str, object]:
     """Load a JSON object and reject duplicate keys or unexpected top-level types."""
     try:
-        value = json.loads(path.read_text(), object_pairs_hook=_unique_json_object)
+        value = json.loads(
+            path.read_text(encoding="utf-8"),
+            object_pairs_hook=_unique_json_object,
+            parse_float=_finite_json_number,
+            parse_constant=_finite_json_number,
+        )
     except json.JSONDecodeError as error:
         raise ValueError(f"Invalid JSON: {error.msg}") from error
     if not isinstance(value, dict):
         raise ValueError("Expected a JSON object")
     return value
-
-
-def parse_metadata(text: str) -> dict:
-    match = FRONTMATTER.match(text)
-    if not match:
-        raise ValueError("Missing frontmatter")
-    metadata = yaml.load(match[1], Loader=_UniqueKeyLoader)
-    if not isinstance(metadata, dict):
-        raise ValueError("Frontmatter must be a mapping")
-    return metadata
 
 
 def synchronize_text(text: str, contract: dict) -> str:

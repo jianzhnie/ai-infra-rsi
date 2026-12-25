@@ -124,6 +124,15 @@ class LayoutTests(unittest.TestCase):
             sources, {p.stem for p in (ROOT / ".codex/agents").glob("*.toml")}
         )
 
+    def test_adapter_instructions_resolve_markdown_links(self):
+        for adapter, text in render().items():
+            for target in re.findall(r"\]\(([^)]+)\)", text):
+                if not target.startswith(("http:", "https:", "#")):
+                    self.assertTrue(
+                        (adapter.parent / target.split("#")[0]).is_file(),
+                        (adapter, target),
+                    )
+
     def test_role_description_with_colon_remains_yaml_string(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -21,7 +21,7 @@ description: 在新模型接入前校验配置、权重索引、融合映射和�
 
 先确定目标是训练还是推理。记录框架、模型、tokenizer 和算子版本，优先找相同架构的原生实现与测试。架构已有注册时，先复现已有路径的失败。缺少实现时，按[接入清单](references/acceptance.md)分开处理注册、权重映射和计算语义。
 
-复制[清单模板](templates/model-preflight.json)。从目标模型或加载器导出独立的逻辑参数名，填入 `target_keys`。从源模型导出 config 和分片索引。示例可在仓库根目录直接执行。
+复制[清单模板](templates/model-preflight.json)。从目标模型或加载器导出独立的逻辑参数名，填入 `target_keys`。从源模型导出[配置](templates/config.json)和[分片索引](templates/model.safetensors.index.json)。示例可在仓库根目录直接执行。
 
 ```bash
 d=.agents/skills/onboard-model/templates

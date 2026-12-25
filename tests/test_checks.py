@@ -26,7 +26,8 @@ class CheckFlowTests(unittest.TestCase):
         (scripts / "check_skills.py").write_text(
             "print('Skill verification completed')\n"
         )
-        shutil.copyfile(ROOT / "scripts/sync_agents.py", scripts / "sync_agents.py")
+        for script in ("sync_agents.py", "agent_metadata.py"):
+            shutil.copyfile(ROOT / "scripts" / script, scripts / script)
         roles = self.project / ".agents/roles"
         roles.mkdir(parents=True)
         self.role = roles / "sample-role.md"

@@ -65,7 +65,7 @@ def run_check(name: str, command: list[str], timeout_seconds: float) -> CheckRes
         if executable != sys.executable and shutil.which(executable) is None
         else []
     )
-    modules = {"tests": "pytest", "skills": "yaml"}
+    modules = {"tests": "pytest", "skills": "yaml", "adapters": "yaml"}
     module = modules.get(name)
     if module and importlib.util.find_spec(module) is None:
         missing.append(f"Python module {module}")

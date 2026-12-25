@@ -9,8 +9,10 @@ import yaml
 
 if __package__:
     from scripts import sync_skills
+    from scripts.agent_metadata import yaml_mapping
 else:
     import sync_skills
+    from agent_metadata import yaml_mapping
 
 ROOT = sync_skills.ROOT
 CONTRACT_FIELDS = sync_skills.CONTRACT_FIELDS
@@ -30,6 +32,26 @@ def markdown_anchors(text: str) -> set[str]:
             slug = f"{base}-{suffix}"
         anchors.add(slug)
     return anchors
+
+
+def _check_adapter(path: Path, name: str) -> None:
+    data = yaml_mapping(path.read_text(encoding="utf-8"), "Skill adapter")
+    policy = data.get("policy", {})
+    if (
+        not isinstance(policy, dict)
+        or type(policy.get("allow_implicit_invocation", True)) is not bool
+    ):
+        raise ValueError("Expected a boolean policy.allow_implicit_invocation")
+    interface = data.get("interface", {})
+    if not isinstance(interface, dict):
+        raise ValueError("Expected an interface mapping")
+    if "default_prompt" in interface:
+        prompt = interface["default_prompt"]
+        if not isinstance(prompt, str) or not prompt.strip():
+            raise ValueError("Expected a nonempty default_prompt")
+        targets = re.findall(r"\$([a-z][a-z0-9-]*)", prompt)
+        if targets and name not in targets:
+            raise ValueError(f"default_prompt does not reference ${name}")
 
 
 def check(root: Path = ROOT) -> list[str]:
@@ -103,6 +125,18 @@ def check(root: Path = ROOT) -> list[str]:
             dependencies[name] = requires
         except (ValueError, yaml.YAMLError) as error:
             errors.append(f"{entry}: {error}")
+    for path in sorted(skills.rglob("*.json")):
+        if path.name == "INSTALL_SOURCE.json":
+            continue
+        try:
+            sync_skills.load_json_object(path)
+        except (OSError, ValueError) as error:
+            errors.append(f"{path}: {error}")
+    for adapter in sorted(skills.glob("*/agents/openai.yaml")):
+        try:
+            _check_adapter(adapter, adapter.parents[1].name)
+        except (OSError, ValueError, yaml.YAMLError) as error:
+            errors.append(f"{adapter}: {error}")
     for name, requires in dependencies.items():
         for required in requires:
             if required not in names:
@@ -192,8 +226,13 @@ def check(root: Path = ROOT) -> list[str]:
         metadata = header.get("metadata")
         if isinstance(metadata, dict):
             related = metadata.get("related_skills", [])
-            if not isinstance(related, list) or any(
-                not isinstance(item, str) or item not in names for item in related
+            if (
+                not isinstance(related, list)
+                or any(
+                    not isinstance(item, str) or item not in names for item in related
+                )
+                or len(set(related)) != len(related)
+                or (entry.name == "SKILL.md" and entry.parent.name in related)
             ):
                 errors.append(f"{entry}: Invalid related_skills {related}")
 

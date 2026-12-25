@@ -86,7 +86,8 @@ DOMAIN_SYMPTOMS = {
     "kernel": {
         "kernel_slow": [],
         "fusion_candidate": ["optimize-kernel-fusion"],
-        "ascend_port": ["port-kernel-to-ascend", "ascend-kernel-optimization"],
+        "ascend_port": [],
+        "ascend_tuning": ["ascend-kernel-optimization"],
         "memory_bound": [],
         "precision_candidate": ["optimize-precision-and-quantization"],
     },
@@ -128,6 +129,15 @@ def route_scenario(scenario: dict) -> dict:
         else "collect_matched_baseline"
     )
     preflight = []
+    if "ascend_port" in symptoms:
+        preflight.extend(
+            [
+                "ascend-environment-check",
+                "define-accelerator-reference",
+                "port-kernel-to-ascend",
+            ]
+        )
+        action = "verify_ascend_port_before_benchmark"
     if "model_onboarding" in symptoms:
         preflight.append("onboard-model")
         action = "check_model_mapping_then_verify_runtime"

@@ -53,7 +53,8 @@ Ascend 专项使用 `python3 -m autoresearch.ascend_migration`。离线规划和
 
 - 根 `AGENTS.md` 提供指令，`.codex/config.toml` 注册角色，`.codex/agents/*.toml` 保存生成适配。
 - 角色配置不预设模型、网络或权限豁免；性能分析角色声明只读 sandbox，其他角色继承运行环境。
-- 修改 `.agents/roles/` 后运行 `python3 scripts/sync_agents.py`，用 `--check` 检查漂移。
+- 修改 `.agents/roles/` 后在开发环境运行 `python3 scripts/sync_agents.py`，用 `--check` 检查漂移。生成器和 Skill 检查共用 `scripts/agent_metadata.py` 与 PyYAML。Codex 角色从自身目录直接引用共享 Skills，Claude 角色使用 `.claude/skills` 链接。
+- 同步前先检查所有目标。缺少角色源目录、输出目录被重定向或同名手写配置占用目标时，生成器停止写入。手工维护的客户端配置需在目标项目自行合并，保留仓库生成标记的文件由生成器管理。
 
 ## Gemini
 

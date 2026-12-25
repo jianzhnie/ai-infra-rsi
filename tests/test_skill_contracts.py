@@ -296,3 +296,47 @@ def test_multiline_role_dependencies_are_checked(tmp_path):
     assert any("removed-skill" in error for error in check(tmp_path))
     role.write_text(role.read_text().replace("removed-skill", "example"))
     assert not check(tmp_path)
+
+
+@pytest.mark.parametrize(
+    "json_text", ['{"value": 1, "value": 2}', '{"v": NaN}', '{"v": 1e500}', "[]", "{"]
+)
+def test_invalid_json_templates_are_reported_with_file(tmp_path, json_text):
+    folder = fixture(tmp_path) / "templates"
+    folder.mkdir()
+    path = folder / "sample.json"
+    path.write_text(json_text)
+    assert any(str(path) in error for error in check(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "policy: {allow_implicit_invocation: 'false'}",
+        "policy: {allow_implicit_invocation: true, allow_implicit_invocation: false}",
+        "policy: false",
+        "interface: {default_prompt: 'Use $retired-name to inspect'}",
+    ],
+)
+def test_invalid_client_adapters_fail_discovery(tmp_path, bad):
+    folder = fixture(tmp_path) / "agents"
+    folder.mkdir()
+    path = folder / "openai.yaml"
+    path.write_text(bad)
+    assert any(str(path) in error for error in check(tmp_path))
+    path.write_text(
+        "interface: {default_prompt: 'Use $example'}\npolicy: {allow_implicit_invocation: false}"
+    )
+    assert not check(tmp_path)
+
+
+def test_no_duplicate_or_self_references_in_navigation(tmp_path):
+    folder = fixture(tmp_path)
+    entry = folder / "SKILL.md"
+    entry.write_text(
+        entry.read_text().replace(
+            "vendor_extension:",
+            "metadata: {related_skills: [example, example]}\nvendor_extension:",
+        )
+    )
+    assert any("related_skills" in error for error in check(tmp_path))

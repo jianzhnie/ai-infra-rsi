@@ -19,6 +19,8 @@ description: 选择昇腾算子实现路径并组织移植和数值验收。
 先查已有算子能否覆盖所需语义，再选择自定义内核路线。
 <!-- END LOCAL CONTRACT -->
 
+场景路由用 `kernel + ascend_port`。已有 CUDA 基线时仍先检查目标环境和数值参考。完成移植并确认实际后端后，调优转 `ascend_tuning`。
+
 1. 列出 shape/dtype/layout、forward/backward、autograd、collective、graph、异常和零 token 契约，建立独立 reference。
 2. 检查 CUDA-only、950-only、NVSHMEM 或其他不支持原语；未知能力标 blocked，优先语义等价的保守 fallback，再优化。
 3. 选择目标版本验证过的 Ascend C/Triton-Ascend/TileLang/PyPTO 路径，记录本地适配和来源，不复制已迁移插件的旧路径。
