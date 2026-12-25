@@ -85,3 +85,20 @@ def analyze_collective_intervals(events: list[dict]) -> dict:
             for rank, start, end in sorted(normalized)
         ],
     }
+
+
+def aligned_rank_times(durations_us: dict[int, float], world_size: int) -> dict:
+    """Use local durations of one synchronized step, never absolute rank clocks."""
+    nonnegative_integer(world_size, "world_size", positive=True)
+    if not isinstance(durations_us, dict) or len(durations_us) != world_size:
+        raise ValueError("Expected one duration per rank")
+    for rank, value in durations_us.items():
+        if nonnegative_integer(rank, "rank") >= world_size:
+            raise ValueError("rank outside world_size")
+        finite_number(value, "rank duration")
+    wall = max(durations_us.values())
+    return {
+        "wall_us": wall,
+        "slowest_ranks": sorted(r for r, t in durations_us.items() if t == wall),
+        "rank_spread_us": wall - min(durations_us.values()),
+    }

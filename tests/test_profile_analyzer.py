@@ -869,3 +869,72 @@ def test_malformed_flow_ids_do_not_create_edges(tmp_path, field):
     events[-1][field] = []
     with pytest.raises(ValueError, match="event"):
         diagnose(manifest_for(tmp_path, [events]), tmp_path)
+
+
+def test_findings_report_only_exposed_chain_time_on_the_slow_rank(tmp_path):
+    from autoresearch.performance.findings import validate_findings
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    rows = two_streams()
+    rows.append(gpu_slice(50, 4, 9))
+    rows[4]["dur"] = 50
+    plan = manifest_for(tmp_path, [[profiler_step(5, 0, 90), gpu_slice(0, 85)], rows])
+    result = diagnose(plan, tmp_path)
+    report = validate_findings(result["findings"])
+    (finding,) = report["findings"]
+    assert finding["duration_us"] == 46
+    assert finding["rank"] == 1 and finding["source_artifact"] == "trace-1"
+    assert finding["next_skill"] == "profile-collective-communication"
+    assert finding["confidence"] == "low" and finding["critical_path"]
+    assert result["steps"][0]["bottlenecks"][0]["falsifier"]
+
+
+def test_unattributed_or_unobserved_time_is_not_a_kernel_finding(tmp_path):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    rows = [profiler_step(5, 0, 2000), gpu_slice(0, 10)]
+    plan = manifest_for(tmp_path, [rows])
+    report = diagnose(plan, tmp_path)
+    assert report["findings"]["findings"] == []
+    assert report["steps"][0]["bottlenecks"][0]["status"] == "unknown"
+
+
+def test_trace_finding_does_not_mislabel_hidden_communication(tmp_path):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    rows = [
+        profiler_step(5, 0, 100),
+        gpu_slice(0, 100, 7),
+        gpu_slice(0, 99, 8, "ncclDevKernel_AllReduce"),
+    ]
+    result = diagnose(manifest_for(tmp_path, [rows]), tmp_path)
+    (finding,) = result["findings"]["findings"]
+    assert finding["duration_us"] == 100
+    assert finding["next_skill"] == "kernel-microbenchmark"
+
+
+def test_dominant_host_stall_is_only_a_submission_hypothesis(tmp_path):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    rows = [
+        profiler_step(5, 0, 5000),
+        profiler_step(5, 0, 4900) | {"cat": "python_function", "name": "gc.collect"},
+        gpu_slice(4900, 100),
+    ]
+    result = diagnose(manifest_for(tmp_path, [rows]), tmp_path)
+    (finding,) = result["findings"]["findings"]
+    assert not finding["critical_path"]
+    assert finding["duration_us"] == 4900
+
+
+def test_equal_wall_buckets_do_not_break_ties_by_event_order(tmp_path):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    rows = [
+        profiler_step(5, 0, 100),
+        gpu_slice(0, 50),
+        gpu_slice(50, 50, 7, "ncclDevKernel_AllReduce"),
+    ]
+    result = diagnose(manifest_for(tmp_path, [rows]), tmp_path)
+    assert result["steps"][0]["bottlenecks"][0]["reason"] == "tied_wall_buckets"
+    assert not result["findings"]["findings"]

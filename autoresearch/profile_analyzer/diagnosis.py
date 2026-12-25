@@ -10,8 +10,10 @@ from autoresearch.common.validation import (
     required_text,
     unique_records,
 )
+from autoresearch.performance.findings import aligned_rank_times, validate_findings
 
 from . import parse, trace_io
+from .bottlenecks import bottleneck
 from .critical_path import Dependencies
 from .decompose import Rank
 
@@ -99,21 +101,22 @@ def diagnose(manifest: dict, root: Path) -> dict:
     sources.sort(key=lambda row: row["rank"])
     by_rank = [_rank_windows(s, root, world, steps) for s in sources]
     aligned = []
+    findings = []
     for step, rows in zip(steps, zip(*by_rank, strict=True), strict=True):
-        times = [r["wall_us"] for r in rows]
-        wall = max(times)
+        timing = aligned_rank_times({r["rank"]: r["wall_us"] for r in rows}, world)
+        probes = []
+        for rank in timing["slowest_ranks"]:
+            detail, hypothesis = bottleneck(step, rows[rank])
+            probes.append(detail)
+            if hypothesis is not None:
+                findings.append(hypothesis)
         aligned.append(
-            {
-                "step": step,
-                "wall_us": wall,
-                "slowest_ranks": [r["rank"] for r in rows if r["wall_us"] == wall],
-                "rank_spread_us": wall - min(times),
-                "ranks": list(rows),
-            }
+            {"step": step, **timing, "ranks": list(rows), "bottlenecks": probes}
         )
     return {
         "schema": "profile_analyzer/diagnosis-v1",
         "scope": "profiled_steps_only",
+        "findings": validate_findings({"version": 1, "findings": findings}),
         "traces": [
             {k: s[k] for k in ("rank", "artifact_id", "sha256")} for s in sources
         ],

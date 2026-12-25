@@ -99,6 +99,11 @@ def _diagnose(argv):
         description="Verify original rank traces and report observed GPU dependency chains as JSON.",
     )
     parser.add_argument("manifest", type=Path)
+    parser.add_argument(
+        "--findings-only",
+        action="store_true",
+        help="Emit only the performance findings v1 report",
+    )
     args = parser.parse_args(argv)
     try:
         from .diagnosis import diagnose
@@ -107,7 +112,8 @@ def _diagnose(argv):
             raise
         parser.error("diagnose requires NumPy; install the .[profiler] extra")
     try:
-        print_json(diagnose(read_json(args.manifest), args.manifest.parent))
+        report = diagnose(read_json(args.manifest), args.manifest.parent)
+        print_json(report["findings"] if args.findings_only else report)
     except (ValueError, OSError, EOFError, OverflowError) as exc:
         parser.exit(1, f"Invalid trace evidence: {exc}\n")
     return 0

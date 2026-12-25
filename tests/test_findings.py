@@ -79,3 +79,16 @@ def test_collective_analysis_requires_complete_consistent_events() -> None:
     del events[1]["start_us"]
     with pytest.raises(ValueError, match="unknown fields"):
         analyze_collective_intervals(events)
+
+
+def test_aligned_rank_times_never_fill_missing_samples():
+    from autoresearch.performance.findings import aligned_rank_times
+
+    assert aligned_rank_times({1: 20, 0: 20, 2: 15}, 3) == {
+        "wall_us": 20,
+        "slowest_ranks": [0, 1],
+        "rank_spread_us": 5,
+    }
+    for times in ({0: 20}, {0: 20, 2: 15}, {0: 20, 1: None}, {0: True, 1: 15}):
+        with pytest.raises(ValueError):
+            aligned_rank_times(times, 2)

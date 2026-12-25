@@ -23,7 +23,7 @@ description: 从完整基线和阶段证据识别关键路径并选择下一项�
 2. 按关键路径区分 compute、HBM/memory、communication、Host/data、load imbalance；只使用实际观察区间。
 3. 对重叠事件使用并集和依赖，阶段最大值不能相加。通信长耗时先检查 rank 到达偏差，不直接归因为链路带宽。
 4. 每条 finding 固定记录 phase、rank、shape、duration_us、critical_path、source_artifact、confidence、hypothesis、next_skill；没有证据的字段使用明确 unknown 语义，不填零。
-5. 仅选择一到两个能验证最大暴露时间的专项：并行/内存、MoE、集合通信、Kernel/data/graph 或 Serving。
+5. 对已有 PyTorch trace，先看 `diagnose` 完整结果中的 `bottlenecks` 与 `falsifier`。用 `--findings-only` 导出 findings v1。`critical_path=true` 仅指本地观察链上的暴露时段。主机重合只给低置信度提示，缺流、同流重叠或主导项并列时先补证据。仅选择一到两个能验证最大暴露时间的专项：并行/内存、MoE、集合通信、Kernel/data/graph 或 Serving。
 6. 写出可证伪假设、预期指标、正确性门禁和回滚路径，再进入受控实验。
 
 <!-- BEGIN ACCEPTANCE -->

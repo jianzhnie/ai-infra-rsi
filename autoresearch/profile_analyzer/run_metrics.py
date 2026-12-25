@@ -2,6 +2,8 @@
 # SPDX-License-Identifier: Apache-2.0
 """Cross-rank coverage and communication statistics shared by text and JSON."""
 
+from autoresearch.performance.findings import aligned_rank_times
+
 from . import pipeline, taxonomy
 
 
@@ -29,17 +31,7 @@ def aligned_steps(run):
     rows = []
     for name, times in by_step.items():
         if len(times) == world:
-            wall = max(times.values())
-            rows.append(
-                {
-                    "step": name,
-                    "wall_us": wall,
-                    "slowest_ranks": sorted(
-                        rank for rank, t in times.items() if t == wall
-                    ),
-                    "rank_spread_us": wall - min(times.values()),
-                }
-            )
+            rows.append({"step": name, **aligned_rank_times(times, world)})
     return rows
 
 
