@@ -34,7 +34,7 @@ python3 -m autoresearch.workflow.experiments experiments.jsonl --budget budget.j
 
 ### 账本字段
 
-每行 JSON 包含 `experiment_id, parent_id, hypothesis, skill_ids, code_revision, config_hash, environment_hash, workload_hash, command_artifact, status, metrics_artifact, correctness_artifact, device_hours, wall_seconds, decision, reason, rollback_ref`。父记录必须先出现；passed 必须有指标和正确性产物。只有 passed 可标记 accepted，planned 和 running 保持 not_decided。按十进制累计已启动项的成本，达到任一上限即停止启动新任务。
+每行 JSON 包含 `experiment_id, parent_id, hypothesis, skill_ids, code_revision, config_hash, environment_hash, workload_hash, command_artifact, status, metrics_artifact, correctness_artifact, device_hours, wall_seconds, decision, reason, rollback_ref`。父记录必须先出现；passed 必须有指标和正确性产物。只有 passed 可标记 accepted，planned 和 running 保持 not_decided。planned 只表示计划，实际成本必须为零。发生开销后按实际状态登记，blocked 和失败项也要记录。预算报告用 `cost_by_status` 分列已启动项的次数、墙钟秒和设备小时，按十进制累计，达到任一上限即停止启动新任务。
 
 ### 预算建议与离线回放
 
@@ -50,7 +50,7 @@ python3 -m autoresearch.workflow.replay "$demo"
 
 - 建议模式拒绝结果字段。优先预算可容纳的候选，按通过概率除以预计秒数降序，同分保持输入顺序。都放不下时 next_candidate 为 null。不要用留出任务结果反填预测。
 - 回放模式将 trials 顺序视为冻结的网格顺序，必须与预测覆盖同一候选集合。只适用固定设备数、串行、成本可按候选独立相加的任务。seconds 是含失败、筛选和复核的实际总占用。oom、timeout 和 failed 的 evidence 填 null，completed 按[复核规则](../compare-performance-runs/SKILL.md)填证据。
-- 两个顺序都按实际成本逐项累计，遇到首次超出次数、设备小时或墙钟预算即停止，不跳过昂贵项。比较 confirmed_per_device_hour，同时查看 not_run、stop_reason 和每项 decision。没有消耗时比率为 null。示例两组都复核通过一个候选，若墙钟缩至 119 秒则仅能完成首项。这是合成回放，不能证明策略在新任务上更好。
+- 两个顺序都按实际成本逐项累计，遇到首次超出次数、设备小时或墙钟预算即停止，不跳过昂贵项。比较 confirmed_per_device_hour，同时查看 not_run、stop_reason 和每项 decision。没有消耗时比率为 null。检查各顺序的 `cost_by_outcome` 和首次达标成本，未访问候选不计入该顺序。两种回放来自同一批记录，不能相加当成实际账单。示例两组都复核通过一个候选，若墙钟缩至 119 秒则仅能完成首项。这是合成回放，不能证明策略在新任务上更好。
 
 同一批候选的重新排序无法衡量规则迁移。评估一条规则时改用[留出任务对照](../../../docs/validation.md#留出任务对照)，预先固定任务和重复，单独记录每组从第一轮搜索到复核的全部成本。
 

@@ -69,6 +69,8 @@ python3 -m autoresearch.workflow.transfer plan.json runs.json
 - `trials` 沿用[回放记录](../.agents/skills/run-bounded-optimization-loop/templates/replay.json)格式，按实际顺序记录。筛选与独立复核 ID 在全报告中不可复用。各组可以找到相同配置，但要各自测量。检查项取 `passed`、`failed`、`unknown`，后两者均不能确认为达标。
 - 仅适用于固定设备数、串行、全成本记账。每组每次搜索独立受三项预算限制，失败、超时、编译和复核均计入。超预算、版本或契约冲突、证据重复会使输入失效，保留原始记录另行审查，不截尾重算。
 
+**成本**　回放和迁移报告的 `cost_by_outcome` 按试验结果分列次数、墙钟秒和设备小时。OOM、超时、执行失败、复核拒绝和证据不足分别记为 `oom`、`timeout`、`failed`、`rejected`、`inconclusive`。首次达标的 `first_confirmed_seconds` 和 `first_confirmed_device_hours` 包含之前失败的成本，始终未达标时为 `null`。整轮成本还包括达标后继续搜索的开销。
+
 **读结果**　先看 `arms` 的计划数、缺失数、成本，以及 `trial_counts` 中各类试验的次数。达标率分母为全部计划搜索数，缺失项没有可核算成本，总成本仅汇总已记录项。再看 `pairs` 中的首次达标秒数、最佳合格中位数和逐次结果。
 
 - 单侧或双方缺记录为 `unpaired`，对应组为 `null`。双方都有记录才区分仅一侧达标、双方达标和双方均未达标。配对不全时先补证据。

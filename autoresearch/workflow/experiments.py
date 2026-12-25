@@ -76,6 +76,10 @@ def validate_records(records: list[dict]) -> list[dict]:
             and record["decision"] != "not_decided"
         ):
             raise ValueError("Unfinished experiments must have not_decided")
+        if record["status"] == "planned" and (
+            record["device_hours"] or record["wall_seconds"]
+        ):
+            raise ValueError("A planned experiment cannot carry actual costs")
         if record["decision"] == "accepted" and record["status"] != "passed":
             raise ValueError("Only passed experiments may be accepted")
         if record["status"] in ("failed", "blocked", "inconclusive") and record[
@@ -90,15 +94,17 @@ def validate_records(records: list[dict]) -> list[dict]:
 def budget_status(records: list[dict], budget: dict) -> dict:
     validate_records(records)
     started = [record for record in records if record["status"] != "planned"]
-    device_hours, wall_seconds, reasons = ledger_usage(started, budget)
+    ledger, reasons = ledger_usage(started, budget)
+    total = ledger.total.report()
     if any(record["status"] == "running" for record in records):
         reasons.append("experiment_already_running")
     return {
         "can_start": not reasons,
         "stop_reasons": reasons,
         "started_experiments": len(started),
-        "device_hours": device_hours,
-        "wall_seconds": wall_seconds,
+        "device_hours": total["device_hours"],
+        "wall_seconds": total["wall_seconds"],
+        "cost_by_status": ledger.breakdown(),
     }
 
 

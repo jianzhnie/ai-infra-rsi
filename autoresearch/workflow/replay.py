@@ -12,7 +12,7 @@ from autoresearch.common.validation import (
     unique_records,
 )
 
-from .budget import serial_budget_limit, validate_budget
+from .budget import serial_budget_limit, trial_usage, validate_budget
 from .trials import evaluate_trials
 
 
@@ -33,12 +33,12 @@ def _prefix(order, cost, decisions, budget, devices):
         elapsed = end
         if decisions[key]["decision"] == "accepted":
             confirmed.append(key)
-    hours = float(elapsed * devices / 3600)
+    _, usage = trial_usage(cost, decisions, devices, order=visited)
+    hours = usage["device_hours"]
     return {
         "visited": visited,
         "confirmed": confirmed,
-        "wall_seconds": float(elapsed),
-        "device_hours": hours,
+        **usage,
         "confirmed_per_device_hour": len(confirmed) / hours if hours else None,
         "stop_reason": stopped,
         "not_run": order[len(visited) :],

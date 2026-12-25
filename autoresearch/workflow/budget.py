@@ -1,5 +1,6 @@
 """Shared limits for scenario planning and experiment accounting."""
 
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from autoresearch.common.validation import finite_number, nonnegative_integer
@@ -14,26 +15,91 @@ def validate_budget(budget: dict, *, allow_zero: bool) -> None:
     }:
         raise ValueError("budget requires the three documented limits")
     nonnegative_integer(budget["max_experiments"], "max_experiments", positive=True)
-    for field in ("max_device_hours", "max_wall_seconds"):
-        finite_number(budget[field], field, allow_zero=allow_zero)
+    for key in ("max_device_hours", "max_wall_seconds"):
+        finite_number(budget[key], key, allow_zero=allow_zero)
 
 
-def ledger_usage(started: list[dict], budget: dict) -> tuple[float, float, list[str]]:
+@dataclass
+class Cost:
+    """Convert to floating point only after adding all charges, including failures."""
+
+    count: int = 0
+    wall_seconds: Decimal = Decimal(0)
+    device_seconds: Decimal = Decimal(0)
+
+    def include(self, other: "Cost") -> None:
+        self.count += other.count
+        self.wall_seconds += other.wall_seconds
+        self.device_seconds += other.device_seconds
+
+    def report(self) -> dict:
+        return {
+            "count": self.count,
+            "wall_seconds": finite_number(
+                float(self.wall_seconds), "wall_seconds", allow_zero=True
+            ),
+            "device_hours": finite_number(
+                float(self.device_seconds / 3600), "device_hours", allow_zero=True
+            ),
+        }
+
+
+@dataclass
+class CostLedger:
+    total: Cost = field(default_factory=Cost)
+    groups: dict[str, Cost] = field(default_factory=dict)
+
+    def add(self, label: str, cost: Cost) -> None:
+        self.total.include(cost)
+        self.groups.setdefault(label, Cost()).include(cost)
+
+    def breakdown(self) -> dict:
+        return {key: cost.report() for key, cost in self.groups.items()}
+
+
+def ledger_usage(started: list[dict], budget: dict) -> tuple[CostLedger, list[str]]:
     """Charge recorded costs independently. Reaching a limit blocks another start."""
     validate_budget(budget, allow_zero=True)
+    ledger = CostLedger()
+    for row in started:
+        ledger.add(
+            row["status"],
+            Cost(
+                1,
+                Decimal(str(row["wall_seconds"])),
+                Decimal(str(row["device_hours"])) * 3600,
+            ),
+        )
     reasons = []
-    if len(started) >= budget["max_experiments"]:
+    if ledger.total.count >= budget["max_experiments"]:
         reasons.append("experiment_limit_reached")
-    totals = {}
-    for field, reason in (
-        ("device_hours", "device_budget_reached"),
-        ("wall_seconds", "wall_budget_reached"),
-    ):
-        total = sum((Decimal(str(row[field])) for row in started), Decimal(0))
-        if total >= Decimal(str(budget["max_" + field])):
-            reasons.append(reason)
-        totals[field] = finite_number(float(total), field, allow_zero=True)
-    return totals["device_hours"], totals["wall_seconds"], reasons
+    if ledger.total.device_seconds >= Decimal(str(budget["max_device_hours"])) * 3600:
+        reasons.append("device_budget_reached")
+    if ledger.total.wall_seconds >= Decimal(str(budget["max_wall_seconds"])):
+        reasons.append("wall_budget_reached")
+    return ledger, reasons
+
+
+def trial_usage(
+    costs, decisions, devices: int, *, order=None
+) -> tuple[CostLedger, dict]:
+    """Account for the visited prefix only, in the actual order of evaluation."""
+    ledger = CostLedger()
+    first = None
+    for key in costs if order is None else order:
+        seconds = costs[key]
+        outcome = decisions[key]["decision"]
+        ledger.add(outcome, Cost(1, seconds, seconds * devices))
+        if outcome == "accepted" and first is None:
+            first = ledger.total.report()
+    total = ledger.total.report()
+    return ledger, {
+        "wall_seconds": total["wall_seconds"],
+        "device_hours": total["device_hours"],
+        "first_confirmed_seconds": first["wall_seconds"] if first else None,
+        "first_confirmed_device_hours": first["device_hours"] if first else None,
+        "cost_by_outcome": ledger.breakdown(),
+    }
 
 
 def serial_budget_limit(seconds: Decimal, devices: int, budget: dict) -> str | None:

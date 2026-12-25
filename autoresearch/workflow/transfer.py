@@ -2,8 +2,6 @@
 
 import argparse
 from collections import Counter
-from decimal import Decimal
-from math import fsum
 from pathlib import Path
 
 from autoresearch.common.json_io import print_json, read_json
@@ -17,7 +15,7 @@ from autoresearch.common.validation import (
 
 from .benchmark import validate_settings
 from .benchmark_arms import METRIC_REGISTRY, validate_environment
-from .budget import serial_budget_limit, validate_budget
+from .budget import CostLedger, serial_budget_limit, trial_usage, validate_budget
 from .trials import evaluate_trials, required_gates, trial_contract
 
 REVISIONS = {"agent_revision", "evaluator_revision", "rule_revision"}
@@ -93,32 +91,32 @@ def validate_plan(plan: dict) -> dict:
 
 
 def _summarize_run(
-    trials: list, contract: dict, budget: dict, artifacts: set[str]
+    trials: list,
+    contract: dict,
+    budget: dict,
+    artifacts: set[str],
+    arm_costs: CostLedger,
 ) -> dict:
     devices = contract["environment"]["device_count"]
     decisions, costs = evaluate_trials(trials, devices, artifacts, contract)
-    elapsed = Decimal(0)
-    first = None
-    medians = {}
-    for key, seconds in costs.items():
-        elapsed += seconds
-        if decisions[key]["decision"] == "accepted":
-            medians[key] = decisions[key]["comparison"]["candidate"]["median"]
-            if first is None:
-                first = float(elapsed)
-
+    ledger, usage = trial_usage(costs, decisions, devices)
+    medians = {
+        key: item["comparison"]["candidate"]["median"]
+        for key, item in decisions.items()
+        if item["decision"] == "accepted"
+    }
     # A real search already consumed its budget. Truncating its log would hide costs.
     if len(costs) > budget["max_experiments"] or serial_budget_limit(
-        elapsed, devices, budget
+        ledger.total.wall_seconds, devices, budget
     ):
         raise ValueError("Recorded search exceeded its planned budget")
+    for outcome, cost in ledger.groups.items():
+        arm_costs.add(outcome, cost)
     select = max if contract["objective"]["direction"] == "maximize" else min
     best = select(medians, key=medians.__getitem__, default=None)
     return {
         "outcomes": {key: item["decision"] for key, item in decisions.items()},
-        "wall_seconds": float(elapsed),
-        "device_hours": float(elapsed * devices / 3600),
-        "first_confirmed_seconds": first,
+        **usage,
         "best_id": best,
         "best_median": medians.get(best),
     }
@@ -140,6 +138,7 @@ def _observations(plan, runs, tasks, arms):
         raise ValueError("runs must be a list")
     artifacts = set()
     observations = {}
+    costs = {arm: CostLedger() for arm in arms}
     for run in runs:
         exact_fields(
             run, REVISIONS | {"task_id", "repeat_id", "arm", "trials"}, "search"
@@ -162,11 +161,11 @@ def _observations(plan, runs, tasks, arms):
         contract, budget = tasks[task_id]
         try:
             observations[key] = _summarize_run(
-                run["trials"], contract, budget, artifacts
+                run["trials"], contract, budget, artifacts, costs[arm]
             )
         except ValueError as exc:
             raise ValueError(f"Search {key}: {exc}") from exc
-    return observations
+    return observations, costs
 
 
 def compare(plan: dict, runs: list) -> dict:
@@ -175,7 +174,7 @@ def compare(plan: dict, runs: list) -> dict:
     arms = ["control", "treatment"]
     if plan["include_sweep"]:
         arms.append("sweep")
-    observations = _observations(plan, runs, tasks, arms)
+    observations, costs = _observations(plan, runs, tasks, arms)
 
     pairs = []
     for task_id, (contract, _) in tasks.items():
@@ -202,20 +201,18 @@ def compare(plan: dict, runs: list) -> dict:
     for arm in arms:
         recorded = [pair[arm] for pair in pairs if pair[arm] is not None]
         successes = sum(row["best_id"] is not None for row in recorded)
+        total = costs[arm].total.report()
         totals[arm] = {
             "planned": len(pairs),
             "not_recorded": len(pairs) - len(recorded),
             "confirmed": successes,
             "success_rate": successes / len(pairs),
-            "trial_counts": dict(
-                Counter(
-                    decision
-                    for row in recorded
-                    for decision in row["outcomes"].values()
-                )
-            ),
-            "device_hours": fsum(row["device_hours"] for row in recorded),
-            "wall_seconds": fsum(row["wall_seconds"] for row in recorded),
+            "trial_counts": {
+                label: cost.count for label, cost in costs[arm].groups.items()
+            },
+            "cost_by_outcome": costs[arm].breakdown(),
+            "device_hours": total["device_hours"],
+            "wall_seconds": total["wall_seconds"],
         }
     return {
         **{key: plan[key] for key in sorted(REVISIONS)},

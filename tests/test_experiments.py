@@ -151,3 +151,25 @@ def test_fractional_costs_stop_exactly_at_both_limits():
     result = budget_status(records, limits)
     assert not result["can_start"]
     assert result["stop_reasons"] == ["device_budget_reached", "wall_budget_reached"]
+
+
+def test_planned_record_cannot_hide_costs():
+    planned = experiment() | {"status": "planned"}
+    with pytest.raises(ValueError, match="planned"):
+        budget_status([planned], budget())
+    planned.update(device_hours=0, wall_seconds=0)
+    assert budget_status([planned], budget())["cost_by_status"] == {}
+
+
+def test_ledger_separates_failed_blocked_and_unresolved_costs():
+    rows = [
+        experiment(status)
+        | {"status": status, "wall_seconds": 123, "device_hours": 0.1}
+        for status in ("failed", "blocked", "inconclusive", "running")
+    ]
+    result = budget_status(rows, budget())
+    assert result["cost_by_status"] == {
+        row["status"]: {"count": 1, "wall_seconds": 123, "device_hours": 0.1}
+        for row in rows
+    }
+    assert result["device_hours"] == 0.4

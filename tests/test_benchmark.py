@@ -696,3 +696,35 @@ def test_transfer_no_confirmation_keeps_failed_and_inconclusive_costs():
     assert result["arms"]["treatment"]["trial_counts"] == {"oom": 1, "inconclusive": 1}
     assert result["arms"]["treatment"]["wall_seconds"] == 120
     assert result["pairs"][0]["treatment"]["first_confirmed_seconds"] is None
+
+
+def test_replay_only_charges_visited_outcomes_in_each_order():
+    spec = replay_spec()
+    spec["budget"]["max_wall_seconds"] = 119
+    result = replay(spec)
+    assert result["grid"]["cost_by_outcome"] == {
+        "oom": {"count": 1, "wall_seconds": 60, "device_hours": pytest.approx(1 / 60)}
+    }
+    assert set(result["priority"]["cost_by_outcome"]) == {"accepted"}
+    assert result["priority"]["first_confirmed_seconds"] == 60
+    assert result["grid"]["first_confirmed_seconds"] is None
+
+
+def test_transfer_charges_fractional_failures_across_searches():
+    plan = transfer_plan()
+    plan["repeat_ids"].append("seed-2")
+    first, second = search_run("control"), search_run("control", "seed-2")
+    for run, seconds in [(first, 0.1), (second, 0.2)]:
+        run["trials"] = [
+            {"id": "t", "status": "timeout", "seconds": seconds, "evidence": None}
+        ]
+    result = transfer.compare(plan, [first, second, search_run("treatment")])
+    assert result["arms"]["control"]["wall_seconds"] == 0.3
+    assert result["arms"]["control"]["cost_by_outcome"]["timeout"] == {
+        "count": 2,
+        "wall_seconds": 0.3,
+        "device_hours": pytest.approx(0.3 / 3600),
+    }
+    run = result["pairs"][0]["treatment"]
+    assert run["cost_by_outcome"]["oom"]["wall_seconds"] == 60
+    assert run["first_confirmed_device_hours"] == pytest.approx(120 / 3600)
