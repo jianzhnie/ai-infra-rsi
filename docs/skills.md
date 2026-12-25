@@ -76,7 +76,7 @@ python3 -m autoresearch.workflow.scenario scenario.json
 | moe | expert_imbalance、dispatch_bound、expert_compute_bound、communication_exposed、precision_candidate |
 | kernel | kernel_slow、fusion_candidate、ascend_port、ascend_tuning、memory_bound、precision_candidate |
 
-新模型使用 `model_onboarding`，可与训练 `parallel_search` 或推理 `serving_sweep` 组合。出现 `preflight` 时先检查模型或布局，再采集可比基线。示例输入和命令见[模型接入与配置筛选](../autoresearch/README.md#模型接入与配置筛选)。
+新模型使用 `model_onboarding`，可与训练 `parallel_search` 或推理 `serving_sweep` 组合。出现 `preflight` 时先检查模型或布局，再采集或复核可比基线。即使 `has_baseline=true`，单独请求 `parallel_search` 的下一步也应是 `screen_parallel_layouts_then_validate_baseline`。同时存在配置错误或新模型接入时，先完成相应预检。示例输入和命令见[模型接入与配置筛选](../autoresearch/README.md#模型接入与配置筛选)。
 
 首次移植昇腾算子用 `kernel + ascend_port`，先核实软件栈、独立参考和目标实现。即使已有源设备基线，下一步仍为 `verify_ascend_port_before_benchmark`。已验证的后端调优使用 `ascend_tuning`。原先依赖 `ascend_port` 同时列出调优步骤的调用方，改为同时传入这两个症状，移植通过后再进入调优。
 
@@ -122,9 +122,11 @@ python3 scripts/sync_skills.py
 python3 scripts/check_skills.py
 ```
 
-`check_skills.py` 会检查 JSON 模板的键、数值和对象结构，以及 `agents/openai.yaml` 的显式调用策略与默认提示中的 Skill 名。模板的业务含义仍由相应 CLI 回归验证。
+`check_skills.py` 会检查 JSON 模板的键、数值和对象结构，以及 `agents/openai.yaml` 的显式调用策略与默认提示中的 Skill 名。正文和代码块中以 `-m` 或 `--module` 指定的 `autoresearch.*` 模块、用 Python 或 Shell 解释器调用的 `autoresearch/` 与 `scripts/` 字面脚本路径也会检查。此过程不执行示例，不展开变量。`tests/test_skills.py` 另对照 Ascend 迁移、性能评估与 trace 分析的已知子命令。参数和模板的业务含义仍由各 CLI 回归验证。
 
 清单的任务索引和依赖由脚本生成。[上游参考](skill-catalog.md#上游参考)及之后的附录只在清单中编辑。每个引用外部资源的入口用三级标题写本地名称，逐项列出原技能名和可直接访问的完整提交链接。保留所需署名、许可与快照说明，分发时包含根许可、清单和相关 NOTICE。静态检查通过不表示设备已验证。
+
+安装器在暂存目录写入 `INSTALL_SOURCE.json`。下载分支且无法确认提交时保留 `resolved_commit=null`。若本地 Skill 仍带安装记录，`check_skills.py` 要求仓库、上游目录和完整提交同时匹配同一条清单引用。`blob` 取源文件所在目录，`tree` 取目录本身。仓库名与提交号忽略大小写，路径区分大小写。原始安装记录留在本地，共享来源只在清单维护。
 
 ## 使用样例
 

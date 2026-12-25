@@ -142,7 +142,7 @@
 - deepspeedai/DeepSpeed · pr-checklist · [`039bfc9f3f49`](https://github.com/deepspeedai/DeepSpeed/blob/039bfc9f3f493ae5bf3f99582b4e4e593660d98d/.agents/skills/pr-checklist/SKILL.md)
 - flashinfer-ai/flashinfer · self-review · [`4d5a6ce32258`](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/.claude/skills/self-review/SKILL.md)
 - pytorch/torchtitan · pr-review · [`72e5566782bb`](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/pr-review/SKILL.md)
-- sgl-project/sglang-omni · code-review · [`8214c5784005`](https://github.com/sgl-project/sglang-omni/blob/8214c57840051924ffb6da4e0315a44e6f69dc9d/.claude/skills/code-review/coding-style.md)
+- sgl-project/sglang-omni · code-review 目录的 coding-style.md（编码规范文档） · [`8214c5784005`](https://github.com/sgl-project/sglang-omni/blob/8214c57840051924ffb6da4e0315a44e6f69dc9d/.claude/skills/code-review/coding-style.md)
 - sgl-project/sglang-omni · running-eval-suite · [`8214c5784005`](https://github.com/sgl-project/sglang-omni/blob/8214c57840051924ffb6da4e0315a44e6f69dc9d/.claude/skills/running-eval-suite/SKILL.md)
 
 ### discover-training-system
@@ -256,7 +256,7 @@
 ## 专项文档参考
 
 - [CUDA 故障定位](cuda-crash-debugging.md) · FlashInfer [debug-cuda-crash](https://github.com/flashinfer-ai/flashinfer/blob/4d5a6ce322587d247fb192f97a0d23eeba9e3412/.claude/skills/debug-cuda-crash/SKILL.md)
-- [编译性能检查](validation.md) · TorchTitan [local_compile_perf](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/local_compile_perf/SKILL.md)
+- [编译性能检查](validation.md) · TorchTitan [local-compile-perf](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/local_compile_perf/SKILL.md)
 - [检查与修复](../CONTRIBUTING.md) · Megatron-LM [mcore-linting-and-formatting](https://github.com/NVIDIA/Megatron-LM/blob/591c3ee3ae06a556748669482f70ebf29d2b5bd7/skills/mcore-linting-and-formatting/SKILL.md)
 - [评审与描述](../CONTRIBUTING.md) · TorchTitan [pr-description](https://github.com/pytorch/torchtitan/blob/72e5566782bbdafaa9bafd422733a307319213c5/.claude/skills/pr-description/SKILL.md)
 

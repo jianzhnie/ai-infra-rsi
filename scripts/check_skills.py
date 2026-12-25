@@ -2,7 +2,7 @@
 
 import argparse
 import re
-from pathlib import Path, PurePosixPath
+from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
 import yaml
@@ -17,6 +17,35 @@ else:
 ROOT = sync_skills.ROOT
 CONTRACT_FIELDS = sync_skills.CONTRACT_FIELDS
 FENCED_BLOCK = re.compile(r"(?ms)^(`{3,}|~{3,}).*?^\1\s*$")
+
+
+# Inspect literal entry points only. Example arguments and external tools need
+# the owning project's contracts and must never be executed during discovery.
+MODULE_COMMAND = re.compile(
+    r"(?<!\S)(?:-m|--module)[ \t]+(autoresearch(?:\.[a-zA-Z_]\w*)+)(?![\w.$-])"
+)
+SCRIPT_COMMAND = re.compile(
+    r"\b(?:python(?:3(?:\.\d+)?)?|bash|sh)[ \t]+(?:-S[ \t]+)?"
+    r"(?:\./)?((?:autoresearch|scripts)/[\w./-]+\.(?:py|sh))\b"
+)
+
+
+def _missing_commands(root: Path, text: str) -> list[str]:
+    root = root.resolve()
+    missing = []
+    for match in MODULE_COMMAND.finditer(text):
+        module = match[1]
+        base = root.joinpath(*module.split("."))
+        source = base.with_suffix(".py")
+        if (base / "__init__.py").is_file() or not source.is_file():
+            source = base / "__main__.py"
+        if not source.is_file() or not source.resolve().is_relative_to(root):
+            missing.append(module)
+    for script in SCRIPT_COMMAND.findall(text):
+        target = root / script
+        if not target.is_file() or not target.resolve().is_relative_to(root):
+            missing.append(script)
+    return missing
 
 
 def markdown_anchors(text: str) -> set[str]:
@@ -52,6 +81,30 @@ def _check_adapter(path: Path, name: str) -> None:
         targets = re.findall(r"\$([a-z][a-z0-9-]*)", prompt)
         if targets and name not in targets:
             raise ValueError(f"default_prompt does not reference ${name}")
+
+
+def _installed_snapshot(data: dict) -> sync_skills.SourcePin | None:
+    repository, directory = sync_skills.source_location(
+        data.get("repository"), data.get("path")
+    )
+    requested = data.get("requested_ref")
+    if not isinstance(requested, str) or not requested.strip():
+        raise ValueError("Invalid requested_ref")
+    if "resolved_commit" not in data:
+        raise ValueError("Missing resolved_commit")
+    commit = data["resolved_commit"]
+    if commit is not None and (
+        not isinstance(commit, str) or not re.fullmatch(r"[a-fA-F0-9]{40}", commit)
+    ):
+        raise ValueError("Invalid resolved_commit")
+    if re.fullmatch(r"[a-fA-F0-9]{40}", requested) and (
+        commit is None or requested.lower() != commit.lower()
+    ):
+        raise ValueError("Requested commit differs from resolved_commit")
+    # A mutable branch downloaded as an archive may have no recorded commit.
+    if commit is None:
+        return None
+    return sync_skills.SourcePin(repository, directory, commit.lower())
 
 
 def check(root: Path = ROOT) -> list[str]:
@@ -159,59 +212,22 @@ def check(root: Path = ROOT) -> list[str]:
 
     for name in sorted(names):
         visit(name, ())
+    sources = None
     for entry in entries:
         provenance = entry.parent / "INSTALL_SOURCE.json"
-        if provenance.exists():
-            try:
-                data = sync_skills.load_json_object(provenance)
-                repository = data.get("repository")
-                parsed_repository = (
-                    urlsplit(repository) if isinstance(repository, str) else None
-                )
-                repository_parts = (
-                    [part for part in parsed_repository.path.split("/") if part]
-                    if parsed_repository
-                    else []
-                )
-                if (
-                    parsed_repository is None
-                    or parsed_repository.scheme != "https"
-                    or parsed_repository.netloc != "github.com"
-                    or len(repository_parts) != 2
-                ):
-                    raise ValueError("Invalid provenance repository")
-                source_path = data.get("path")
-                normalized_path = (
-                    PurePosixPath(source_path) if isinstance(source_path, str) else None
-                )
-                if (
-                    normalized_path is None
-                    or not source_path.strip()
-                    or "\\" in source_path
-                    or normalized_path.is_absolute()
-                    or ".." in normalized_path.parts
-                ):
-                    raise ValueError("Invalid provenance path")
-                requested_ref = data.get("requested_ref")
-                if not isinstance(requested_ref, str) or not requested_ref.strip():
-                    raise ValueError("Invalid requested_ref")
-                if "resolved_commit" not in data:
-                    raise ValueError("Missing resolved_commit")
-                commit = data["resolved_commit"]
-                if commit is not None and (
-                    not isinstance(commit, str)
-                    or not re.fullmatch(r"[0-9a-fA-F]{40}", commit)
-                ):
-                    raise ValueError("Invalid resolved_commit")
-                if commit and generated_index.exists():
-                    _, sources = sync_skills.source_appendix(root)
-                    pins = sources.get(entry.parent.name)
-                    if pins and commit.lower() not in pins:
-                        errors.append(
-                            f"{provenance}: snapshot differs from Skill catalog"
-                        )
-            except (OSError, ValueError, TypeError) as error:
-                errors.append(f"{provenance}: {error}")
+        if not provenance.exists():
+            continue
+        try:
+            pin = _installed_snapshot(sync_skills.load_json_object(provenance))
+            if generated_index.exists():
+                if sources is None:
+                    _, sources = sync_skills.catalog_sources(root)
+                if pin is None or pin not in sources.get(entry.parent.name, set()):
+                    raise ValueError(
+                        "Installed snapshot differs from Skill catalog repository, path or commit"
+                    )
+        except (OSError, ValueError, TypeError) as error:
+            errors.append(f"{provenance}: {error}")
     if set(catalog) != names:
         errors.append("Sidecar catalog differs from discovered skills")
     if set(indexed) != names or len(indexed) != len(set(indexed)):
@@ -239,13 +255,19 @@ def check(root: Path = ROOT) -> list[str]:
     anchors = {}
     for doc in [*skills.rglob("*.md"), *roles, *(root / "docs").glob("skills.md")]:
         text = doc.read_text()
-        # Ignore fenced examples: example paths are not resource declarations.
+        for target in _missing_commands(root, text):
+            errors.append(f"{doc}: Missing or escaping command {target}")
+        # Fenced Markdown links are sample input, not resource declarations.
         text = FENCED_BLOCK.sub("", text)
         targets = re.findall(r"\]\(([^)\n]+)\)", text)
         targets += re.findall(r"^\[[^]]+\]:\s+(\S+)", text, re.M)
         for target in targets:
             target = target.strip().strip("<>")
-            parsed = urlsplit(target)
+            try:
+                parsed = urlsplit(target)
+            except ValueError as error:
+                errors.append(f"{doc}: Invalid link {target}: {error}")
+                continue
             if parsed.scheme or parsed.netloc:
                 continue
             resource = (

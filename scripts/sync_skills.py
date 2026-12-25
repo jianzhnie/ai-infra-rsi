@@ -4,7 +4,9 @@ import argparse
 import json
 import math
 import re
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+from typing import NamedTuple
+from urllib.parse import unquote
 
 import yaml
 
@@ -139,7 +141,54 @@ def synchronize_blocks(root: Path = ROOT, *, check: bool = False) -> list[Path]:
     return list(pending)
 
 
-def source_appendix(root: Path) -> tuple[str, dict[str, set[str]]]:
+class SourcePin(NamedTuple):
+    repository: str
+    directory: str
+    commit: str
+
+
+_REPOSITORY = r"https://github\.com/[A-Za-z0-9_-]+/(?!\.{1,2}(?:/|$))[A-Za-z0-9_.-]+"
+_SOURCE_LINK = re.compile(r"\[([^\]\n]+)\]\(([^)\s]+)\)")
+
+
+def source_location(repository, directory) -> tuple[str, str]:
+    """Use the installer's normalized directory, including '.' for a root skill."""
+    if not isinstance(repository, str) or not re.fullmatch(_REPOSITORY, repository):
+        raise ValueError("Invalid provenance repository")
+    if not isinstance(directory, str) or not directory.strip():
+        raise ValueError("Invalid provenance path")
+    path = PurePosixPath(directory)
+    if (
+        "\\" in directory
+        or path.is_absolute()
+        or ".." in path.parts
+        or str(path) != directory
+    ):
+        raise ValueError("Invalid provenance path")
+    return repository.lower(), directory
+
+
+def _pinned_link(name, label, url) -> SourcePin:
+    target = re.fullmatch(
+        rf"({_REPOSITORY})/(blob|tree)/([a-f0-9]{{40}})/([^?#]+)(?:#L[0-9]+(?:-L[0-9]+)?)?",
+        url,
+    )
+    if not target:
+        raise ValueError(f"Expected pinned source link for {name}: {url}")
+    repo, kind, sha, resource = target.groups()
+    try:
+        repo, resource = source_location(repo, unquote(resource, errors="strict"))
+    except ValueError as exc:
+        raise ValueError(f"Invalid pinned source for {name}: {url}") from exc
+    if label.startswith("`") and (
+        not re.fullmatch(r"`[a-f0-9]{7,40}`", label) or not sha.startswith(label[1:-1])
+    ):
+        raise ValueError(f"Invalid source version for {name}: {label}")
+    directory = str(PurePosixPath(resource).parent) if kind == "blob" else resource
+    return SourcePin(repo, directory, sha)
+
+
+def catalog_sources(root: Path) -> tuple[str, dict[str, set[SourcePin]]]:
     """The hand-maintained appendix is the only copy of provenance."""
     path = root / OUTPUT
     if not path.exists():
@@ -154,25 +203,27 @@ def source_appendix(root: Path) -> tuple[str, dict[str, set[str]]]:
         name, _, body = section.partition("\n")
         if name in records or not re.fullmatch(r"[a-z0-9-]+", name):
             raise ValueError(f"Invalid source heading: {name}")
-        pins = set()
-        for label, url in re.findall(r"\[([^\]\n]+)\]\(([^)\s]+)\)", body):
-            target = re.fullmatch(
-                r"https://github\.com/[\w.-]+/[\w.-]+/(?:blob|tree)/([a-f0-9]{40})/.+",
-                url,
-            )
-            if not target:
-                raise ValueError(f"Expected pinned source link for {name}: {url}")
-            sha = target[1]
-            if label.startswith("`") and (
-                not re.fullmatch(r"`[a-f0-9]{7,40}`", label)
-                or not sha.startswith(label[1:-1])
-            ):
-                raise ValueError(f"Invalid source version for {name}: {label}")
-            pins.add(sha)
+        pins = {
+            _pinned_link(name, label, url) for label, url in _SOURCE_LINK.findall(body)
+        }
         if not pins:
             raise ValueError(f"Missing pinned source link for {name}")
         records[name] = pins
+    for references in re.findall(
+        r"^## 专项文档参考\n(.*?)(?=^## |\Z)", appendix, re.M | re.S
+    ):
+        for label, url in _SOURCE_LINK.findall(references):
+            if "://" in url:
+                _pinned_link("专项文档参考", label, url)
     return appendix, records
+
+
+def source_appendix(root: Path) -> tuple[str, dict[str, set[str]]]:
+    """Preserve the commit-only view used by catalog consumers."""
+    appendix, records = catalog_sources(root)
+    return appendix, {
+        name: {pin.commit for pin in pins} for name, pins in records.items()
+    }
 
 
 def render_catalog(root: Path = ROOT) -> str:

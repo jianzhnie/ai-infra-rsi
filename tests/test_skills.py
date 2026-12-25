@@ -6,6 +6,11 @@ from pathlib import Path
 
 import yaml
 
+from autoresearch.ascend_migration import TASKS
+from autoresearch.performance.__main__ import COMMANDS
+from autoresearch.profile_analyzer.cli import SUBCOMMANDS
+from scripts.check_skills import MODULE_COMMAND
+
 ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / ".agents" / "skills"
 
@@ -57,6 +62,32 @@ class SkillResourcesTests(unittest.TestCase):
                     {"UPSTREAM.MD", "LICENSE", "ATTUNE_LICENSE"},
                     path,
                 )
+
+    def test_documented_subcommands_match_offline_registries(self) -> None:
+        registries = {
+            "autoresearch.ascend_migration": set(TASKS),
+            "autoresearch.performance": set(COMMANDS),
+            "autoresearch.profile_analyzer": {
+                *SUBCOMMANDS,
+                "triage",
+                "compact",
+                "bundle",
+                "diagnose",
+            },
+        }
+        seen = set()
+        for doc in [*SKILLS.rglob("*.md"), ROOT / "autoresearch/README.md"]:
+            text = doc.read_text().replace("\\\n", " ")
+            for match in MODULE_COMMAND.finditer(text):
+                module = match[1]
+                if module not in registries:
+                    continue
+                action = re.match(r"[ \t]+([a-zA-Z][\w-]*)", text[match.end() :])
+                if action:
+                    with self.subTest(doc=doc, module=module, command=action[1]):
+                        self.assertIn(action[1], registries[module])
+                    seen.add(module)
+        self.assertEqual(seen, set(registries))
 
     def test_tool_links_survive_rewrites(self) -> None:
         for name, tools in {

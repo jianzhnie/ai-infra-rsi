@@ -45,6 +45,64 @@ def test_invalid_skill_resources_or_contracts_are_reported(tmp_path, fault) -> N
     assert check(tmp_path)
 
 
+@pytest.mark.parametrize(
+    "command",
+    [
+        "python3 -m autoresearch.old_entry",
+        "python -S -m autoresearch.old_entry",
+        "torchrun --standalone --nproc-per-node=8 --module autoresearch.old_entry",
+        "bash autoresearch/tools/old-entry.sh",
+        "python3 scripts/old_entry.py",
+    ],
+)
+def test_local_commands_are_checked_in_prose_and_fenced_examples(tmp_path, command):
+    folder = fixture(tmp_path)
+    for example in (f"Use `{command}`.", f"```sh\n{command} input.json\n```"):
+        (folder / "detail.md").write_text(example)
+        errors = check(tmp_path)
+        assert any(
+            "detail.md" in error and "Missing or escaping command" in error
+            for error in errors
+        )
+
+
+def test_local_command_targets_are_resolved_without_execution(tmp_path):
+    root = tmp_path / "project"
+    folder = fixture(root)
+    (folder / "detail.md").write_text(
+        "python3 -m autoresearch.pkg\npython3 -m autoresearch.cli\n"
+        "bash ./autoresearch/tools/local.sh\npython3 scripts/local.py\n"
+        "python3 -m external.pkg\npython3 -m autoresearch.$MODULE\n"
+    )
+    for target in [
+        "autoresearch/pkg/__main__.py",
+        "autoresearch/cli.py",
+        "autoresearch/tools/local.sh",
+        "scripts/local.py",
+    ]:
+        path = root / target
+        path.parent.mkdir(exist_ok=True, parents=True)
+        path.write_text('raise RuntimeError("must not run")')
+    assert check(root) == []
+    (root / "autoresearch/pkg/__main__.py").unlink()
+    assert len(check(root)) == 1
+    outside = tmp_path / "outside.py"
+    outside.write_text("pass")
+    script = root / "scripts/local.py"
+    script.unlink()
+    script.symlink_to(outside)
+    assert len(check(root)) == 2
+
+
+def test_bad_url_does_not_interrupt_resource_checks(tmp_path):
+    folder = fixture(tmp_path)
+    (folder / "detail.md").write_text("[bad](https://[missing)\n[also](gone.md)")
+    errors = check(tmp_path)
+    assert len(errors) == 2
+    assert any("Invalid link" in error for error in errors)
+    assert any("gone.md" in error for error in errors)
+
+
 def test_duplicate_frontmatter_keys_are_rejected(tmp_path) -> None:
     folder = fixture(tmp_path)
     (folder / "SKILL.md").write_text(
@@ -340,3 +398,94 @@ def test_no_duplicate_or_self_references_in_navigation(tmp_path):
         )
     )
     assert any("related_skills" in error for error in check(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        "match",
+        "match_tree",
+        "different_ref",
+        "wrong_repo",
+        "wrong_path",
+        "mixed_sources",
+        "bad_url",
+        "not_canonical",
+        "unresolved",
+        "no_source",
+    ],
+)
+def test_installed_source_matches_one_complete_catalog_entry(tmp_path, change):
+    skill = fixture(tmp_path)
+    (tmp_path / ".agents/README.md").write_text("Roles are indexed separately.\n")
+    path = tmp_path / OUTPUT
+    path.parent.mkdir()
+    first, second = "a" * 40, "b" * 40
+    appendix = (
+        f"### example\n\n- [first](https://github.com/example/project/blob/{first}/skills/x/SKILL.md)\n"
+        f"- [second](https://github.com/example/other/tree/{second}/skills/y)\n"
+    )
+    path.write_text(
+        "# Skill 清单\n\n## 上游参考\n\n" + ("" if change == "no_source" else appendix)
+    )
+    path.write_text(render_catalog(tmp_path))
+    synchronize_blocks(tmp_path)
+    metadata = {
+        "repository": "https://github.com/Example/Project",
+        "path": "skills/x",
+        "requested_ref": "main",
+        "resolved_commit": first.upper(),
+    }
+    if change == "match_tree":
+        metadata.update(
+            repository="https://github.com/example/other",
+            path="skills/y",
+            resolved_commit=second,
+        )
+    elif change == "different_ref":
+        metadata["requested_ref"] = second
+    elif change == "wrong_repo":
+        metadata["repository"] = "https://github.com/owner/project"
+    elif change == "wrong_path":
+        metadata["path"] = "skills/other"
+    elif change == "mixed_sources":
+        metadata["resolved_commit"] = second
+    elif change == "bad_url":
+        metadata["repository"] += "?x=1"
+    elif change == "not_canonical":
+        metadata["path"] = "skills//x"
+    elif change == "unresolved":
+        metadata["resolved_commit"] = None
+    (skill / "INSTALL_SOURCE.json").write_text(json.dumps(metadata))
+    errors = check(tmp_path)
+    if change in ("match", "match_tree"):
+        assert not errors
+    else:
+        assert any("INSTALL_SOURCE.json" in error for error in errors)
+
+
+@pytest.mark.parametrize(
+    "invalid", ["../other", "%2e%2e/other", "a//b", "a/./b", "a?rev=main"]
+)
+def test_catalog_rejects_ambiguous_pinned_paths(tmp_path, invalid):
+    fixture(tmp_path)
+    path = tmp_path / OUTPUT
+    path.parent.mkdir()
+    path.write_text(
+        "# Skill 清单\n\n## 上游参考\n\n### example\n\n"
+        f"- [x](https://github.com/example/project/blob/{'a' * 40}/{invalid}/SKILL.md)\n"
+    )
+    with pytest.raises(ValueError, match="pinned"):
+        render_catalog(tmp_path)
+
+
+def test_manual_document_references_must_pin_upstream_commits(tmp_path):
+    fixture(tmp_path)
+    path = tmp_path / OUTPUT
+    path.parent.mkdir()
+    path.write_text(
+        "# Skill 清单\n\n## 上游参考\n\n## 专项文档参考\n\n"
+        "- [local](validation.md) · [upstream](https://github.com/example/project/blob/main/SKILL.md)\n"
+    )
+    with pytest.raises(ValueError, match="pinned"):
+        render_catalog(tmp_path)

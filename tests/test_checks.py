@@ -9,8 +9,11 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 import yaml
+
+from scripts import check
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -217,6 +220,84 @@ class CheckFlowTests(unittest.TestCase):
             timeout=10,
         )
         self.assertEqual(self.run_checks("--only", "adapters").returncode, 0)
+
+    def test_json_report_does_not_replace_project_inputs_or_aliases(self) -> None:
+        for kind in (
+            "source",
+            "config",
+            "other-report",
+            "empty",
+            "symlink",
+            "hardlink",
+        ):
+            with self.subTest(kind=kind):
+                path = self.project / (kind + ".json")
+                if kind == "source":
+                    path = self.source
+                elif kind == "config":
+                    path.write_text('{"version":1,"enabled":true}')
+                elif kind == "other-report":
+                    path.write_text(
+                        json.dumps(
+                            {"version": 1, "context": {"commands": []}, "results": []},
+                            indent=2,
+                        )
+                    )
+                elif kind == "empty":
+                    path = self.project / "__init__.py"
+                    path.touch()
+                elif kind == "symlink":
+                    path.symlink_to(self.source)
+                else:
+                    path.hardlink_to(self.source)
+                previous = path.read_bytes()
+                result = self.run_checks("--only", "skills", "--json", str(path))
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("Cannot write report", result.stderr)
+                self.assertEqual(path.read_bytes(), previous)
+                self.assertEqual(self.source.read_text(), "value=1\n")
+
+    def test_report_can_be_refreshed_after_a_failed_check(self) -> None:
+        path = self.project / "checks.json"
+        failure = self.run_checks("--only", "lint", "--json", str(path))
+        self.assertEqual(failure.returncode, 1)
+        self.assertEqual(json.loads(path.read_text())["results"][0]["status"], "failed")
+        success = self.run_checks("--only", "skills", "--json", str(path))
+        self.assertEqual(success.returncode, 0)
+        self.assertEqual(json.loads(path.read_text())["results"][0]["status"], "passed")
+
+    def test_report_error_preserves_failure_summary(self) -> None:
+        result = self.run_checks("--only", "lint", "--json", str(self.source))
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Cannot write report", result.stderr)
+        self.assertIn("Failed checks: lint", result.stderr)
+
+    def test_failed_publish_preserves_previous_report_and_cleans_up(self) -> None:
+        path = self.project / "checks.json"
+        self.assertEqual(
+            self.run_checks("--only", "skills", "--json", str(path)).returncode, 0
+        )
+        old = path.read_bytes()
+        before = set(self.project.iterdir())
+        with (
+            patch.object(Path, "replace", side_effect=OSError("write failed")),
+            self.assertRaisesRegex(OSError, "write failed"),
+        ):
+            check.write_report(path, {"new": True})
+        self.assertEqual(path.read_bytes(), old)
+        self.assertEqual(before, set(self.project.iterdir()))
+
+    def test_unlaunchable_tool_is_blocked_and_other_checks_run(self) -> None:
+        self.ruff.write_text("#!/missing/check-runner-interpreter\n")
+        result = self.run_checks("--only", "lint,skills", "--json", "checks.json")
+        self.assertEqual(result.returncode, 1)
+        rows = json.loads((self.project / "checks.json").read_text())["results"]
+        self.assertEqual(
+            [(row["name"], row["status"]) for row in rows],
+            [("lint", "blocked"), ("skills", "passed")],
+        )
+        self.assertIn("ruff", rows[0]["message"])
+        self.assertIn("Failed checks: lint", result.stderr)
 
     def test_missing_shellcheck_is_blocked(self) -> None:
         (self.bin / "shellcheck").unlink()
