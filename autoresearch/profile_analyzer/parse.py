@@ -74,9 +74,17 @@ class Table:
 def _validate_event(event, index):
     if not isinstance(event, dict):
         raise ValueError(f"event {index} must be an object")
+    label = f"event {index}"
+    if not isinstance(event.get("cat", ""), str) or not isinstance(
+        event.get("name", ""), str
+    ):
+        raise ValueError(f"{label} requires string category and name")
+    if event.get("ph") in ("s", "t", "f"):
+        for key in ("pid", "tid", "id", "scope"):
+            if key in event and type(event[key]) not in (int, str):
+                raise ValueError(f"{label} invalid flow {key}")
     if event.get("ph") != "X":
         return
-    label = f"event {index}"
     start = finite_value(event.get("ts"), label + " ts")
     duration = finite_value(event.get("dur"), label + " dur")
     end = finite_value(start + duration, label + " end")
@@ -85,9 +93,12 @@ def _validate_event(event, index):
     args = event.get("args")
     if args is not None:
         required_mapping(args, label + " args")
-    if event.get("cat") in GPU_KINDS and args:
+    if event.get("cat") in GPU_KINDS:
+        for key in ("pid", "tid"):
+            if key in event and type(event[key]) not in (int, str):
+                raise ValueError(f"{label} invalid {key}")
         for key in ("stream", "device"):
-            if key in args:
+            if args and key in args:
                 nonnegative_integer(args[key], label + " " + key)
 
 
@@ -121,6 +132,10 @@ def extract(data, path=""):
 
 def _top_meta(meta, data):
     dev_props = data.get("deviceProperties") or []
+    if not isinstance(dev_props, list) or any(
+        not isinstance(d, dict) for d in dev_props
+    ):
+        raise ValueError("Invalid deviceProperties")
     d0 = dev_props[0] if dev_props else {}
     meta["device"] = {
         "name": d0.get("name"),
@@ -381,6 +396,9 @@ def extract_events(events, data, path=""):
             continue
 
     _top_meta(meta, data if isinstance(data, dict) else {})
+    meta["display_copy"] = (
+        "cuda_graph_stream_compaction" in data or "cuda_graph_pp_merge" in data
+    )
     meta["counts"] = {str(k): v for k, v in counts.items()}
     meta["steps"] = sorted(steps, key=lambda s: s["ts"])
     _validate_steps(meta["steps"])

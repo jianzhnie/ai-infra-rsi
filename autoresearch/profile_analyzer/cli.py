@@ -5,6 +5,9 @@
 import argparse
 import logging
 import sys
+from pathlib import Path
+
+from autoresearch.common.json_io import print_json, read_json
 
 from .taxonomy import KERNEL_CATEGORIES
 
@@ -90,14 +93,38 @@ def make_opts(a):
     return o
 
 
+def _diagnose(argv):
+    parser = argparse.ArgumentParser(
+        prog="python3 -m autoresearch.profile_analyzer diagnose",
+        description="Verify original rank traces and report observed GPU dependency chains as JSON.",
+    )
+    parser.add_argument("manifest", type=Path)
+    args = parser.parse_args(argv)
+    try:
+        from .diagnosis import diagnose
+    except ModuleNotFoundError as exc:
+        if exc.name != "numpy":
+            raise
+        parser.error("diagnose requires NumPy; install the .[profiler] extra")
+    try:
+        print_json(diagnose(read_json(args.manifest), args.manifest.parent))
+    except (ValueError, OSError, EOFError, OverflowError) as exc:
+        parser.exit(1, f"Invalid trace evidence: {exc}\n")
+    return 0
+
+
 def main(argv=None):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     argv = list(sys.argv[1:] if argv is None else argv)
+    if argv[:1] == ["diagnose"]:
+        return _diagnose(argv[1:])
     sub = "overview"
     if argv and argv[0] in SUBCOMMANDS:
         sub = argv.pop(0)
     p = argparse.ArgumentParser(
-        epilog="""Additional commands (standard library only):
+        epilog="""  diagnose  Verify rank traces and compute observed critical paths (NumPy)
+
+Additional commands (standard library only):
   triage    Analyze kernel attribution, overlap and fusion
   compact   Create a CUDA Graph trace for visualization
   bundle    Combine triage reports into Markdown""",

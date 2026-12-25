@@ -34,6 +34,10 @@ python3 -m autoresearch.profile_analyzer triage \
 
 已有两份 trace 时可分别传入 `--mapping-input` 和 `--formal-input`。mapping 用于恢复调用映射，formal 用于观察真实优化配置；两者配置不同，不能直接比较耗时或据 mapping 宣称性能收益。
 
+### 复核原始依赖
+
+运行 `python3 -m autoresearch.profile_analyzer diagnose .agents/skills/llm-torch-profiler-analysis/templates/trace-manifest.json` 核对[合成样例](templates/trace-manifest.json)。换成真实清单前固定完整 rank 集合、步号与原文件 SHA-256。拒绝显示副本，保留输出里的原始事件下标和未配对 flow 数。链上工作量是本地可观察的下界，不能用来推断跨 rank 因果或端到端提速。
+
 ### 解读结果
 
 报告 Kernel、重叠机会、融合模式三张表和主要瓶颈，注明过滤阈值及未覆盖部分。图中的重叠空隙或模式匹配只是调查线索，不证明操作可并行、融合一定有效或端到端会加速。核对数据依赖、stream、通信与源代码，再做受控验证。

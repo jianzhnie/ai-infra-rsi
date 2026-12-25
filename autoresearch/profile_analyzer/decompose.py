@@ -293,13 +293,16 @@ class Rank:
         return step_phases.infer(self, by, sel, t0, t1)
 
     # ---------- the decomposition ----------
-    def analyze_window(self, w):
+    def analyze_window(self, w, *, dependencies=None):
         t0, t1 = w["t0"], w["t1"]
         wall = t1 - t0
         a = self.a
         sel = self.g_sel
         sel = sel[
-            (self.g_start[sel] < t1) & (self.g_end[sel] > t0) & (self.g_cat[sel] >= 0)
+            (self.g_start[sel] < t1)
+            & (self.g_end[sel] > t0)
+            & (self.g_cat[sel] >= 0)
+            & (self.g_end[sel] > self.g_start[sel])
         ]
         gs = np.maximum(self.g_start[sel], t0)
         ge = np.minimum(self.g_end[sel], t1)
@@ -350,6 +353,10 @@ class Rank:
         busy_ind = intervals.total(intervals.union(gs, ge))
         res_busy = (compute_us + comm_exp_us + memcpy_exp_us) - busy_ind
         res_idle = (sum(host_us.values()) + unattr_us + fine_us) - (wall - busy_ind)
+        if dependencies is not None:
+            res["critical_path"] = dependencies.longest_chain(
+                sel, gs, ge, gcat, activity, t0, t1
+            )
         res["buckets_us"] = {
             "compute": compute_us,
             "comm_exposed": comm_exp_us,

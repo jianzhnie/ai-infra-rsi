@@ -658,3 +658,214 @@ def test_global_step_envelope_uses_same_step_and_all_ranks(tmp_path):
     assert (
         rank_analysis.load_run(str(tmp_path), opts)["coverage"]["aligned_steps"] == []
     )
+
+
+def flow(kind, stream, ts, identifier=42):
+    return {
+        "ph": kind,
+        "cat": "dependency",
+        "pid": 0,
+        "tid": stream,
+        "id": identifier,
+        "ts": ts,
+    }
+
+
+def manifest_for(tmp_path, ranks, steps=(5,)):
+    import hashlib
+
+    traces = []
+    for rank, events in enumerate(ranks):
+        path = tmp_path / f"rank{rank}.pt.trace.json"
+        write_rank(path, events, rank, len(ranks))
+        traces.append(
+            {
+                "path": path.name,
+                "rank": rank,
+                "artifact_id": f"trace-{rank}",
+                "sha256": hashlib.sha256(path.read_bytes()).hexdigest(),
+            }
+        )
+    return {
+        "version": 1,
+        "time_unit": "us",
+        "steps": list(steps),
+        "world_size": len(ranks),
+        "traces": traces,
+    }
+
+
+def two_streams():
+    return [
+        profiler_step(5, 0, 100),
+        gpu_slice(0, 30, 7),
+        gpu_slice(30, 10, 7),
+        gpu_slice(0, 20, 8),
+        gpu_slice(50, 40, 8, "ncclDevKernel_AllReduce"),
+        flow("s", 7, 40),
+        flow("f", 8, 50),
+    ]
+
+
+def test_diagnose_uses_explicit_cross_stream_dependencies_and_local_clocks(tmp_path):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    spec = manifest_for(
+        tmp_path, [[profiler_step(5, 200, 80), gpu_slice(210, 50)], two_streams()]
+    )
+    report = diagnose(spec, tmp_path)
+    assert diagnose(spec, tmp_path) == report
+    step = report["steps"][0]
+    assert step["wall_us"] == 100 and step["slowest_ranks"] == [1]
+    assert step["rank_spread_us"] == 20
+    slow = step["ranks"][1]
+    chain = slow["critical_path"]
+    assert chain["event_indices"] == [1, 2, 4]
+    assert chain["work_us"] == 80 and chain["gap_us"] == 10
+    assert chain["flow_edges"] == [[5, 6]]
+    assert slow["buckets_us"]["comm_exposed"] == 40
+    assert sum(chain["exposed_us"].values()) == 80
+    assert slow["gpu_busy_us"] == 80
+    assert not list(tmp_path.glob("*.npz"))
+
+
+@pytest.mark.parametrize("fault", ["missing", "ambiguous", "backwards"])
+def test_trace_does_not_invent_a_dependency_from_time_order(tmp_path, fault):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    rows = two_streams()
+    if fault == "missing":
+        rows.pop()
+    elif fault == "ambiguous":
+        rows.append(rows[-1])
+    else:
+        rows[-1]["ts"] = 0
+    spec = manifest_for(tmp_path, [rows])
+    chain = diagnose(spec, tmp_path)["steps"][0]["ranks"][0]["critical_path"]
+    assert chain["event_indices"] == [3, 4]
+    assert chain["work_us"] == 60 and not chain["flow_edges"]
+    assert chain["unresolved_flows"] == 1
+
+
+@pytest.mark.parametrize("fault", ["overlap", "stream", "no_gpu"])
+def test_missing_stream_evidence_prevents_a_critical_claim(tmp_path, fault):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    rows = two_streams()
+    if fault == "stream":
+        del rows[2]["args"]["stream"]
+    elif fault == "overlap":
+        rows[2]["ts"] = 29
+    else:
+        rows = rows[:1]
+    report = diagnose(manifest_for(tmp_path, [rows]), tmp_path)
+    chain = report["steps"][0]["ranks"][0]["critical_path"]
+    assert chain["status"] == "unknown" and chain["reason"]
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "hash",
+        "rank",
+        "world",
+        "step",
+        "unit",
+        "display",
+        "reused",
+        "missing",
+        "duplicate",
+        "bool",
+    ],
+)
+def test_diagnose_revalidates_every_original_trace(tmp_path, fault):
+    import hashlib
+
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    spec = manifest_for(tmp_path, [two_streams(), two_streams()])
+    row = spec["traces"][1]
+    path = tmp_path / row["path"]
+    if fault == "hash":
+        rank_analysis.analyze_path((str(path), {}))
+        path.write_text(path.read_text().replace("matmul", "custom"))
+    elif fault in ("rank", "world", "display"):
+        data = json.loads(path.read_text())
+        if fault == "display":
+            data["cuda_graph_stream_compaction"] = {}
+        else:
+            data["distributedInfo"]["rank" if fault == "rank" else "world_size"] = (
+                0 if fault == "rank" else 3
+            )
+        path.write_text(json.dumps(data))
+        row["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    elif fault == "step":
+        spec["steps"] = [4]
+    elif fault == "unit":
+        spec["time_unit"] = "ns"
+    elif fault == "missing":
+        spec["traces"].pop()
+    elif fault == "duplicate":
+        row["rank"] = 0
+    elif fault == "bool":
+        row["rank"] = True
+    else:
+        row["artifact_id"] = "trace-0"
+    with pytest.raises(ValueError):
+        diagnose(spec, tmp_path)
+
+
+def test_diagnose_cli_template_and_checksum_failure(tmp_path):
+    folder = ROOT / ".agents/skills/llm-torch-profiler-analysis/templates"
+    plan = folder / "trace-manifest.json"
+    cmd = [sys.executable, "-m", "autoresearch.profile_analyzer", "diagnose"]
+    result = subprocess.run(
+        [*cmd, plan], cwd=ROOT, text=True, capture_output=True, check=True
+    )
+    slow = json.loads(result.stdout)["steps"][0]["ranks"][0]
+    assert slow["gpu_busy_us"] == 90
+    assert slow["critical_path"]["exposed_us"] == {
+        "compute": 20,
+        "comm_exposed": 55,
+        "memcpy_exposed": 0,
+    }
+    raw = json.loads(plan.read_text())
+    raw["traces"][0].update(path=str(folder / "rank0.pt.trace.json"), sha256="0" * 64)
+    bad = tmp_path / "bad.json"
+    bad.write_text(json.dumps(raw))
+    result = subprocess.run([*cmd, bad], cwd=ROOT, text=True, capture_output=True)
+    assert result.returncode == 1 and not result.stdout
+    assert "SHA-256" in result.stderr and "Traceback" not in result.stderr
+
+
+def test_diagnose_gzip_tied_slow_ranks_and_clipped_edges(tmp_path):
+    import gzip
+    import hashlib
+
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    events = [profiler_step(5, 10, 50), gpu_slice(0, 20), gpu_slice(15, 70, 8)]
+    spec = manifest_for(tmp_path, [events, events])
+    row = spec["traces"][0]
+    path = tmp_path / row["path"]
+    blob = gzip.compress(path.read_bytes())
+    row.update(path="first.trace.json.gz", sha256=hashlib.sha256(blob).hexdigest())
+    (tmp_path / row["path"]).write_bytes(blob)
+    first = diagnose(spec, tmp_path)
+    spec["traces"].reverse()
+    assert diagnose(spec, tmp_path) == first
+    step = first["steps"][0]
+    assert step["slowest_ranks"] == [0, 1]
+    for result in step["ranks"]:
+        assert result["critical_path"]["work_us"] == 45
+        assert result["gpu_busy_us"] == 50
+
+
+@pytest.mark.parametrize("field", ["pid", "tid", "id", "scope"])
+def test_malformed_flow_ids_do_not_create_edges(tmp_path, field):
+    from autoresearch.profile_analyzer.diagnosis import diagnose
+
+    events = two_streams()
+    events[-1][field] = []
+    with pytest.raises(ValueError, match="event"):
+        diagnose(manifest_for(tmp_path, [events]), tmp_path)

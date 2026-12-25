@@ -1,0 +1,11 @@
+{
+  "distributedInfo": {"rank": 0, "world_size": 1},
+  "traceEvents": [
+    {"ph":"X","cat":"user_annotation","name":"ProfilerStep#5","pid":99,"tid":1,"ts":0,"dur":100},
+    {"ph":"X","cat":"kernel","name":"matmul","pid":0,"tid":7,"ts":0,"dur":20,"args":{"device":0,"stream":7}},
+    {"ph":"X","cat":"kernel","name":"ncclDevKernel_AllReduce","pid":0,"tid":8,"ts":30,"dur":60,"args":{"device":0,"stream":8}},
+    {"ph":"X","cat":"kernel","name":"matmul","pid":0,"tid":9,"ts":5,"dur":30,"args":{"device":0,"stream":9}},
+    {"ph":"s","cat":"dependency","id":42,"pid":0,"tid":7,"ts":20},
+    {"ph":"f","cat":"dependency","id":42,"pid":0,"tid":8,"ts":30}
+  ]
+}
