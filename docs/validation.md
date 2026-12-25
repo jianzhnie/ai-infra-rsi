@@ -29,11 +29,49 @@ python3 -m autoresearch.workflow.benchmark report.json
 Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`mfu`、`goodput`、`latency`、`peak_memory_bytes`，由 `objective.direction` 明确方向。v2 根字段为 `version`、`task_id`、`objective`、`workload`、`measurement`、`arms`：
 
 - arms 依次包含 baseline 和 candidate；每个 arm 记录 `code_revision`、64 位 `config_hash` 和实际环境，允许同 commit 不同配置。
-- 正式测量至少三次，样本数与 repeats 一致且关闭 profiler；主指标原始样本位于 `raw_metrics.samples`。
-- `objective.constraints` 约束双方，约束实测值放在 `raw_metrics.constraint_metrics`。
+- 正式测量至少三次，样本数与 repeats 一致且关闭 profiler；常规样本模式的主指标位于 `raw_metrics.samples`。
+- `objective.constraints` 约束双方，常规样本模式的约束实测值放在 `raw_metrics.constraint_metrics`。
 - `objective.acceptance` 可预设最小相对改善和最大相对波动；输出 accepted/rejected/inconclusive 仍需复测与人工晋级。
 
 环境 hash 只表示字段一致，不证明环境真实。吞吐跨窗口用 `sum(work)/sum(time)`，请求延迟分位数从原始请求计算，不能平均多个 P99。
+
+### 从原始窗口复算
+
+优先使用[原始窗口样例](../.agents/skills/compare-performance-runs/templates/benchmark-windows.json)检查从采集到判定的过程。以下命令只读取合成记录。样例中两组各三次，基线中位数为 100 tokens/s，候选约为 111.11 tokens/s。任一窗口的峰值改为 1001 字节就会超过双方共用的 1000 字节上限。
+
+```bash
+python3 -m autoresearch.workflow.benchmark .agents/skills/compare-performance-runs/templates/benchmark-windows.json
+```
+
+提前在 `measurement.evidence` 固定采集清单。每组 `raw_metrics` 只填 `unit` 和 `windows`，禁止混入 `samples` 或 `constraint_metrics`。每个窗口提供唯一 `artifact_id` 和完整 `log` 输入对象。每次独立采集贡献一个样本，数量须等于 `repeats`。先排除预热和 profiler 窗口。工作量、单位、计时边界或证据格式不匹配时，工具报错并停止判定。
+
+| 目标 | 计时边界 | 每窗复算一个样本 |
+| --- | --- | --- |
+| 训练 `effective_tokens_per_second` ↑ | `complete_optimizer_update` | 全局有效 token 总数除以逐步最慢 rank 耗时之和，单位 `tokens/s` |
+| 服务 `goodput` ↑ | `request_window` | 同时满足全部已启用 SLO 的成功请求数除以排空窗口秒数，单位 `requests/s` |
+| 训练算子 `latency` ↓ | `complete_optimizer_update` | 每窗恰好一个完整更新，取最慢 rank 耗时，单位 `ms` |
+| 服务算子 `latency` ↓ | `end_to_end_request` | 每窗成功请求的端到端 P99，单位 `ms`。跨窗取这些 P99 的中位数，不能解读为所有请求的总体 P99 |
+
+**训练**　`format` 取 `hyperparallel-rank-v1`。按步号顺序给出 `updates`，每项包含 `step`、`global_effective_tokens` 和 `global_model_flops`。每窗的 [log](../.agents/skills/compute-model-mfu/templates/training-log.json) 须匹配完整清单和设备数，拒绝首尾截断、跳步、缺 rank 和全局工作量漂移。对齐各步起点，计时区间不能重叠。必须约束 `peak_memory_bytes <= 上限`，每组使用所有步、rank 和窗口的最高字节数。原始模式仅支持主指标约束和训练显存约束。
+
+**服务**　例如预先固定下列 `measurement.evidence`。每个窗口另填同一 `replay_id` 和[请求日志](../.agents/skills/optimize-serving-scheduler/templates/serving-log.json)。日志里的请求 ID 集合必须完整，完成顺序可变。示例日志中有一次超时，按下列策略会被拒绝。
+
+```json
+{
+  "format": "vllm-ascend-request-v1",
+  "replay_id": "trace-1",
+  "request_ids": ["a", "b"],
+  "slo": {"max_ttft_ms": 80, "max_tpot_ms": null, "max_latency_ms": 300},
+  "max_failure_ratio": 0,
+  "min_attainment": 0.95,
+  "max_p99_ms": 250
+}
+```
+
+至少启用一项 SLO。达标率与失败率都以全部请求为分母。成功请求的 P99、达标率、失败率按每个窗口分别验收，任一组任一窗口超限均拒绝，手填 `passed` 无法覆盖。整窗全失败时保留零 goodput 和空 P99。延迟目标无成功请求时没有有效样本，按失败或超时试验记账。小样本只能核对计算，不能证明尾延迟稳定。
+
+**审计**　`evidence` 输出逐窗样本、耗时、阻断原因和 `log_sha256`。摘要按原始 `log` 对象的排序键紧凑 UTF-8 JSON 计算。回放和迁移还检查跨试验和搜索组的产物 ID 复用，串行总成本至少覆盖两组正式窗口。留出计划须冻结同一 `measurement`，迁移报告在各轮的 `window_reviews` 中保留逐窗结果。仍需人工核对原始文件、采集独立性、请求内容、到达时间表和实际执行路径。摘要和 ID 无法验证这些事实。
+
 
 ## 从单次改动到跨任务验证
 

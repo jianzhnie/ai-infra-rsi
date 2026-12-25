@@ -1,8 +1,12 @@
 """Benchmark records reject ambiguous or invalid measurements."""
 
 import copy
+import json
+import subprocess
+import sys
 
 import pytest
+from workflow_samples import training_windows
 
 from autoresearch.benchmarks.gemm import bf16_row, gemm_tflops, median_latency_us
 from autoresearch.workflow.benchmark import validate
@@ -304,3 +308,114 @@ def test_v2_config_digest_case_does_not_create_a_candidate():
     record["arms"][1]["config_hash"] = record["arms"][0]["config_hash"].upper()
     with pytest.raises(ValueError, match="code_revision or config_hash"):
         validate(record)
+
+
+def test_raw_training_windows_recompute_both_arms_and_worst_peak():
+    spec = training_windows()
+    initial = copy.deepcopy(spec)
+    report = validate(spec)
+    assert spec == initial
+    assert report["baseline"]["median"] == 100
+    assert report["candidate"]["median"] == pytest.approx(100 / 0.9)
+    assert report["decision"] == "accepted"
+    receipt = report["evidence"]["candidate"][1]
+    assert receipt["effective_tokens"] == 100 and receipt["peak_memory_bytes"] == 901
+    assert len(receipt["log_sha256"]) == 64
+    spec["arms"][0]["raw_metrics"]["windows"][0]["log"]["records"][0]["peak_bytes"] = (
+        1001
+    )
+    assert validate(spec)["decision"] == "rejected"
+
+
+def test_multi_update_window_preserves_work_and_rank_ownership():
+    spec = training_windows()
+    work = spec["measurement"]["evidence"]["updates"]
+    work.append(work[0] | {"step": 11, "global_effective_tokens": 300})
+    for arm in spec["arms"]:
+        arm["environment"]["device_count"] = 2
+        for window in arm["raw_metrics"]["windows"]:
+            log = window["log"]
+            log["world_size"] = 2
+            first = log["records"][0]
+            last = first | work[-1] | {"duration_ms": 2000}
+            log["records"] = [
+                last | {"rank": 1, "duration_ms": 3000},
+                first,
+                last,
+                first | {"rank": 1, "duration_ms": 500},
+            ]
+    report = validate(spec)
+    assert report["baseline"]["median"] == 400 / (1 + 3)
+    assert report["baseline"]["count"] == 3
+    assert report["evidence"]["baseline"][1]["wall_seconds"] == 4
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "unit",
+        "mix",
+        "missing",
+        "reused",
+        "work",
+        "device",
+        "direction",
+        "boundary",
+        "steps",
+        "untracked",
+        "rank",
+    ],
+)
+def test_windows_reject_invalid_or_unpaired_raw_data(fault):
+    spec = training_windows()
+    policy = spec["measurement"]["evidence"]
+    raw = spec["arms"][1]["raw_metrics"]
+    window = raw["windows"][0]
+    if fault == "unit":
+        raw["unit"] = "ms"
+    elif fault == "mix":
+        raw["samples"] = [200] * 3
+    elif fault == "missing":
+        raw["windows"].pop()
+    elif fault == "reused":
+        window["artifact_id"] = spec["arms"][0]["raw_metrics"]["windows"][0][
+            "artifact_id"
+        ]
+    elif fault == "work":
+        window["log"]["records"][0]["global_model_flops"] += 1
+    elif fault == "device":
+        for arm in spec["arms"]:
+            arm["environment"]["device_count"] = 2
+    elif fault == "direction":
+        spec["objective"]["direction"] = "minimize"
+    elif fault == "boundary":
+        spec["measurement"]["boundary"] = "kernel"
+    elif fault == "steps":
+        policy["updates"].append(policy["updates"][0] | {"step": 11})
+    elif fault == "untracked":
+        del spec["measurement"]["evidence"]
+    else:
+        window["log"]["records"][0]["rank"] = True
+    with pytest.raises(ValueError):
+        validate(spec)
+
+
+def test_window_cli_uses_published_template_and_rejects_mixed_samples(tmp_path):
+    path = tmp_path / "benchmark.json"
+    spec = training_windows()
+    for valid in (True, False):
+        if not valid:
+            spec["arms"][0]["raw_metrics"]["samples"] = [1, 2, 3]
+        path.write_text(json.dumps(spec), encoding="utf-8")
+        result = subprocess.run(
+            [sys.executable, "-m", "autoresearch.workflow.benchmark", str(path)],
+            capture_output=True,
+            text=True,
+        )
+        if valid:
+            assert result.returncode == 0 and json.loads(result.stdout) == validate(
+                spec
+            )
+        else:
+            assert result.returncode == 1 and not result.stdout
+            assert "raw_metrics" in result.stderr and "Traceback" not in result.stderr

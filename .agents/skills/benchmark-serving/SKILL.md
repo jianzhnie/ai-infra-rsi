@@ -24,7 +24,7 @@ description: 固定负载测量在线服务的首 token、逐 token、尾延迟�
 3. 每请求记录 `request_id`、`status`、`ttft_ms`、`latency_ms`、`output_tokens`；failed/timeout 的测量字段为 null，成功请求至少一个 output token。
 4. 预先固定 TTFT/TPOT/E2E SLO。TPOT 为 `(latency-TTFT)/(output_tokens-1)`，单 token 请求不计算 TPOT；若 SLO 含 TPOT，此类请求不满足该 SLO。
 5. 从全部原始成功请求计算 p50/p95/p99，失败与超时单独计数。goodput 为同时满足既定 SLO 的成功请求数/窗口时间。窗口须从首个发出计至最后一次完成或超时，合法零值保留。若分位数与达标计数矛盾，回查逐请求记录。
-6. 用 `python3 -m autoresearch.performance serving requests.json --window-seconds N --slo slo.json` 离线汇总；将重复运行的 goodput 写入 Benchmark v2，用 `compare-performance-runs` 比较。
+6. 用 `python3 -m autoresearch.performance serving requests.json --window-seconds N --slo slo.json` 离线汇总；正式对照按[原始窗口协议](../../../docs/validation.md#从原始窗口复算)固定请求清单和逐窗门限，用 `compare-performance-runs` 检查两组的超时、失败、达标率和 P99。
 
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准

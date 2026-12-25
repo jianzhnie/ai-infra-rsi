@@ -9,25 +9,16 @@ from autoresearch.common.validation import (
     require_list_size,
     required_mapping,
     required_text,
+    unique_identifiers,
 )
 
 from .benchmark import validate_settings, validate_workload
-from .benchmark_arms import METRIC_REGISTRY, validate_environment
+from .benchmark_arms import METRIC_REGISTRY, claim_artifact, validate_environment
 from .budget import validate_budget
 from .kernel_cases import validate_cases
-from .trials import claim_artifact, required_gates, trial_contract
+from .trials import required_gates, trial_contract
 
 REVISIONS = {"agent_revision", "evaluator_revision", "rule_revision"}
-
-
-def _identifiers(values: list, label: str) -> set[str]:
-    require_list_size(values, label, 1)
-    ids = {required_text(item, label) for item in values}
-    if any(item != item.strip() for item in ids):
-        raise ValueError(f"Unexpected whitespace in {label}")
-    if len(ids) != len(values):
-        raise ValueError(f"Duplicate {label}")
-    return ids
 
 
 @dataclass(frozen=True)
@@ -110,16 +101,16 @@ def validate_plan(plan: dict) -> dict[str, PlannedTask]:
         required_text(plan[key], key)
     if type(plan["include_sweep"]) is not bool:
         raise ValueError("include_sweep must be boolean")
-    _identifiers(plan["repeat_ids"], "repeat_ids")
+    unique_identifiers(plan["repeat_ids"], "repeat_ids")
     development = set()
     if version == 2:
         sources = required_mapping(plan["source_workloads"], "source_workloads")
-        _identifiers(list(sources), "source_workloads")
+        unique_identifiers(list(sources), "source_workloads")
         for workload in sources.values():
             validate_workload(workload)
             development.add(_workload_identity(workload))
     else:
-        sources = _identifiers(plan["source_task_ids"], "source_task_ids")
+        sources = unique_identifiers(plan["source_task_ids"], "source_task_ids")
     require_list_size(plan["tasks"], "holdout tasks", 1)
     tasks = {}
     seen = set()

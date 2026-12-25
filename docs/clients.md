@@ -20,7 +20,7 @@
 - `AGENTS.md` 是通用开发指令唯一来源，`.agents/skills/` 是 Skills 唯一来源。
 - 本仓 Skill 的使用边界和依赖维护在 `.agents/local-skill-contracts.json`。在仓库根目录运行 `python3 scripts/sync_skills.py`，同步正文和清单索引。清单下半部分由人工维护，不能删除后重新生成。分发时一并保留[来源与独立条款](skill-catalog.md#上游参考)、[根许可](../LICENSE)和相关 NOTICE。
 - 使用带工具的 Skill 时，部署同一版本的 `.agents/` 和 `autoresearch/`，保留两者的同级关系。旧版 Skill 目录中的 `scripts/` 和 `benchmarks/` 路径已迁移，命令见[工具索引](../autoresearch/README.md)。从仓库根目录运行模块命令。
-- 部署数值基准时保留 `define-accelerator-reference/references/` 下的四组模板和指南。PyTorch 补丁和迁移回归的资源随 `port-framework-to-ascend` 和 `compare-performance-runs` 部署。旧入口迁移见[任务路由](skills.md#入口合并与分工)。
+- 部署数值基准时保留 `define-accelerator-reference/references/` 下的四组模板和指南。PyTorch 补丁和迁移回归的资源随 `port-framework-to-ascend` 和 `compare-performance-runs` 部署。使用[原始窗口复算](validation.md#从原始窗口复算)时保留 `compare-performance-runs/templates/benchmark-windows.json`，同步部署 `autoresearch/common`、`performance` 与 `workflow`。旧入口迁移见[任务路由](skills.md#入口合并与分工)。
 - 迁移时保留隐藏目录和符号链接；不支持链接的环境需使用客户端支持的导入或副本同步方案。
 - 目标项目的模型、GPU、框架依赖和权限由目标环境管理，本仓库不自动安装或启动它们。
 

@@ -51,6 +51,12 @@ def _summarize_run(
         "best_id": best,
         "best_median": medians.get(best),
     }
+    if "evidence" in contract["measurement"]:
+        result["window_reviews"] = {
+            key: item["comparison"]["evidence"]
+            for key, item in decisions.items()
+            if "comparison" in item
+        }
     baselines = [
         item["comparison"]["baseline"]["median"]
         for item in decisions.values()

@@ -1,0 +1,140 @@
+{
+  "version": 2,
+  "task_id": "synthetic-v2",
+  "objective": {
+    "metric": "effective_tokens_per_second",
+    "direction": "maximize",
+    "constraints": [
+      {
+        "metric": "peak_memory_bytes",
+        "op": "<=",
+        "value": 1000
+      }
+    ],
+    "acceptance": {
+      "minimum_relative_improvement": 0.03,
+      "max_relative_spread": 0.1
+    }
+  },
+  "workload": {
+    "model_revision": "synthetic-model",
+    "dataset_revision": "synthetic-data",
+    "tokenizer_revision": "synthetic-tokenizer",
+    "semantics_hash": "synthetic-semantics",
+    "batch_and_sequence": "synthetic-shape"
+  },
+  "measurement": {
+    "boundary": "complete_optimizer_update",
+    "warmup": 1,
+    "repeats": 3,
+    "profiler_enabled": false,
+    "evidence": {
+      "format": "hyperparallel-rank-v1",
+      "updates": [
+        {"step": 10, "global_effective_tokens": 100, "global_model_flops": 10000}
+      ]
+    }
+  },
+  "arms": [
+    {
+      "id": "baseline",
+      "code_revision": "same-code",
+      "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "environment_artifact": "baseline/environment.json",
+      "environment": {
+        "device": "synthetic",
+        "device_count": 1,
+        "topology": "single",
+        "driver": "n/a",
+        "runtime": "n/a",
+        "compiler": "n/a",
+        "framework": "n/a"
+      },
+      "raw_metrics": {
+        "unit": "tokens/s",
+        "windows": [
+          {
+            "artifact_id": "baseline/update-0",
+            "log": {
+              "format": "hyperparallel-rank-v1",
+              "world_size": 1,
+              "records": [
+                {"step": 10, "global_effective_tokens": 100, "global_model_flops": 10000, "rank": 0, "duration_ms": 999, "peak_bytes": 900}
+              ]
+            }
+          },
+          {
+            "artifact_id": "baseline/update-1",
+            "log": {
+              "format": "hyperparallel-rank-v1",
+              "world_size": 1,
+              "records": [
+                {"step": 10, "global_effective_tokens": 100, "global_model_flops": 10000, "rank": 0, "duration_ms": 1000, "peak_bytes": 901}
+              ]
+            }
+          },
+          {
+            "artifact_id": "baseline/update-2",
+            "log": {
+              "format": "hyperparallel-rank-v1",
+              "world_size": 1,
+              "records": [
+                {"step": 10, "global_effective_tokens": 100, "global_model_flops": 10000, "rank": 0, "duration_ms": 1001, "peak_bytes": 902}
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "candidate",
+      "code_revision": "same-code",
+      "config_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "environment_artifact": "candidate/environment.json",
+      "environment": {
+        "device": "synthetic",
+        "device_count": 1,
+        "topology": "single",
+        "driver": "n/a",
+        "runtime": "n/a",
+        "compiler": "n/a",
+        "framework": "n/a"
+      },
+      "raw_metrics": {
+        "unit": "tokens/s",
+        "windows": [
+          {
+            "artifact_id": "candidate/update-0",
+            "log": {
+              "format": "hyperparallel-rank-v1",
+              "world_size": 1,
+              "records": [
+                {"step": 10, "global_effective_tokens": 100, "global_model_flops": 10000, "rank": 0, "duration_ms": 899, "peak_bytes": 900}
+              ]
+            }
+          },
+          {
+            "artifact_id": "candidate/update-1",
+            "log": {
+              "format": "hyperparallel-rank-v1",
+              "world_size": 1,
+              "records": [
+                {"step": 10, "global_effective_tokens": 100, "global_model_flops": 10000, "rank": 0, "duration_ms": 900, "peak_bytes": 901}
+              ]
+            }
+          },
+          {
+            "artifact_id": "candidate/update-2",
+            "log": {
+              "format": "hyperparallel-rank-v1",
+              "world_size": 1,
+              "records": [
+                {"step": 10, "global_effective_tokens": 100, "global_model_flops": 10000, "rank": 0, "duration_ms": 901, "peak_bytes": 902}
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

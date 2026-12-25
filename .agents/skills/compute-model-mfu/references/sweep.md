@@ -17,7 +17,7 @@ python3 -m autoresearch.performance training-sweep .agents/skills/compute-model-
 
 运行 `python3 -m autoresearch.performance training-log .agents/skills/compute-model-mfu/templates/training-log.json`。按[结构化样例](../templates/training-log.json)脱敏导出完整更新。hyperparallel-rank-v1 是本仓交换格式，需从同一运行提取 step、rank、duration_ms、peak_bytes，并附上已去重的全局有效 token 和理论 FLOPs。仅有 rank 0 心跳无法补齐其他 rank。各 rank 的全局工作量必须一致，不能累加重复计数。
 
-每步取最慢 rank 耗时并累加，按 step 升序将 updates 放入 training-sweep 的对应 run，另填 label 和独立验证的 semantics。示例人工核算为 0.25 秒、512 token、峰值 2 GiB。核对原报告的步号范围和单位。转换器在排序后拒绝窗口内部跳步，保留整数 `peak_memory_bytes`。首尾截断和填错计量单位仍需对照采集清单。
+每步取最慢 rank 耗时并累加，按 step 升序将 updates 放入 training-sweep 的对应 run，另填 label 和独立验证的 semantics。示例人工核算为 0.25 秒、512 token、峰值 2 GiB。核对原报告的步号范围和单位。转换器在排序后拒绝窗口内部跳步，保留整数 `peak_memory_bytes`。首尾截断和填错计量单位仍需对照采集清单。正式验收用[原始窗口协议](../../../../docs/validation.md#从原始窗口复算)预先固定完整步号与工作量，复算吞吐和最高字节数。
 
 ### 已有 HyperParallel 控制台日志
 

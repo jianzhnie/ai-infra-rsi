@@ -14,6 +14,7 @@ from autoresearch.common.validation import (
     required_mapping,
     required_text,
 )
+from autoresearch.performance.evidence import validate_evidence
 
 from .benchmark_arms import (
     METRIC_REGISTRY,
@@ -163,7 +164,10 @@ def validate_settings(value: dict) -> tuple[float, float | None]:
 
     validate_workload(value.get("workload"))
     measurement = required_mapping(value.get("measurement"), "measurement")
-    if set(measurement) != {"boundary", "warmup", "repeats", "profiler_enabled"}:
+    fields = {"boundary", "warmup", "repeats", "profiler_enabled"}
+    if "evidence" in measurement:
+        fields.add("evidence")
+    if set(measurement) != fields:
         raise ValueError("measurement requires exactly the documented fields")
     required_text(measurement["boundary"], "measurement boundary")
     nonnegative_integer(measurement["warmup"], "warmup")
@@ -172,6 +176,10 @@ def validate_settings(value: dict) -> tuple[float, float | None]:
     if measurement["profiler_enabled"] is not False:
         raise ValueError("Formal benchmark measurements must disable the profiler")
 
+    if "evidence" in measurement:
+        unit = validate_evidence(measurement, objective)
+        if "unit" in value and value["unit"] != unit:
+            raise ValueError(f"Planned evidence requires {unit} units")
     return minimum_improvement, max_spread
 
 
@@ -187,8 +195,8 @@ def _validate_v2(value: dict) -> dict[str, object]:
     metric = objective["metric"]
     constraints = objective.get("constraints", [])
     measurement = value["measurement"]
-    summaries, observed_constraints, fingerprints = summarize_arms(
-        value.get("arms"), metric, constraints, measurement["repeats"]
+    summaries, observed_constraints, fingerprints, receipts = summarize_arms(
+        value.get("arms"), metric, constraints, measurement
     )
     baseline = summaries["baseline"]["median"]
     candidate = summaries["candidate"]["median"]
@@ -224,11 +232,13 @@ def _validate_v2(value: dict) -> dict[str, object]:
     )
     decision = comparison_decision(
         rejected=absolute_improvement <= 0
+        or any(row["blocked_by"] for arm in receipts.values() for row in arm)
         or not all(item["passed"] for item in constraint_results),
         uncertain=noisy or not improvement_clear,
     )
     return {
         "version": 2,
+        **({"evidence": receipts} if receipts else {}),
         "task_id": value["task_id"],
         "metric": metric,
         "direction": objective["direction"],

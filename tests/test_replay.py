@@ -255,3 +255,133 @@ def test_kernel_case_checks_cannot_override_full_update_regression():
     evidence["kernel"]["unit"] = "us"
     with pytest.raises(ValueError, match="unit"):
         replay(spec)
+
+
+def serving_windows():
+    spec = replay_spec()
+    ev = spec["trials"][1]["evidence"]
+    ev["checks"] = dict.fromkeys(["quality", "tail_latency", "failure_rate"], "passed")
+    bench = ev["benchmark"]
+    bench["objective"].update(metric="goodput", constraints=[])
+    fmt = "vllm-ascend-request-v1"
+    bench["measurement"].update(
+        boundary="request_window",
+        evidence={
+            "format": fmt,
+            "replay_id": "fixed",
+            "request_ids": ["x", "y"],
+            "slo": {"max_ttft_ms": 50, "max_latency_ms": 300, "max_tpot_ms": None},
+            "min_attainment": 0.5,
+            "max_failure_ratio": 0,
+            "max_p99_ms": 250,
+        },
+    )
+    for arm, seconds in zip(bench["arms"], [1, 0.8], strict=True):
+        windows = []
+        for i in range(3):
+            row = {
+                "request_id": "x",
+                "status": "success",
+                "ttft_seconds": 0.04,
+                "latency_seconds": 0.2,
+                "output_tokens": 2,
+            }
+            records = [row | {"request_id": "y"}, row]
+            windows.append(
+                {
+                    "artifact_id": f"{arm['id']}-{i}",
+                    "replay_id": "fixed",
+                    "log": {
+                        "format": fmt,
+                        "records": records,
+                        "window_seconds": seconds,
+                    },
+                }
+            )
+        arm["raw_metrics"] = {"unit": "requests/s", "windows": windows}
+    return spec
+
+
+@pytest.mark.parametrize("fault", ["timeout", "p99", "attainment"])
+def test_one_bad_window_blocks_goodput_despite_passed_manual_checks(fault):
+    spec = serving_windows()
+    result = replay(spec)["trials"]["b"]
+    assert result["decision"] == "accepted"
+    assert result["comparison"]["candidate"]["median"] == 2.5
+    bench = spec["trials"][1]["evidence"]["benchmark"]
+    rows = bench["arms"][1]["raw_metrics"]["windows"][0]["log"]["records"]
+    if fault == "timeout":
+        rows[1].update(
+            status="timeout",
+            ttft_seconds=None,
+            latency_seconds=None,
+            output_tokens=None,
+        )
+    elif fault == "p99":
+        rows[0]["latency_seconds"] = 0.28
+    else:
+        for row in rows:
+            row["ttft_seconds"] = 0.08
+    report = replay(spec)
+    assert report["priority"]["confirmed"] == []
+    comparison = report["trials"]["b"]["comparison"]
+    assert comparison["decision"] == "rejected"
+    assert comparison["candidate"]["median"] == 2.5
+    bad = comparison["evidence"]["candidate"][0]
+    assert bad["blocked_by"] == [
+        {"timeout": "failure_ratio", "p99": "p99_latency", "attainment": "attainment"}[
+            fault
+        ]
+    ]
+    assert bad["timeout_requests"] == int(fault == "timeout")
+
+
+@pytest.mark.parametrize(
+    "fault", ["replay_id", "request_id", "missing", "duplicate", "slo", "artifact"]
+)
+def test_raw_replay_rejects_relabelled_or_missing_evidence(fault):
+    spec = serving_windows()
+    ev = spec["trials"][1]["evidence"]
+    bench = ev["benchmark"]
+    win = bench["arms"][1]["raw_metrics"]["windows"][0]
+    if fault == "replay_id":
+        win["replay_id"] = "new"
+    elif fault == "request_id":
+        win["log"]["records"][0]["request_id"] = "changed"
+    elif fault == "missing":
+        win["log"]["records"].pop()
+    elif fault == "duplicate":
+        bench["measurement"]["evidence"]["request_ids"].append("x")
+    elif fault == "slo":
+        policy = bench["measurement"]["evidence"]
+        policy["slo"] = dict.fromkeys(policy["slo"])
+    else:
+        win["artifact_id"] = ev["confirmation_id"]
+    with pytest.raises(ValueError):
+        replay(spec)
+
+
+def test_serial_trial_cost_cannot_undercut_raw_windows():
+    spec = serving_windows()
+    spec["trials"][1]["seconds"] = 5.39
+    with pytest.raises(ValueError, match="serial windows"):
+        replay(spec)
+    spec["trials"][1]["seconds"] = 5.4
+    assert replay(spec)["trials"]["b"]["decision"] == "accepted"
+
+
+def test_all_timeout_window_is_counted_as_zero_goodput():
+    spec = serving_windows()
+    bench = spec["trials"][1]["evidence"]["benchmark"]
+    rows = bench["arms"][1]["raw_metrics"]["windows"][0]["log"]["records"]
+    for row in rows:
+        row.update(
+            status="timeout",
+            ttft_seconds=None,
+            latency_seconds=None,
+            output_tokens=None,
+        )
+    report = replay(spec)["trials"]["b"]["comparison"]
+    assert report["candidate"]["min"] == 0
+    assert report["decision"] == "rejected"
+    assert report["evidence"]["candidate"][0]["latency_p99_ms"] is None

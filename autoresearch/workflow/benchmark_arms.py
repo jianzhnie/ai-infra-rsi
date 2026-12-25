@@ -11,6 +11,7 @@ from autoresearch.common.validation import (
     required_mapping,
     required_text,
 )
+from autoresearch.performance.evidence import recompute_windows
 
 METRIC_REGISTRY = {
     "effective_tokens_per_second": (("tokens/s",), False),
@@ -47,7 +48,19 @@ def arm_identity(arm: dict) -> tuple[str, str]:
     return revision, digest.lower()
 
 
-def summarize_arms(arms, metric, constraints, repeats):
+def claim_artifact(artifacts: set[str], value, field: str) -> None:
+    artifact = required_text(value, field)
+    if artifact != artifact.strip():
+        raise ValueError(f"Unexpected whitespace in {field}")
+    if artifact in artifacts:
+        raise ValueError(f"Duplicate screen or confirmation evidence: {artifact}")
+    artifacts.add(artifact)
+
+
+def summarize_arms(arms, metric, constraints, measurement):
+    repeats = measurement["repeats"]
+    receipts = {}
+    artifacts = set()
     required_constraints = {
         item["metric"] for item in constraints if item["metric"] != metric
     }
@@ -80,6 +93,18 @@ def summarize_arms(arms, metric, constraints, repeats):
         environments[expected_id] = environment
         fingerprints[expected_id] = environment_fingerprint(environment)
         raw_metrics = required_mapping(arm["raw_metrics"], f"{expected_id} raw_metrics")
+        if "evidence" in measurement:
+            if metric == "latency" and raw_metrics.get("unit") != "ms":
+                raise ValueError("Raw caller latency requires ms units")
+            raw_metrics, rows = recompute_windows(
+                raw_metrics,
+                measurement["evidence"],
+                environment["device_count"],
+                metric,
+            )
+            for row in rows:
+                claim_artifact(artifacts, row["artifact_id"], "artifact_id")
+            receipts[expected_id] = rows
         if set(raw_metrics) != {"unit", "samples", "constraint_metrics"}:
             raise ValueError(f"Invalid {expected_id} raw_metrics fields")
         if raw_metrics["unit"] not in units:
@@ -113,4 +138,4 @@ def summarize_arms(arms, metric, constraints, repeats):
     for field in _ENVIRONMENT_FIELDS:
         if environments["baseline"][field] != environments["candidate"][field]:
             raise ValueError(f"Arm environments differ in {field}")
-    return summaries, observed_constraints, fingerprints
+    return summaries, observed_constraints, fingerprints, receipts

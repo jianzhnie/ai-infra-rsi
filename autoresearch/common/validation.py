@@ -83,3 +83,13 @@ def unique_records(
             raise ValueError(f"Duplicate {key}")
         seen.add(identifier)
         yield record
+
+
+def unique_identifiers(values: list, label: str) -> set[str]:
+    require_list_size(values, label, 1)
+    ids = {required_text(item, label) for item in values}
+    if any(item != item.strip() for item in ids):
+        raise ValueError(f"Unexpected whitespace in {label}")
+    if len(ids) != len(values):
+        raise ValueError(f"Duplicate {label}")
+    return ids

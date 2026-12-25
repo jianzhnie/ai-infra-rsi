@@ -6,7 +6,12 @@ import sys
 from pathlib import Path
 
 import pytest
-from workflow_samples import kernel_case_replay, kernel_replay, replay_spec
+from workflow_samples import (
+    kernel_case_replay,
+    kernel_replay,
+    replay_spec,
+    training_windows,
+)
 
 from autoresearch.common.json_io import read_json
 from autoresearch.workflow import transfer
@@ -432,3 +437,37 @@ def test_transfer_incomplete_evidence_does_not_discard_timeout_costs():
         report["arms"]["control"]["cost_by_outcome"]["timeout"]["wall_seconds"] == 120
     )
     assert "vs_sweep" not in pair
+
+
+def test_transfer_binds_raw_work_and_prevents_reusing_windows():
+    plan = plan_v2()
+    task = plan["tasks"][0]
+    task["measurement"] = training_windows()["measurement"]
+    runs = [observed_run(plan, arm) for arm in ("control", "treatment")]
+    for run in runs:
+        run["trials"][1]["evidence"]["benchmark"] = training_windows()
+    with pytest.raises(ValueError, match="Duplicate"):
+        transfer.compare(plan, runs)
+    record = runs[1]["trials"][1]["evidence"]["benchmark"]
+    for arm in record["arms"]:
+        for window in arm["raw_metrics"]["windows"]:
+            window["artifact_id"] = "treatment/" + window["artifact_id"]
+    result = transfer.compare(plan, runs)
+    assert result["pairs"][0]["control"]["outcomes"]["b"] == "accepted"
+    window = result["pairs"][0]["control"]["window_reviews"]["b"]["baseline"][1]
+    assert window["sample"] == 100 and window["artifact_id"] == "baseline/update-1"
+    record["measurement"]["evidence"]["updates"][0]["step"] += 1
+    for arm in record["arms"]:
+        for window in arm["raw_metrics"]["windows"]:
+            window["log"]["records"][0]["step"] += 1
+    with pytest.raises(ValueError, match="Incompatible"):
+        transfer.compare(plan, runs)
+
+
+def test_plan_preflight_rejects_invalid_window_policy_even_without_runs():
+    plan = plan_v2()
+    task = plan["tasks"][0]
+    task["measurement"] = training_windows()["measurement"]
+    task["measurement"]["evidence"]["updates"][0]["step"] = False
+    with pytest.raises(ValueError, match="step"):
+        transfer.compare(plan, [])

@@ -32,3 +32,10 @@ def kernel_case_replay():
         Path(__file__).resolve().parents[1]
         / ".agents/skills/optimize-kernel-end-to-end/templates/caller-replay.json"
     )
+
+
+def training_windows():
+    return read_json(
+        Path(__file__).resolve().parents[1]
+        / ".agents/skills/compare-performance-runs/templates/benchmark-windows.json"
+    )

@@ -1,17 +1,17 @@
 """Shared validation for recorded screening and independent confirmation trials."""
 
+import math
 from decimal import Decimal
 
 from autoresearch.common.decisions import comparison_decision
 from autoresearch.common.validation import (
     exact_fields,
     finite_number,
-    required_text,
     unique_records,
 )
 
 from .benchmark import validate
-from .benchmark_arms import arm_identity
+from .benchmark_arms import arm_identity, claim_artifact
 from .kernel_cases import review_kernel
 
 TRAINING = {"loss", "grad", "recovery"}
@@ -69,15 +69,6 @@ def trial_contract(record: dict, baseline: dict, unit: str) -> dict:
     }
 
 
-def claim_artifact(artifacts: set[str], value, field: str) -> None:
-    artifact = required_text(value, field)
-    if artifact != artifact.strip():
-        raise ValueError(f"Unexpected whitespace in {field}")
-    if artifact in artifacts:
-        raise ValueError(f"Duplicate screen or confirmation evidence: {artifact}")
-    artifacts.add(artifact)
-
-
 def _confirmation(evidence, devices, artifacts, kernel_cases):
     fields = {"screen_id", "confirmation_id", "checks", "benchmark"}
     if kernel_cases is not None:
@@ -89,6 +80,9 @@ def _confirmation(evidence, devices, artifacts, kernel_cases):
     if not isinstance(record, dict) or record.get("version") != 2:
         raise ValueError("Confirmation requires Benchmark v2")
     summary = validate(record)
+    for windows in summary.get("evidence", {}).values():
+        for window in windows:
+            claim_artifact(artifacts, window["artifact_id"], "artifact_id")
     checks = exact_fields(evidence["checks"], required_gates(record), "gates")
     if any(value not in ("passed", "failed", "unknown") for value in checks.values()):
         raise ValueError("Invalid gate status")
@@ -142,6 +136,17 @@ def evaluate_trials(
         current, identity, decision = _confirmation(
             trial["evidence"], devices, artifacts, kernel_cases
         )
+        # Both arms run serially. Even before warmup and screening, their
+        # declared windows are a lower bound on the all-in trial duration.
+        measured = math.fsum(
+            row["wall_seconds"]
+            for windows in decision["comparison"].get("evidence", {}).values()
+            for row in windows
+        )
+        if measured > trial["seconds"] and not math.isclose(
+            measured, trial["seconds"], rel_tol=1e-15
+        ):
+            raise ValueError("Trial cost is shorter than its serial windows")
         if contract is not None and contract != current:
             raise ValueError("Incompatible benchmark contracts or baselines")
         contract = current
