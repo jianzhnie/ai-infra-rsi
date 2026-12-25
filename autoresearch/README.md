@@ -172,7 +172,7 @@ python3 -m autoresearch.profile_analyzer compact trace.json.gz -o view.json.gz
 python3 -m autoresearch.profile_analyzer triage --mapping-input mapping.json --formal-input formal.json
 ```
 
-多 rank 分析需安装 numpy；orjson 为可选解析加速依赖：
+多 rank 分析需要 NumPy。默认使用标准库流式解析，确保即使安装了 orjson 也会检查重复字段和非有限值。
 
 ```bash
 python3 -m autoresearch.profile_analyzer --help
@@ -180,7 +180,7 @@ python3 -m autoresearch.profile_analyzer --profile-dir <trace-dir> --json --no-c
 python3 -m autoresearch.profile_analyzer rank 0 --profile-dir <trace-dir>
 ```
 
-默认缓存写入 trace 附近，无法写入时尝试用户缓存目录；可用 `--cache-dir <dir>` 指定位置，或用 `--no-cache` 禁止读写缓存。缓存按源文件大小、纳秒修改时间和分析选项校验。JSON 写入 stdout，运行日志写入 stderr。
+默认缓存写入 trace 附近，无法写入时尝试用户缓存目录；可用 `--cache-dir <dir>` 指定位置，或用 `--no-cache` 禁止读写缓存。缓存按文件系统与文件标识、大小、修改与状态变更时间、解析版本和分析选项校验。缓存只用于加速，复核原始文件时用 `--no-cache`。JSON 写入 stdout，运行日志写入 stderr。
 
 时间字段沿用既有输出协议：`_us` 为微秒，`_ms` 为毫秒；显存字段 `_gib` 为 GiB。结果描述 trace 中观察到的事件，不能替代完整训练 benchmark 或数值验证。
 

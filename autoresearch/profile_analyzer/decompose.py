@@ -255,13 +255,8 @@ class Rank:
 
     # ---------- windows ----------
     def windows(self):
-        steps = [s for s in self.meta.get("steps") or [] if (s.get("dur") or 0) > 0]
-        # keep the host-thread annotation, one per step name
-        seen, out = set(), []
-        for s in steps:
-            if s["name"] in seen:
-                continue
-            seen.add(s["name"])
+        out = []
+        for s in self.meta["steps"]:
             out.append(
                 {
                     "step": s["name"],

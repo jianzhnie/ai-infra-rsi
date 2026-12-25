@@ -8,6 +8,8 @@ import os
 import re
 from io import TextIOWrapper
 
+from autoresearch.common.json_io import strict_decoder
+
 
 def is_trace_file(name: str) -> bool:
     return name.endswith((".trace.json", ".trace.json.gz"))
@@ -20,7 +22,7 @@ def open_trace(path: str | os.PathLike[str]):
 
 def load_trace_json(path: str | os.PathLike[str]) -> dict | list:
     with open_trace(path) as stream:
-        return json.load(stream)
+        return strict_decoder().decode(stream.read().decode("utf-8"))
 
 
 def extract_trace_events(trace: object) -> list[dict]:
@@ -43,7 +45,7 @@ _WS = re.compile(r"[ \t\n\r]*")
 
 def iter_trace(path, top):
     """Yield traceEvents one at a time; other top-level keys are stored in `top`. Memory stays ~ one chunk."""
-    decode = json.JSONDecoder().raw_decode
+    decode = strict_decoder().raw_decode
     buf = ""
     pos = 0
     eof = False
@@ -79,7 +81,7 @@ def iter_trace(path, top):
             while True:
                 try:
                     obj, end = decode(buf, pos)
-                except ValueError:
+                except json.JSONDecodeError:
                     if eof:
                         raise
                 else:
@@ -102,9 +104,11 @@ def iter_trace(path, top):
             key = value()
             if not isinstance(key, str):
                 raise ValueError("invalid trace json key")
+            if key in top:
+                raise ValueError(f"Duplicate JSON key: {key!r}")
             consume(":")
             if key == "traceEvents":
-                if peek() != "[" or key in top:
+                if peek() != "[":
                     raise ValueError("expected a single traceEvents list")
                 top[key] = True
                 for _ in entries("[", "]"):

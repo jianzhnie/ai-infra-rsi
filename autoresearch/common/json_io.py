@@ -31,14 +31,18 @@ def _finite_float(token: str) -> float:
     return finite_value(float(token), "JSON number")
 
 
+def strict_decoder() -> json.JSONDecoder:
+    """Give incremental and whole-file readers the same JSON value rules."""
+    return json.JSONDecoder(
+        object_pairs_hook=_unique_object,
+        parse_constant=_finite_float,
+        parse_float=_finite_float,
+    )
+
+
 def _decode(text: str, source: str):
     try:
-        return json.loads(
-            text,
-            object_pairs_hook=_unique_object,
-            parse_constant=_finite_float,
-            parse_float=_finite_float,
-        )
+        return strict_decoder().decode(text)
     except ValueError as error:
         raise ValueError(f"{source}: {error}") from error
 

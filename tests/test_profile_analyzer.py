@@ -446,3 +446,102 @@ def test_gpu_ownership_and_raw_activity_are_distinct_in_reports(trace_path):
     assert sum(row["bytes"] for row in rank["memcpy"].values()) == 4096
     assert full["comm_by_dim"][0]["exposed_us"] == 10
     assert rank["conservation"]["ok"]
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        '{"traceEvents":[],"traceEvents":[]}',
+        '{"rank":1,"rank":2,"traceEvents":[]}',
+        '{"traceEvents":[{"args":{"stream":1,"stream":2}}]}',
+        '{"traceEvents":[{"ts":NaN}]}',
+        '{"traceEvents":[{"dur":1e400}]}',
+    ],
+)
+def test_all_trace_readers_reject_ambiguous_json(trace_path, raw):
+    from autoresearch.profile_analyzer.trace_io import load_trace_json
+
+    trace_path.write_text(raw)
+    with pytest.raises(ValueError):
+        load_trace_json(trace_path)
+    for stream in (True, False):
+        with pytest.raises(ValueError):
+            parse.load_rank(str(trace_path), stream=stream)
+    assert not list(trace_path.parent.glob("*.npz"))
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("ts", None),
+        ("ts", True),
+        ("dur", None),
+        ("dur", -3),
+        ("dur", "5"),
+        ("dur", 1e-30),
+        ("stream", False),
+        ("device", 1.5),
+    ],
+)
+def test_bad_gpu_record_is_not_silently_repaired(trace_path, field, value):
+    trace = json.loads(trace_path.read_text())
+    event = trace["traceEvents"][0]
+    dest = event["args"] if field in event["args"] else event
+    if value is None:
+        del dest[field]
+    else:
+        dest[field] = value
+    trace_path.write_text(json.dumps(trace))
+    with pytest.raises(ValueError, match="event 0"):
+        parse.load_rank(str(trace_path))
+    assert not list(trace_path.parent.glob("*.npz"))
+
+
+def profiler_step(step, ts, dur):
+    return {
+        "ph": "X",
+        "cat": "user_annotation",
+        "name": f"ProfilerStep#{step}",
+        "ts": ts,
+        "dur": dur,
+        "tid": 1,
+        "pid": 99,
+    }
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [profiler_step(2, 0, 150), profiler_step(2, 150, 100)],
+        [profiler_step(1, 0, 150), profiler_step(2, 100, 100)],
+        [profiler_step(1, 0, 0)],
+    ],
+)
+def test_ambiguous_steps_cannot_select_a_window(trace_path, steps):
+    trace = json.loads(trace_path.read_text())
+    trace["traceEvents"].extend(steps)
+    trace_path.write_text(json.dumps(trace))
+    result = rank_analysis.analyze_path((str(trace_path), {}))
+    assert "ProfilerStep" in result["error"]
+    assert not list(trace_path.parent.glob("*.npz"))
+
+
+@pytest.mark.parametrize("rank,world", [(False, 2), (3, 3), (-1, 3), (0, 1.0)])
+def test_invalid_distribution_metadata_is_not_a_rank(trace_path, rank, world):
+    trace = json.loads(trace_path.read_text())
+    trace["distributedInfo"] = {"rank": rank, "world_size": world}
+    trace_path.write_text(json.dumps(trace))
+    with pytest.raises(ValueError, match="rank|world_size"):
+        parse.load_rank(str(trace_path))
+
+
+def test_replacing_trace_with_same_mtime_and_size_invalidates_caches(trace_path):
+    path = str(trace_path)
+    rank_analysis.analyze_path((path, {}))
+    stamp = trace_path.stat().st_mtime_ns
+    replacement = trace_path.with_suffix(".new")
+    replacement.write_text(trace_path.read_text().replace('"dur": 20', '"dur": 50'))
+    os.utime(replacement, ns=(stamp, stamp))
+    replacement.replace(trace_path)
+    result = rank_analysis.analyze_path((path, {}))
+    assert result["primary"]["window"]["wall_us"] == 50

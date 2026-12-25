@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: Apache-2.0
 """Parse a PyTorch profiler (kineto) trace into compact numpy arrays, with an on-disk cache.
 
-Stdlib json is streamed event by event (constant memory); orjson, if importable, loads the whole trace.
+Stream JSON events by default so duplicate keys are checked without loading the full trace.
 A single pass keeps only what the analysis needs: GPU activities (kernels, memcpy, memset) with NCCL
 metadata, host frames >= 10 us, kernel-launch API calls, allocator API calls, record_param_comms ops,
 and device memory samples.
@@ -19,20 +19,21 @@ from zipfile import BadZipFile
 
 import numpy as np
 
-try:  # optional accelerator
-    import orjson as _orjson
-except ImportError:  # pragma: no cover
-    _orjson = None
-
+from autoresearch.common.validation import (
+    finite_value,
+    nonnegative_integer,
+    required_mapping,
+)
 from autoresearch.profile_analyzer import taxonomy
 
 from .trace_io import is_trace_file as is_trace_file
 from .trace_io import iter_trace as iter_trace
-from .trace_io import open_trace, require_trace_events
+from .trace_io import load_trace_json as read_json
+from .trace_io import require_trace_events
 
 logger = logging.getLogger(__name__)
 
-PARSER_VERSION = 5
+PARSER_VERSION = 6
 CACHE_TAG = ".pa2"  # cache files: <trace>.pa2.npz and <trace>.pa2.analysis.json (both validated on load)
 HOST_MIN_DUR_US = 10.0
 HOST_CATS = {
@@ -70,16 +71,40 @@ class Table:
         return index
 
 
-def use_whole_file(stream):
-    return _orjson is not None and not stream
+def _validate_event(event, index):
+    if not isinstance(event, dict):
+        raise ValueError(f"event {index} must be an object")
+    if event.get("ph") != "X":
+        return
+    label = f"event {index}"
+    start = finite_value(event.get("ts"), label + " ts")
+    duration = finite_value(event.get("dur"), label + " dur")
+    end = finite_value(start + duration, label + " end")
+    if duration < 0 or (duration > 0 and end <= start):
+        raise ValueError(f"{label} has negative or unrepresentable duration")
+    args = event.get("args")
+    if args is not None:
+        required_mapping(args, label + " args")
+    if event.get("cat") in GPU_KINDS and args:
+        for key in ("stream", "device"):
+            if key in args:
+                nonnegative_integer(args[key], label + " " + key)
 
 
-def read_json(path):
-    with open_trace(path) as f:
-        raw = f.read()
-    if _orjson is not None:
-        return _orjson.loads(raw)
-    return json.loads(raw)
+def _validate_steps(steps):
+    seen = set()
+    last_end = None
+    for step in steps:
+        if (
+            step["dur"] <= 0
+            or step["name"] in seen
+            or (last_end is not None and step["ts"] < last_end)
+        ):
+            raise ValueError(
+                f"Empty, duplicate or overlapping ProfilerStep: {step['name']}"
+            )
+        seen.add(step["name"])
+        last_end = step["ts"] + step["dur"]
 
 
 def _num(x, default=0.0):
@@ -107,7 +132,13 @@ def _top_meta(meta, data):
         {"id": d.get("id"), "name": d.get("name"), "total_mem": d.get("totalGlobalMem")}
         for d in dev_props
     ]
-    di = data.get("distributedInfo") or {}
+    di = required_mapping(data.get("distributedInfo", {}), "distributedInfo")
+    if "rank" in di:
+        nonnegative_integer(di["rank"], "rank")
+    if "world_size" in di:
+        world = nonnegative_integer(di["world_size"], "world_size", positive=True)
+        if di.get("rank", 0) >= world:
+            raise ValueError("rank must be smaller than world_size")
     meta["dist"] = {
         k: di.get(k)
         for k in ("backend", "rank", "world_size", "pg_count", "nccl_version")
@@ -197,12 +228,11 @@ def extract_events(events, data, path=""):
     hmin = HOST_MIN_DUR_US
     host_cats = HOST_CATS
 
-    for e in events:
-        if not isinstance(e, dict):
-            continue
+    for index, e in enumerate(events):
+        _validate_event(e, index)
         cat = e.get("cat")
         counts[cat] = counts.get(cat, 0) + 1
-        if cat == "python_function":
+        if cat == "python_function" and e.get("ph") == "X":
             d = e.get("dur", 0)
             if d is not None and d >= hmin:
                 h_ts.append(e.get("ts", 0.0))
@@ -300,7 +330,7 @@ def extract_events(events, data, path=""):
             name = e.get("name", "?")
             idx = len(g_ts)
             g_ts.append(e.get("ts", 0.0))
-            g_dur.append(max(e.get("dur", 0) or 0, 0))
+            g_dur.append(e["dur"])
             g_stream.append(args.get("stream", e.get("tid", -1)))
             g_kind.append(kind)
             g_name.append(kn.id(name))
@@ -349,6 +379,7 @@ def extract_events(events, data, path=""):
     _top_meta(meta, data if isinstance(data, dict) else {})
     meta["counts"] = {str(k): v for k, v in counts.items()}
     meta["steps"] = sorted(steps, key=lambda s: s["ts"])
+    _validate_steps(meta["steps"])
     meta["threads"] = threads
     meta["kernel_names"] = kn.items
     meta["host_names"] = hn.items
@@ -467,12 +498,11 @@ def atomic_cache_file(target, *, binary=False):
 
 def _stat_key(path: str) -> list[int]:
     st = os.stat(path)
-    return [st.st_size, st.st_mtime_ns]
+    return [st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns]
 
 
 def save_npz(path, meta, arr, cache_dir=None):
     meta = dict(meta)
-    meta["source_stat"] = _stat_key(path)
     for target in cache_paths(path, CACHE_TAG + ".npz", cache_dir):
         try:
             with atomic_cache_file(target, binary=True) as output:
@@ -503,24 +533,27 @@ def load_npz(path, cache_dir=None):
     return None
 
 
-def load_rank(path, use_cache=True, cache_dir=None, stream=False):
-    """(meta, arrays, from_cache). Streams with stdlib json unless orjson is importable (and not `stream`)."""
+def load_rank(path, use_cache=True, cache_dir=None, stream=True):
+    """Read one rank, checking the same JSON contract in both modes."""
     if use_cache:
         hit = load_npz(path, cache_dir)
         if hit is not None:
             hit[0]["path"] = path
             return hit[0], hit[1], True
-    if use_whole_file(stream):
+    before = _stat_key(path)
+    if not stream:
         data = read_json(path)
         meta, arr = extract(data, path)
         del data
-        meta["reader"] = "orjson (whole file)"
+        meta["reader"] = "json (whole file)"
     else:
         top = {}
         meta, arr = extract_events(iter_trace(path, top), top, path)
         meta["reader"] = "json (streamed)"
     meta["path"] = path
-    meta["source_stat"] = _stat_key(path)
+    if before != _stat_key(path):
+        raise ValueError("Trace changed while parsing")
+    meta["source_stat"] = before
     if use_cache:
         meta["cache_file"] = save_npz(path, meta, arr, cache_dir)
     return meta, arr, False

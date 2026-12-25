@@ -28,7 +28,7 @@ python3 -m autoresearch.profile_analyzer triage \
   --framework sglang --input /path/to/trace.json.gz
 ```
 
-也接受 profile 目录；有逐 rank 与合并 trace 时，优先分析逐 rank 产物。逐 rank 流式读取要求顶层对象包含一个 traceEvents 数组。遇到分隔符错误或尾随内容时重新核对原始导出，避免将截断文件当成完整窗口。
+也接受 profile 目录；有逐 rank 与合并 trace 时，优先分析逐 rank 产物。逐 rank 流式读取要求顶层对象包含一个 traceEvents 数组。先用 `--no-cache` 核对原始文件。两种读取方式都会拒绝重复 JSON 键和非有限数。逐 rank 分析还拒绝缺字段或负耗时的完整事件、重复及重叠的 ProfilerStep 和越界的 rank。遇到错误先核对导出，不填零或删掉慢步。
 
 分析步时时，先用 `overview --json` 核对 `coverage.errors`、步号和 rank 覆盖，再对同一步运行 `phases` 和 `gaps`。使用 `diff` 时检查首行后的配对依据。若多个 rank 的角色坐标相同，工具按全局 rank 配对，需另行核对两次运行的分组是否一致。
 

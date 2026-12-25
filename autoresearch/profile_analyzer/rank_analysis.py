@@ -32,7 +32,7 @@ from .json_report import run_json as run_json
 
 ANALYSIS_SUFFIX = parse.CACHE_TAG + ".analysis.json"
 # peak RSS per worker ~ this many times the compressed trace size (measured: stdlib json streamed 0.4 GiB for a
-# 150 MB trace; orjson loads the whole file, ~90x)
+# 150 MB trace; whole-file readers, ~90x)
 RSS_PER_GZ_BYTE_STREAM = 5
 RSS_PER_GZ_BYTE_WHOLE = 90
 
@@ -79,10 +79,13 @@ def load_cached_analysis(path, opts):
     return None
 
 
-def save_analysis(path, res, opts):
+def save_analysis(path, res, opts, *, source_stat=None):
     if opts.get("no_cache"):
         return
-    res["_key"] = _analysis_key(path, opts)
+    key = _analysis_key(path, opts)
+    if source_stat is not None and key["source_stat"] != source_stat:
+        raise ValueError("Trace changed during analysis")
+    res["_key"] = key
     for target in parse.cache_paths(path, ANALYSIS_SUFFIX, opts.get("cache_dir")):
         try:
             with parse.atomic_cache_file(target) as output:
@@ -162,7 +165,7 @@ def _load_arrays(path, opts):
         path,
         use_cache=not opts.get("no_cache"),
         cache_dir=opts.get("cache_dir"),
-        stream=bool(opts.get("stream")),
+        stream=opts.get("stream", True),
     )
 
 
@@ -188,7 +191,7 @@ def analyze_path(args):
             "seconds": time.time() - t,
             "cache_file": meta.get("cache_file"),
         }
-        save_analysis(path, res, opts)
+        save_analysis(path, res, opts, source_stat=meta["source_stat"])
         return res
     except MemoryError:
         return {
@@ -245,11 +248,7 @@ def _need_bytes(path, stream=True):
         return 0
     if not path.endswith(".gz"):
         gz = gz / 8.0
-    k = (
-        RSS_PER_GZ_BYTE_WHOLE
-        if parse.use_whole_file(stream)
-        else RSS_PER_GZ_BYTE_STREAM
-    )
+    k = RSS_PER_GZ_BYTE_WHOLE if not stream else RSS_PER_GZ_BYTE_STREAM
     return int(gz * k + (512 << 20))
 
 
@@ -262,12 +261,12 @@ def _workers(paths, opts):
     note = None
     if (
         avail
-        and parse.use_whole_file(opts.get("stream"))
+        and not opts.get("stream", True)
         and avail * 0.8 < n * max(_need_bytes(p, stream=False) for p in paths)
     ):
         opts["stream"] = True
     if avail:
-        need = max(_need_bytes(p, stream=bool(opts.get("stream"))) for p in paths)
+        need = max(_need_bytes(p, stream=opts.get("stream", True)) for p in paths)
         fit = int(avail * 0.8 // max(need, 1))
         if fit < n:
             note = f"RAM: {avail / 2**30:.1f} GiB available, ~{need / 2**30:.1f} GiB per trace -> {int(max(fit, 1)):d} worker(s) instead of {int(n):d}"
