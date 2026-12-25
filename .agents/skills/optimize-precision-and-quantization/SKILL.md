@@ -22,7 +22,7 @@ description: 联合验证混合精度或量化路径的质量、速度和显存�
 1. 固定质量方向（maximize/minimize）、阈值和代表性评测，区分数值容差与模型质量。
 2. 核对参数、激活、累加、梯度/master/optimizer dtype 和 backend flags，确认实际执行 Kernel 而非 eager fallback。
 3. 用 `python3 -m autoresearch.performance quantization quantization.json` 联合比较 speedup、quality delta、质量门禁、backend_verified 和显存增量；支持正负质量值。
-4. backend 未验证、质量失败或候选不慢于 baseline 为 rejected；质量证据缺失为 inconclusive。
+4. 基线和候选使用同一阈值，分别看 `baseline_quality_gate_passed` 和 `quality_gate_passed`。backend 未验证、任一质量失败或候选耗时大于等于基线均为 rejected。无已知失败但质量缺失为 inconclusive。峰值用正整数字节。
 5. 训练验证 forward/dgrad/wgrad、loss/optimizer、checkpoint/resume；推理验证输出质量、cache 和完整 SLO goodput。
 6. 局部低精度 Kernel 收益必须回到 layer/model/update/service，不用统一容差覆盖所有 dtype。
 

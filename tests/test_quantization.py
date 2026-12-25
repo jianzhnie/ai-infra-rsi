@@ -72,3 +72,30 @@ def test_quantization_cli_executes_from_repository_root(tmp_path: Path) -> None:
         text=True,
     )
     assert json.loads(result.stdout)["records"][0]["speedup"] == 1.25
+
+
+@pytest.mark.parametrize(
+    "direction,baseline,candidate", [("maximize", -2, -1), ("minimize", 0, -1)]
+)
+def test_strong_candidate_cannot_hide_a_failing_quality_reference(
+    direction, baseline, candidate
+):
+    case = record() | {
+        "quality_direction": direction,
+        "quality_threshold": -1,
+        "baseline_quality": baseline,
+        "candidate_quality": candidate,
+    }
+    result = summarize_quantization([case])["records"][0]
+    assert result["decision"] == "rejected"
+    assert result["baseline_quality_gate_passed"] is False
+    assert result["quality_gate_passed"] is True
+    case.update(baseline_quality=None)
+    assert summarize_quantization([case])["records"][0]["decision"] == "inconclusive"
+
+
+def test_peak_deltas_preserve_integer_bytes():
+    case = record() | {"peak_baseline_bytes": 2**53, "peak_candidate_bytes": 2**53 + 1}
+    assert summarize_quantization([case])["records"][0]["peak_memory_delta_bytes"] == 1
+    with pytest.raises(ValueError, match="integer"):
+        summarize_quantization([case | {"peak_candidate_bytes": 0.5}])

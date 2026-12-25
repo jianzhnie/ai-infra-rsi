@@ -110,3 +110,12 @@ def test_graph_cli_rejects_ambiguous_or_nonfinite_results(tmp_path, case):
     assert not result.stdout
     assert "Traceback" not in result.stderr
     assert ("outputs_match" if case == "duplicate" else "JSON") in result.stderr
+
+
+@pytest.mark.parametrize(
+    "replay,capture,expected",
+    [(0.2, 0.3, 3), (0.2, 0.31, 4), (0.3, 1, None), (0.2, 0, 0)],
+)
+def test_graph_break_even_counts_only_successful_replays(replay, capture, expected):
+    row = record() | {"eager_ms": 0.3, "replay_ms": replay, "capture_ms": capture}
+    assert summarize_graph([row])["records"][0]["break_even_replays"] == expected

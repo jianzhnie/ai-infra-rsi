@@ -70,3 +70,11 @@ def test_fusion_regression_overrides_missing_evidence() -> None:
     case = record()
     case.update(fused_ms=12, backward_status="not_run")
     assert summarize_fusion([case])["records"][0]["decision"] == "rejected"
+
+
+def test_only_explicit_inference_can_skip_backward():
+    rows = [record() | {"backward_status": "not_applicable"}]
+    assert summarize_fusion(rows)["records"][0]["decision"] == "inconclusive"
+    for mode, expected in [("training", "rejected"), ("inference", "accepted")]:
+        result = summarize_fusion({"mode": mode, "records": rows})
+        assert result["records"][0]["decision"] == expected

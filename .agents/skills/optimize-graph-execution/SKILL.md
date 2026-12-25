@@ -21,8 +21,8 @@ description: 评估 CUDA Graph、ACLGraph 或编译回放的捕获条件和摊�
 
 1. 固定输入、权重、采样和输出契约，区分 eager warmup、capture 与稳态 replay。
 2. 核对指针/缓冲区生命周期、stream 顺序、动态 shape、RNG 和 fallback；CUDA Graph 与 ACLGraph 不互相继承。
-3. 用 `python3 -m autoresearch.performance graph-execution graph.json` 比较 replay speedup、capture、显存增量和 fallback；输出 false 或 replay 不慢于 eager 为 rejected，null 为 inconclusive。
-4. capture 成本不摊入稳态 speedup，另按生产 capture 频率评估 amortization；shape 局部 accepted 不等于端到端接受。
+3. 用 `python3 -m autoresearch.performance graph-execution graph.json` 比较 replay speedup、capture、显存增量和 fallback；输出未验证为 inconclusive。已有输出验证时，结果不一致或 replay 耗时大于等于 eager 为 rejected。峰值用正整数字节。
+4. `break_even_replays` 是抵消一次 capture 所需的最少成功回放数，按 capture 除以单次节省时间向上取整，未提速时为 null。它忽略 fallback 和重捕获，不能替代真实分布下的端到端测量。
 5. 验证动态 shape、cache 隔离、多 rank collective 顺序、checkpoint/resume 和长时间稳定性。
 6. 回到完整 update、RL iteration 或 matched Serving goodput A/B，记录内存和回退退化。
 

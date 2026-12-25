@@ -1,7 +1,11 @@
 """Kernel, graph-replay, and precision comparisons from offline measurements."""
 
+import math
+from fractions import Fraction
+
 from autoresearch.common.decisions import comparison_decision, speedup_decision
 from autoresearch.common.validation import (
+    exact_fields,
     finite_number,
     finite_value,
     nonnegative_integer,
@@ -55,14 +59,24 @@ def summarize_graph(records: list[dict]) -> dict:
         replay = finite_number(record["replay_ms"], "replay_ms")
         capture = finite_number(record["capture_ms"], "capture_ms", allow_zero=True)
         nonnegative_integer(record["fallback_count"], "fallback_count")
-        eager_bytes = finite_number(record["peak_eager_bytes"], "peak_eager_bytes")
-        graph_bytes = finite_number(record["peak_graph_bytes"], "peak_graph_bytes")
+        eager_bytes = nonnegative_integer(
+            record["peak_eager_bytes"], "peak_eager_bytes", positive=True
+        )
+        graph_bytes = nonnegative_integer(
+            record["peak_graph_bytes"], "peak_graph_bytes", positive=True
+        )
+        # Decimal input timings can be exactly on a replay-count boundary.
+        break_even = None
+        if eager > replay:
+            saving = Fraction(str(eager)) - Fraction(str(replay))
+            break_even = math.ceil(Fraction(str(capture)) / saving)
         decision = speedup_decision(record["outputs_match"], eager, replay)
         results.append(
             {
                 "shape_key": record["shape_key"],
                 "replay_speedup": eager / replay,
                 "capture_ms": capture,
+                "break_even_replays": break_even,
                 "capture_amortization": "not_included_in_steady_state_speedup",
                 "fallback_count": record["fallback_count"],
                 "peak_memory_delta_bytes": graph_bytes - eager_bytes,
@@ -77,7 +91,14 @@ def summarize_graph(records: list[dict]) -> dict:
     }
 
 
-def summarize_fusion(records: list[dict]) -> dict:
+def summarize_fusion(records: list[dict] | dict) -> dict:
+    mode = None
+    if isinstance(records, dict):
+        exact_fields(records, {"mode", "records"}, "Fusion input")
+        mode = records["mode"]
+        if mode not in ("training", "inference"):
+            raise ValueError("Fusion mode must be training or inference")
+        records = records["records"]
     results = []
     for record in unique_records(
         records, FUSION_RECORD_FIELDS, "Fusion record", "workload_key"
@@ -98,13 +119,17 @@ def summarize_fusion(records: list[dict]) -> dict:
         ):
             raise ValueError("Invalid backward_status")
         statuses = (record["forward_status"], record["backward_status"])
+        skipped = record["backward_status"] == "not_applicable"
         decision = comparison_decision(
-            rejected="failed" in statuses or fused >= baseline,
-            uncertain="not_run" in statuses,
+            rejected="failed" in statuses
+            or fused >= baseline
+            or (skipped and mode == "training"),
+            uncertain="not_run" in statuses or (skipped and mode is None),
         )
         results.append(
             {
                 "workload_key": record["workload_key"],
+                "mode": mode,
                 "speedup": baseline / fused,
                 "bytes_saved": baseline_bytes - fused_bytes,
                 "bytes_saved_ratio": (baseline_bytes - fused_bytes) / baseline_bytes,
@@ -119,10 +144,13 @@ def summarize_fusion(records: list[dict]) -> dict:
     return {"record_count": len(results), "records": results}
 
 
-def _quality(value, label: str, *, nullable: bool = False) -> float | None:
-    if nullable and value is None:
+def _quality_gate(record: dict, field: str, threshold: float) -> bool | None:
+    if record[field] is None:
         return None
-    return finite_value(value, label)
+    score = finite_value(record[field], field)
+    if record["quality_direction"] == "maximize":
+        return score >= threshold
+    return score <= threshold
 
 
 def summarize_quantization(records: list[dict]) -> dict:
@@ -134,44 +162,37 @@ def summarize_quantization(records: list[dict]) -> dict:
             required_text(record[field], field)
         baseline = finite_number(record["baseline_ms"], "baseline_ms")
         candidate = finite_number(record["candidate_ms"], "candidate_ms")
-        baseline_quality = _quality(
-            record["baseline_quality"], "baseline_quality", nullable=True
-        )
-        candidate_quality = _quality(
-            record["candidate_quality"], "candidate_quality", nullable=True
-        )
-        threshold = _quality(record["quality_threshold"], "quality_threshold")
+        threshold = finite_value(record["quality_threshold"], "quality_threshold")
         if record["quality_direction"] not in ("maximize", "minimize"):
             raise ValueError("quality_direction must be maximize or minimize")
         if type(record["backend_verified"]) is not bool:
             raise ValueError("backend_verified must be boolean")
-        baseline_bytes = finite_number(
-            record["peak_baseline_bytes"], "peak_baseline_bytes"
+        baseline_bytes = nonnegative_integer(
+            record["peak_baseline_bytes"], "peak_baseline_bytes", positive=True
         )
-        candidate_bytes = finite_number(
-            record["peak_candidate_bytes"], "peak_candidate_bytes"
+        candidate_bytes = nonnegative_integer(
+            record["peak_candidate_bytes"], "peak_candidate_bytes", positive=True
         )
-        quality_passed = None
-        if candidate_quality is not None:
-            quality_passed = (
-                candidate_quality >= threshold
-                if record["quality_direction"] == "maximize"
-                else candidate_quality <= threshold
-            )
+        baseline_passed = _quality_gate(record, "baseline_quality", threshold)
+        quality_passed = _quality_gate(record, "candidate_quality", threshold)
+        gates = (baseline_passed, quality_passed)
         decision = comparison_decision(
             rejected=not record["backend_verified"]
-            or quality_passed is False
+            or False in gates
             or candidate >= baseline,
-            uncertain=quality_passed is None or baseline_quality is None,
+            uncertain=None in gates,
         )
         results.append(
             {
                 "workload_key": record["workload_key"],
                 "dtype": record["dtype"],
                 "speedup": baseline / candidate,
-                "quality_delta": candidate_quality - baseline_quality
-                if candidate_quality is not None and baseline_quality is not None
+                "scope": "workload_local_not_end_to_end_acceptance",
+                "quality_delta": record["candidate_quality"]
+                - record["baseline_quality"]
+                if None not in gates
                 else None,
+                "baseline_quality_gate_passed": baseline_passed,
                 "quality_gate_passed": quality_passed,
                 "backend_verified": record["backend_verified"],
                 "actual_kernel_path": record["actual_kernel_path"],
