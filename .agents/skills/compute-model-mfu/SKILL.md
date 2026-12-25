@@ -19,12 +19,12 @@ description: 从有效 token、理论 FLOPs 和设备峰值计算训练利用率
 dense、MoE、长序列分别记账。MFU 排除重计算额外 FLOPs，HFU 包含实际执行 FLOPs。用 training-sweep 对比相同更新序列的时间加权结果。
 <!-- END LOCAL CONTRACT -->
 
-1. 定义全局有效 token：去除约定 padding、丢弃样本及 TP/CP/PP/EP 重复；DP 按样本所有权去重。全局吞吐使用同一稳态窗口的 `sum(tokens) / sum(wall_time)`。
+1. 全局有效 token 数须为正整数。去除约定 padding、丢弃样本及 TP/CP/PP/EP 重复，DP 按样本所有权去重。全局吞吐使用同一稳态窗口的 `sum(tokens) / sum(wall_time)`。
 2. 建立逐层理论 FLOPs 账本，覆盖 forward 和 backward、embedding/logits、attention 及实际序列分布。Dense Transformer 只有在参数矩阵计算占主导时才可用 `FLOPs/token ≈ 6 × N` 粗估，并标注假设。
 3. MoE 按实际激活专家和路由计算，不能用总参数直接代替；长序列单独计算 attention。冻结参数、共享权重、稀疏计算和序列并行按真实语义调整。
 4. MFU 不计 activation recompute 等额外运算：`MFU = theoretical_model_FLOPs / (wall_seconds × sum(device_peak_FLOPs_per_second))`。HFU 使用实际执行 FLOPs，包含重计算；无法可靠计数时标 unknown。
 5. 记录每设备峰值、精度和 sparsity 约定及来源；混合精度分项或明确采用同一口径。区分物理芯片、die 和逻辑 device。
-6. 用非 profiler 的完整 update benchmark 输入 Benchmark v2；同时交付 step time、tokens/s/device 和峰值内存，避免仅凭 MFU 决策。
+6. 用[逐步核查与复测](references/sweep.md)排除单步峰值异常。把未开启 profiler 的完整窗口交给 Benchmark v2，同时交付 step time、tokens/s/device 和峰值内存。
 
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准

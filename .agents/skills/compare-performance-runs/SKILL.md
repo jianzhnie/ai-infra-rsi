@@ -40,7 +40,7 @@ Benchmark v2 模式下，校验环境和单位，计算 median、相对改善和
 
 1. 核对 workload、计时边界、设备/拓扑/软件、样本数和单位。Benchmark v2 两组样本必须使用同一单位，先统一秒和毫秒。相同代码版本下，仅改变配置哈希的字母大小写不能构成新候选。环境不同、字段缺失或样本非法时拒绝比较，不把缺失事件视为零。
 2. 主指标使用 median；maximize 的改善为 `(candidate-baseline)/baseline`，minimize 为 `(baseline-candidate)/baseline`。baseline 为零时不伪造相对改善。
-3. 硬约束同时检查 baseline 和 candidate。主指标之外的约束在 `raw_metrics.constraint_metrics` 提供同单位实测汇总值；不得从主指标样本推导另一种指标。
+3. 硬约束同时检查 baseline 和 candidate。样本模式在 `raw_metrics.constraint_metrics` 提供主指标之外的约束实测值。原始窗口模式从逐 rank 日志取最高显存，从逐请求日志复核服务门限。
 4. 相对波动为 `(max-min)/median`。改善未超过最小阈值或任一 arm 超过波动门限时为 `inconclusive`；约束失败或无正向改善为 `rejected`，其余为 `accepted`。
 5. 保留所有失败和不确定实验。accepted 只表示通过预声明的数据门禁，独立复测和人工审查仍是采用前提。
 
@@ -52,7 +52,7 @@ python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 
 ### 独立复核与失败留档
 
-有逐 rank 或请求日志时按[原始窗口样例](templates/benchmark-windows.json)冻结 `measurement.evidence`。按[复算规则](../../../docs/validation.md#从原始窗口复算)检查各窗耗时、样本、日志摘要和 `blocked_by`。禁止同时手填样本与约束实测值。
+有逐 rank 或请求日志时按[原始窗口样例](templates/benchmark-windows.json)冻结 `measurement.evidence`。按[复算规则](../../../docs/validation.md#从原始窗口复算)检查各窗耗时、样本、日志摘要和 `blocked_by`。原始窗口模式不得另填样本或约束实测值。
 
 使用[同预算回放模板](../run-bounded-optimization-loop/templates/replay.json)记录筛选和独立复核的不同产物 ID。以关闭 profiler 的交错 A/B 完整窗口填 Benchmark v2。训练主指标选 effective_tokens_per_second，必须有 peak_memory_bytes 上限，同时核验 loss、grad、recovery。推理选 goodput，核验 quality、tail_latency、failure_rate。各检查项只接受 passed、failed、unknown。任一失败优先拒绝，缺证据不能认定通过。保留原始产物，标识不同不能证明样本独立。
 

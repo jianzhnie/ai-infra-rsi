@@ -194,15 +194,15 @@ python3 -m autoresearch.workflow.transfer "$plan" "$dir/runs.json"
 
 | 领域 | 命令 | 关键契约 |
 | --- | --- | --- |
-| Serving | `python3 -m autoresearch.performance serving requests.json --window-seconds 60 --slo slo.json` | 原始请求计算 TTFT/TPOT/latency 和 SLO goodput；失败请求测量为 null |
-| Serving 曲线 | `... serving-curve curve.json` | 同一 SLO 下使用原始摘要，核对达标请求数和输出吞吐，TPOT 样本数与单 token 排除数之和必须等于成功请求数，不拟合未测容量 |
+| Serving | `python3 -m autoresearch.performance serving requests.json --window-seconds 60 --slo slo.json` | 以排空窗口计算 SLO goodput，成功延迟不得超过窗口，失败和超时请求测量为 null |
+| Serving 曲线 | `... serving-curve curve.json` | 同一 SLO 下使用原始摘要，核对分位数与达标请求数是否矛盾，重算输出吞吐，TPOT 样本数与单 token 排除数之和必须等于成功请求数，不拟合未测容量 |
 | Serving 容量 | `... serving-capacity capacity.json` | 仅从满足目标的实测点选择最低成本 |
 | KV cache | `... kv-cache kv.json` | prefix hit 与 block utilization；不证明输出正确或请求隔离 |
 | Speculative | `... speculative-decoding speculative.json` | 包含 draft、verification 和回退全成本；输出未知为 inconclusive |
-| Kernel Fusion | `... kernel-fusion fusion.json` | 联合流量、launch、forward/backward 和候选延迟 |
-| Graph | `... graph-execution graph.json` | capture 不摊入稳态 speedup，shape 局部结果不外推 |
-| 量化 | `... quantization quantization.json` | 联合质量方向、真实 backend、速度和显存 |
-| MFU/HFU | `... mfu mfu-ledger.json` | 使用显式 FLOPs 账本和 sourced peak，不用 `6N` 猜测 |
+| Kernel Fusion | `... kernel-fusion fusion.json` | 检查流量、launch、前反向和延迟。仅显式 `mode=inference` 允许跳过反向，旧记录缺少模式且跳过反向时无法确认 |
+| Graph | `... graph-execution graph.json` | 稳态提速单列。`break_even_replays` 是抵消一次 capture 的最少成功回放数，不含回退和重捕获 |
+| 量化 | `... quantization quantization.json` | 基线和候选都须达到质量阈值，并核对实际 backend、耗时和峰值字节数 |
+| MFU/HFU | `... mfu mfu-ledger.json` | 有效 token 用正整数，按 FLOPs 账本和逐设备峰值核算。未测实际 FLOPs 时保留空 HFU |
 | MoE | `... moe-load records.json` | post-routing、drop 前负载；无 source-rank 时跨节点流量未知 |
 | CP | `... context-parallel cp.json` | query 守恒和 causal work 偏斜，不证明 mask/position |
 | Pipeline | `... pipeline-schedule pipeline.json` | `max(stage) × micro_batches` 是下界而非精确 bubble |
