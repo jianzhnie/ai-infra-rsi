@@ -48,7 +48,11 @@ def environment_fingerprint(environment: dict) -> str:
 
 def arm_identity(arm: dict) -> tuple[str, str]:
     """A hexadecimal configuration digest identifies bytes independent of case."""
-    return arm["code_revision"], arm["config_hash"].lower()
+    revision = required_text(arm["code_revision"], "code_revision")
+    digest = required_text(arm["config_hash"], "config_hash")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+        raise ValueError("config_hash must be a SHA-256 hex digest")
+    return revision, digest.lower()
 
 
 def summarize_arms(arms, metric, constraints, repeats):
@@ -76,10 +80,9 @@ def summarize_arms(arms, metric, constraints, repeats):
         }
         if set(arm) != required or arm["id"] != expected_id:
             raise ValueError(f"Invalid {expected_id} arm fields or id")
-        for field in ("code_revision", "config_hash", "environment_artifact"):
-            required_text(arm[field], f"{expected_id} {field}")
-        if not re.fullmatch(r"[0-9a-fA-F]{64}", arm["config_hash"]):
-            raise ValueError(f"{expected_id} config_hash must be a SHA-256 hex digest")
+        required_text(
+            arm["environment_artifact"], f"{expected_id} environment_artifact"
+        )
         identities.add(arm_identity(arm))
         environment = validate_environment(arm["environment"])
         environments[expected_id] = environment

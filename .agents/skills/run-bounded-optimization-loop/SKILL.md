@@ -52,6 +52,8 @@ python3 -m autoresearch.workflow.replay "$demo"
 - 回放模式将 trials 顺序视为冻结的网格顺序，必须与预测覆盖同一候选集合。只适用固定设备数、串行、成本可按候选独立相加的任务。seconds 是含失败、筛选和复核的实际总占用。oom、timeout 和 failed 的 evidence 填 null，completed 按[复核规则](../compare-performance-runs/SKILL.md)填证据。
 - 两个顺序都按实际成本逐项累计，遇到首次超出次数、设备小时或墙钟预算即停止，不跳过昂贵项。比较 confirmed_per_device_hour，同时查看 not_run、stop_reason 和每项 decision。没有消耗时比率为 null。示例两组都复核通过一个候选，若墙钟缩至 119 秒则仅能完成首项。这是合成回放，不能证明策略在新任务上更好。
 
+同一批候选的重新排序无法衡量规则迁移。评估一条规则时改用[留出任务对照](../../../docs/validation.md#留出任务对照)，预先固定任务和重复，单独记录每组从第一轮搜索到复核的全部成本。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

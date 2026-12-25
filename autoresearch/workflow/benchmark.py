@@ -115,7 +115,8 @@ def _require_strings(value: dict, fields: set[str], label: str) -> None:
         required_text(value[field], f"{label} {field}")
 
 
-def _validate_v2(value: dict) -> dict[str, object]:
+def validate_settings(value: dict) -> tuple[float, float | None]:
+    """Validate the parts of a Benchmark v2 contract fixed before collecting samples."""
     required_text(value.get("task_id"), "task_id")
     objective = required_mapping(value.get("objective"), "objective")
     metric = required_text(objective.get("metric"), "objective metric")
@@ -175,6 +176,15 @@ def _validate_v2(value: dict) -> dict[str, object]:
     if measurement["profiler_enabled"] is not False:
         raise ValueError("Formal benchmark measurements must disable the profiler")
 
+    return minimum_improvement, max_spread
+
+
+def _validate_v2(value: dict) -> dict[str, object]:
+    minimum_improvement, max_spread = validate_settings(value)
+    objective = value["objective"]
+    metric = objective["metric"]
+    constraints = objective.get("constraints", [])
+    measurement = value["measurement"]
     summaries, observed_constraints, fingerprints = summarize_arms(
         value.get("arms"), metric, constraints, measurement["repeats"]
     )

@@ -25,6 +25,17 @@ description: 从可复现的任务失败或反馈中提炼可验证的 Skill 改
 4. 对脚本缺陷加入能复现原问题的行为测试；对流程改进重放相关代表性任务，比较证据完整性、结果、成本和回归。
 5. 提交具体改动与证据供人工评审。只有用户要求时创建提交或 PR；接受后由 Git 记录版本，退化时按既有流程回滚。
 
+### 验证性能经验能否迁移
+
+先将提炼规则用过的任务排除，冻结[对照计划](templates/transfer-plan.json)。分别记录原流程和增加一条规则的独立搜索，条件允许时加入同预算常规扫参。锁定 Agent 和评测器版本，核查规则是否真的加载，保留隔离的工作区、记忆和证据。
+
+```bash
+python3 -m autoresearch.workflow.transfer plan.json
+python3 -m autoresearch.workflow.transfer plan.json runs.json
+```
+
+按[离线示例与字段约定](../../../docs/validation.md#留出任务对照)核对每个任务的达标率、首次达标成本、最佳合格结果、失败和缺失记录。先解释对照组独有的成功与无法配对的条目，再决定限用、补证据或撤回。独立重复整个搜索，单个候选的多次计时只用于估计测量波动。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

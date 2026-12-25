@@ -57,7 +57,7 @@
 | 训练 Kernel | [optimize-training-kernels](../.agents/skills/optimize-training-kernels/SKILL.md) | 真实路径、forward/backward、模型验证 |
 | 语义审查 | [verify-training-semantics](../.agents/skills/verify-training-semantics/SKILL.md) | 不变量、容差和禁止捷径 |
 | Checkpoint 与恢复 | [validate-training-lifecycle](../.agents/skills/validate-training-lifecycle/SKILL.md) | 新进程恢复、轨迹、导出（适用时） |
-| 从任务提炼改进 | [improve-optimization-skills](../.agents/skills/improve-optimization-skills/SKILL.md) | 可复现证据、反例和人工评审 |
+| 从任务提炼改进 | [improve-optimization-skills](../.agents/skills/improve-optimization-skills/SKILL.md) | 可复现证据、反例、[留出任务对照](validation.md#留出任务对照)和人工评审 |
 | 结构化模型动作 | [model-action-protocol](../.agents/skills/model-action-protocol/SKILL.md) | 协议参考，不提供执行器 |
 
 ## 场景路由

@@ -31,6 +31,8 @@ description: 组织在线推理从固定负载基线到质量与 SLO 复核的�
 6. 验证输出/服务质量、cache 隔离和 graph fallback，再做同到达模型、同资源的 matched serving A/B。
 7. `compare-performance-runs` 比较 goodput 和硬约束；需要设备/成本选择时使用 [`plan-serving-capacity`](../plan-serving-capacity/SKILL.md)，独立复测后人工审查。
 
+评估自动优化流程时，把默认引擎、同预算常规扫参和 Agent 的结果分列。扫参也要计入启动、编译、失败和复测成本。若还需归因于某条经验，再独立比较规则关闭和开启两组，保持请求轨迹、质量与超时约束一致。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 
