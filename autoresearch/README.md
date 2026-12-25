@@ -198,7 +198,7 @@ python3 -m autoresearch.profile_analyzer rank 0 --profile-dir <trace-dir>
 | --- | --- |
 | 源码、设备与输入 | [源码分析](ascend/source_analysis.py) 只解析文件，[环境和探针](ascend/device_probes.py) 按需导入设备库，[输入契约](ascend/inputs.py) 保持证据摘要算法 |
 | 数值与内核 | [数值检查](ascend/numerical_checks.py) 处理参考和梯度，[内核规划](ascend/kernel_planning.py) 处理分块与调优，[测量](ascend/measurements.py) 处理区间与退化率 |
-| 通信与前向 | [通信计划](ascend/communication.py) 只计算矩阵和守恒条件，[HCCL](ascend/hccl_exchange.py) 在指定模式下执行载荷验证，[MoE 前向](ascend/moe_forward.py) 负责路由、计时与长稳 |
+| 通信与前向 | [通信计划](ascend/communication.py) 只计算矩阵和守恒条件，[HCCL](ascend/hccl_exchange.py) 在指定模式下执行载荷验证，[MoE 前向](ascend/moe_forward.py) 负责设备执行、计时与长稳，[MoE 证据](ascend/moe_evidence.py) 负责路由计划、原始计时复算及资源核验 |
 | 采集与分析 | [MoE trace](ascend/moe_trace.py) 隔离有采集开销的运行，离线分析只读既有产物 |
 
 从[专项索引](../.agents/skills/port-infra-to-ascend/references/acceptance.md)选择任务。数值基准的四项检查共用 define-accelerator-reference，pytorch-to-ascend 和 performance-regression 分别见 port-framework-to-ascend 和 compare-performance-runs，其余 11 项保留独立入口。使用标准库，只有真实设备探针需要已安装的 torch 与 torch_npu。
@@ -244,7 +244,7 @@ python3 -m autoresearch.ascend_migration migration-report "$out/full.json" > "$o
 python3 -m autoresearch.ascend_migration migration-report "$out/full.json" --markdown > "$out/report.md"
 ```
 
-正式验收请复制配置，固定 revision 并更新清单路径。每个用例用独立 id 指向 skill、config 和结果文件。汇总时重新计算原始配置摘要，避免用计划冒充实测或混用精度。旧清单继续支持每个专项一个结果，报告中标记 Pinned=no。详见[报告规则](../.agents/skills/migration-report/references/guide.md)和[通信限制](../.agents/skills/nccl-to-hccl/references/guide.md)。
+正式验收请复制配置，固定 revision 并更新清单路径。每个用例用独立 id 指向 skill、config 和结果文件。汇总时重新计算原始配置摘要，避免用计划冒充实测或混用精度。通过的绑定用例另标 `verification`，区分离线重算、设备观测字段核对、交换实测复核和仅核对身份。旧清单继续支持每个专项一个结果，报告中标记 Pinned=no。详见[报告规则](../.agents/skills/migration-report/references/guide.md)和[通信限制](../.agents/skills/nccl-to-hccl/references/guide.md)。
 
 ### 跨节点 HCCL 与 MoE 前向
 

@@ -5,7 +5,9 @@ import os
 import platform
 import sys
 
-from .inputs import count
+from autoresearch.common.validation import finite_value, required_mapping, required_text
+
+from .inputs import count, input_digest
 
 
 def environment():
@@ -27,11 +29,36 @@ def environment():
     }
 
 
-def probe(device, dtype, backward):
+def probe_case(device, dtype, backward):
     count(device, True)
     if dtype not in ("float32", "float16", "bfloat16") or type(backward) is not bool:
         raise ValueError("invalid probe")
-    case = {"device": device, "dtype": dtype, "backward": backward, "shape": [16, 16]}
+    return {"device": device, "dtype": dtype, "backward": backward, "shape": [16, 16]}
+
+
+def validate_probe(args, row):
+    case = probe_case(**args)
+    required_text(row.get("chip"), "probe chip")
+    errors = row.get("errors")
+    if (
+        input_digest({key: row.get(key) for key in case}) != input_digest(case)
+        or not isinstance(errors, list)
+        or len(errors) != 1 + int(case["backward"])
+        or any(finite_value(error, "probe error") != 0 for error in errors)
+    ):
+        raise ValueError("Unmatched device probe evidence")
+
+
+def validate_environment(row):
+    packages = required_mapping(row.get("packages"), "packages")
+    for key in ("torch", "torch-npu"):
+        required_text(packages.get(key), key)
+    for key in ("system", "python"):
+        required_text(row.get(key), key)
+
+
+def probe(device, dtype, backward):
+    case = probe_case(device, dtype, backward)
     try:
         import torch
         import torch_npu  # noqa: F401

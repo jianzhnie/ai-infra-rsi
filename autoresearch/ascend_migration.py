@@ -7,9 +7,14 @@ import re
 import sys
 from pathlib import Path
 
-from autoresearch.ascend.communication import distributed, exchange_plan, protocol
-from autoresearch.ascend.device_probes import environment, probe
-from autoresearch.ascend.hccl_exchange import splits
+from autoresearch.ascend.communication import distributed, protocol
+from autoresearch.ascend.device_probes import (
+    environment,
+    probe,
+    validate_environment,
+    validate_probe,
+)
+from autoresearch.ascend.hccl_exchange import replay_hccl, splits
 from autoresearch.ascend.inputs import input_digest
 from autoresearch.ascend.kernel_planning import (
     benchmark_candidates as benchmark_candidates,
@@ -68,19 +73,8 @@ def report(revision, required, results):
                 or (digest is not None and digest != row["input_sha256"])
             ):
                 raise ValueError(f"{case}: unmatched evidence")
-            if (
-                name == "nccl-to-hccl"
-                and config is not None
-                and config.get("mode") == "hccl"
-                and row["status"] == "passed"
-            ):
-                from autoresearch.ascend.hccl_exchange import validate_evidence
-
-                # Reconstruct counts offline. A report must never start collectives.
-                plan = exchange_plan(
-                    config["send"], config["hidden"], nodes=config.get("nodes", 1)
-                )
-                check.update(validate_evidence(plan, row, config.get("moe")))
+            if config is not None and row["status"] == "passed":
+                check.update(verify_pass(name, config, row))
             check.update(
                 status=row["status"],
                 input_sha256=row["input_sha256"],
@@ -95,8 +89,8 @@ def report(revision, required, results):
     lines = [
         f"# Migration {revision}",
         "",
-        "| Case | Skill | Status | Evidence | Input SHA-256 | Pinned | Reason |",
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| Case | Skill | Status | Evidence | Input SHA-256 | Pinned | Verification | Reason |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for check in checks:
         cells = [
@@ -106,6 +100,7 @@ def report(revision, required, results):
             check["evidence"] or "missing",
             check["input_sha256"] or "-",
             "yes" if check["pinned"] else "no",
+            check.get("verification", "-"),
             check["reason"],
         ]
         escaped = [
@@ -133,16 +128,11 @@ def report(revision, required, results):
     return {"status": overall, "checks": checks, "markdown": "\n".join(lines)}
 
 
-TASKS = {
-    "gpu-dependency-audit": audit,
-    "ascend-environment-check": environment,
-    "ascend-capability-check": probe,
-    "algorithm-extraction": extract,
+REPLAYABLE = {
     "reference-implementation": reference,
     "pytorch-to-ascend": patch,
     "triton-to-ascend": grid,
     "cuda-to-ascendc": tiling,
-    "nccl-to-hccl": splits,
     "shmem-migration": protocol,
     "kernel-correctness": compare,
     "backward-validation": backward,
@@ -150,8 +140,40 @@ TASKS = {
     "ascend-profiling": profile,
     "kernel-autotuning": tune,
     "performance-regression": regression,
+}
+
+TASKS = {
+    "gpu-dependency-audit": audit,
+    "ascend-environment-check": environment,
+    "ascend-capability-check": probe,
+    "algorithm-extraction": extract,
+    "nccl-to-hccl": splits,
+    **REPLAYABLE,
     "migration-report": report,
 }
+
+
+def verify_pass(name, config, row):
+    """Only replay deterministic, self-contained cases. Never launch a probe."""
+    args = {k: v for k, v in config.items() if k != "revision"}
+    if name == "nccl-to-hccl" and config.get("mode") == "hccl":
+        return {"verification": "exchange", **replay_hccl(config, row)}
+    if row.get("reason", "") != "":
+        raise ValueError(f"{name}: unexpected failure reason")
+    if name == "ascend-capability-check":
+        validate_probe(args, row)
+    elif name == "ascend-environment-check":
+        if args:
+            raise ValueError("Unexpected environment parameters")
+        validate_environment(row)
+    elif name in REPLAYABLE or name == "nccl-to-hccl":
+        if input_digest(run(name, config)) != input_digest(row):
+            raise ValueError(f"{name}: result differs from offline replay")
+        return {"verification": "recomputed"}
+    else:
+        # The referenced source tree need not be present on the report host.
+        return {"verification": "identity_only"}
+    return {"verification": "observations"}
 
 
 def run(skill, config):

@@ -756,3 +756,94 @@ def test_interval_union_preserves_validation_and_exposed_time():
     ranks["0"]["comm"] = [[2, 2]]
     with pytest.raises(ValueError, match="nonpositive interval"):
         m.run("ascend-profiling", {"unit": "us", "ranks": ranks})
+
+
+@pytest.mark.parametrize(
+    "skill,change",
+    [
+        ("kernel-correctness", {"actual": [100, 2]}),
+        ("ascend-capability-check", {}),
+        ("ascend-environment-check", {}),
+        ("nccl-to-hccl", {}),
+    ],
+)
+def test_pinned_success_requires_matching_observations(
+    tmp_path, monkeypatch, skill, change
+):
+    monkeypatch.setitem(sys.modules, "torch", None)
+
+    def missing(name):
+        raise importlib.metadata.PackageNotFoundError(name)
+
+    monkeypatch.setattr(importlib.metadata, "version", missing)
+    data = config(skill) | change
+    row = m.run(skill, data)
+    if skill == "nccl-to-hccl":
+        row["recv"][0][0] += 1
+    else:
+        assert row["status"] != "passed"
+        row.update(status="passed", reason="")
+    path = tmp_path / "case.json"
+    path.write_text(json.dumps(data))
+    out = tmp_path / "result.json"
+    out.write_text(json.dumps(row))
+    with pytest.raises(ValueError):
+        m.report(
+            "example",
+            [{"id": "case", "skill": skill, "config": str(path)}],
+            {"case": str(out)},
+        )
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        (("ranks", 0, "rank"), False),
+        (("ranks", 0, "device"), False),
+        (("observed_recv", 0, 0), 8.0),
+        (("offsets", 1, 1), 0),
+        (("send_elements", 0, 0), 1),
+        (("soak", "ranks", 1, "rank"), True),
+        (("soak", "ranks", 0, "peak_allocated_kib"), -1),
+        (("performance", "rank_us", 0, 0), True),
+        (("performance", "p999_ms"), 0),
+        (("performance", "capture_us"), [100]),
+        (("reason",), "payload mismatch"),
+    ],
+)
+def test_pilot_rejects_inconsistent_raw_evidence(tmp_path, field, value):
+    pilot = json.loads((ROOT / "tests/fixtures/hccl-pilot.json").read_text())
+    row = pilot["result"]
+    for key in field[:-1]:
+        row = row[key]
+    row[field[-1]] = value
+    path = tmp_path / "input.json"
+    path.write_text(json.dumps(pilot["config"]))
+    out = tmp_path / "out.json"
+    out.write_text(json.dumps(pilot["result"]))
+    with pytest.raises(ValueError):
+        m.report(
+            "pilot",
+            [{"id": "pair", "skill": "nccl-to-hccl", "config": str(path)}],
+            {"pair": str(out)},
+        )
+
+
+def test_replay_pinned_templates_does_not_probe_devices(tmp_path, monkeypatch):
+    from autoresearch.ascend import hccl_exchange
+
+    monkeypatch.setattr(
+        hccl_exchange,
+        "verify_exchange",
+        lambda *_: pytest.fail("unexpected collective"),
+    )
+    for name in [*m.REPLAYABLE, "nccl-to-hccl"]:
+        data = config(name)
+        path = tmp_path / "input.json"
+        path.write_text(json.dumps(data))
+        out = tmp_path / "out.json"
+        row = m.run(name, data)
+        out.write_text(json.dumps(row))
+        case = {"id": "case", "skill": name, "config": str(path)}
+        report = m.report("example", [case], {"case": str(out)})
+        assert report["checks"][0]["verification"] == "recomputed"

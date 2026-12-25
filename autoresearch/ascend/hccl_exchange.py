@@ -6,22 +6,30 @@ import os
 import socket
 from datetime import timedelta
 
+from autoresearch.common.validation import required_mapping, required_text
+
 from .communication import exchange_plan
+from .inputs import input_digest
 
 # Keep probe allocations small even if a production traffic matrix is supplied.
 MAX_ELEMENTS = 1_048_576
 
 
-def splits(send, hidden, mode="plan", nodes=1, moe=None):
+def build_plan(send, hidden, mode="plan", nodes=1, moe=None):
     if mode not in ("plan", "hccl"):
         raise ValueError("invalid exchange mode")
     plan = exchange_plan(send, hidden, nodes)
     plan["mode"] = mode
     if moe is not None:
-        from autoresearch.ascend.moe_forward import validate_workload
+        from autoresearch.ascend.moe_evidence import validate_workload
 
         validate_workload(plan, moe)
         plan["moe"] = moe
+    return plan
+
+
+def splits(send, hidden, mode="plan", nodes=1, moe=None):
+    plan = build_plan(send, hidden, mode, nodes, moe)
     if mode == "hccl":
         plan.update(verify_exchange(plan))
     return plan
@@ -156,31 +164,56 @@ def validate_evidence(plan, result, options):
     size = len(plan["send"])
     width = size // plan["nodes"]
     ranks = result.get("ranks", [])
+    expected = {
+        **plan,
+        "mode": "hccl",
+        "world_size": size,
+        "observed_recv": plan["recv"],
+    }
+    # Python equality aliases False, 0 and 0.0. Preserve wire types for counts and offsets.
     if (
-        result.get("mode") != "hccl"
+        input_digest({key: result.get(key) for key in expected})
+        != input_digest(expected)
         or result.get("dtype") != "int32"
         or size < 2
         or not 0 < sum(map(sum, plan["send_elements"])) <= MAX_ELEMENTS
-        or result.get("world_size") != size
-        or result.get("observed_recv") != plan["recv"]
-        or any(
-            result.get(key) != plan[key]
-            for key in ("nodes", "hidden", "send", "cross_node_rows")
-        )
+        or result.get("reason", "") != ""
+        or not isinstance(ranks, list)
         or len(ranks) != size
         or any(
-            r["rank"] != i
+            not isinstance(r, dict)
+            or type(r.get("rank")) is not int
+            or r["rank"] != i
+            or type(r.get("device")) is not int
             or r["device"] != i % width
-            or not r["host"]
-            or r["dispatch"] is not True
-            or r["round_trip"] is not True
+            or r.get("dispatch") is not True
+            or r.get("round_trip") is not True
             for i, r in enumerate(ranks)
         )
     ):
         raise ValueError("incomplete HCCL exchange evidence")
-    validate_hosts([r["host"] for r in ranks], plan["nodes"])
+    validate_hosts([required_text(r.get("host"), "host") for r in ranks], plan["nodes"])
     if options is not None:
-        from autoresearch.ascend.moe_forward import validate_measurements
+        from autoresearch.ascend.moe_evidence import validate_measurements
 
         return validate_measurements(plan, result, options)
+    if {"moe", "performance", "soak"} & result.keys():
+        raise ValueError("Unexpected MoE evidence")
     return {}
+
+
+def replay_hccl(config, result):
+    """Rebuild a pinned live plan offline, without entering verify_exchange."""
+    required_mapping(config, "HCCL configuration")
+    required_mapping(result, "HCCL result")
+    revision = required_text(config.get("revision"), "revision")
+    if (
+        config.get("mode") != "hccl"
+        or result.get("skill") != "nccl-to-hccl"
+        or result.get("revision") != revision
+        or result.get("status") != "passed"
+        or result.get("input_sha256") != input_digest(config)
+    ):
+        raise ValueError("Expected matching passed HCCL evidence")
+    plan = build_plan(**{k: v for k, v in config.items() if k != "revision"})
+    return validate_evidence(plan, result, plan.get("moe"))
