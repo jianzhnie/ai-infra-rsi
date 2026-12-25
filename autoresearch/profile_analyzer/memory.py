@@ -25,28 +25,6 @@ def _phase_at(t, psets, phase_order):
     return "other"
 
 
-def _outermost(r, name_mask, t0, t1):
-    """Indices of frames whose name matches, dropping ones nested in an earlier match on the same thread."""
-    a = r.a
-    if not name_mask.any():
-        return np.zeros(0, dtype=np.int64)
-    sel = np.flatnonzero(name_mask[a["h_name"]] & (r.h_start < t1) & (r.h_end > t0))
-    if sel.size == 0:
-        return sel
-    keep = []
-    for tid in np.unique(a["h_tid"][sel]):
-        ss = sel[a["h_tid"][sel] == tid]
-        ss = ss[np.lexsort((-a["h_dur"][ss], r.h_start[ss]))]
-        run_end = -np.inf
-        for i in ss.tolist():
-            if r.h_start[i] >= run_end:
-                keep.append(i)
-                run_end = r.h_end[i]
-            else:
-                run_end = max(run_end, r.h_end[i])
-    return np.array(sorted(keep), dtype=np.int64)
-
-
 def summary(r, t0, t1, psets, phase_order):
     a = r.a
     out = {}
@@ -86,7 +64,7 @@ def summary(r, t0, t1, psets, phase_order):
         if hn
         else np.zeros(0, bool)
     )
-    ecf = _outermost(r, ec, t0, t1)
+    ecf = r.outermost_frames(ec, t0, t1)
     out["empty_cache_calls"] = int(ecf.size)
     out["empty_cache_ms"] = float(a["h_dur"][ecf].sum() / 1e3) if ecf.size else 0.0
     al_m = (
@@ -101,7 +79,7 @@ def summary(r, t0, t1, psets, phase_order):
         if hn
         else np.zeros(0, bool)
     )
-    alf = _outermost(r, al_m, t0, t1)
+    alf = r.outermost_frames(al_m, t0, t1)
     slow = alf[a["h_dur"][alf] >= 5000.0] if alf.size else alf
     out["blocking_alloc_ge5ms_n"] = int(slow.size)
     out["blocking_alloc_ge5ms_ms"] = (
@@ -162,7 +140,7 @@ def timeline(r, t0, t1, bins=40):
 
 
 # Host cleanup calls are timed whether or not the GPU is idle. Nested calls
-# count once through _outermost; allocator API calls nested in cleanup are
+# count once through outermost_frames; allocator API calls nested in cleanup are
 # excluded from the separate call total.
 CLEANUP_KINDS = (
     (
@@ -245,7 +223,7 @@ def cleanup_window(r, t0, t1, idle):
         if host_names
         else np.zeros(0, bool)
     )
-    top = _outermost(r, any_cleanup, t0, t1)
+    top = r.outermost_frames(any_cleanup, t0, t1)
     by_kind = {}
     for kind_name in CLEANUP_KIND_NAMES[:-1]:
         kind_mask = (
@@ -253,7 +231,7 @@ def cleanup_window(r, t0, t1, idle):
             if host_names
             else np.zeros(0, bool)
         )
-        frames = _outermost(r, kind_mask, t0, t1)
+        frames = r.outermost_frames(kind_mask, t0, t1)
         if frames.size:
             by_kind[kind_name] = {
                 "calls": int(frames.size),

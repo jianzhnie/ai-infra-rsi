@@ -7,25 +7,20 @@ wall = compute + comm_exposed + memcpy_exposed + sum(host idle classes) + unattr
 
 import numpy as np
 
-from autoresearch.common.stats import pct
 from autoresearch.profile_analyzer import comm as communication
 from autoresearch.profile_analyzer import intervals, memory, taxonomy
+
+from . import host_idle, step_phases
+from .gpu_activity import CAT_IDX, CATS, MEMCPY_IDS, WindowActivity
+from .legacy_metrics import v1_compat as v1_compat
 
 ANALYSIS_VERSION = 11
 MIN_GAP_US = 1000.0  # idle intervals shorter than this are "fine-grained idle"
 SMALL_KERNEL_US = 10.0
-SLOW_ALLOC_US = 5000.0
+MIN_TOP_KERNELS = 30
 TOP_GAPS_KEPT = 100
 CONSERVATION_TOL = 1e-3  # 0.1 %
-CONTEXT_SLACK_US = 1000.0  # a frame within min(1 ms, 0.1% of wall) of both window edges is step-level context
 
-CATS = taxonomy.KERNEL_CATEGORIES
-CAT_IDX = {c: i for i, c in enumerate(CATS)}
-N_COMPUTE = len(taxonomy.COMPUTE_CLASSES)
-N_COMM = len(taxonomy.COMM_DIMS)
-COMPUTE_IDS = list(range(N_COMPUTE))
-COMM_IDS = list(range(N_COMPUTE, N_COMPUTE + N_COMM))
-MEMCPY_IDS = list(range(N_COMPUTE + N_COMM, len(CATS)))
 
 # host-frame names that indicate an optimizer whose update runs on the CPU (matched lowercased, anywhere)
 OFFLOAD_KEYS = (
@@ -134,6 +129,29 @@ class Rank:
         cand = idx[:k]
         m = self.h_end[cand] >= t
         return [self.hnames[int(self.a["h_name"][i])] for i in cand[m]]
+
+    def outermost_frames(self, name_mask, t0, t1):
+        """Indices of frames whose name matches, dropping ones nested in an earlier match on the same thread."""
+        a = self.a
+        if not name_mask.any():
+            return np.zeros(0, dtype=np.int64)
+        sel = np.flatnonzero(
+            name_mask[a["h_name"]] & (self.h_start < t1) & (self.h_end > t0)
+        )
+        if sel.size == 0:
+            return sel
+        keep = []
+        for tid in np.unique(a["h_tid"][sel]):
+            ss = sel[a["h_tid"][sel] == tid]
+            ss = ss[np.lexsort((-a["h_dur"][ss], self.h_start[ss]))]
+            run_end = -np.inf
+            for i in ss.tolist():
+                if self.h_start[i] >= run_end:
+                    keep.append(i)
+                    run_end = self.h_end[i]
+                else:
+                    run_end = max(run_end, self.h_end[i])
+        return np.array(sorted(keep), dtype=np.int64)
 
     def frame_union(self, pred_name_mask, tids=None):
         """Per-thread unions of frames whose name satisfies a boolean mask over name ids."""
@@ -277,79 +295,7 @@ class Rank:
             k = kinds[int(hn[i])]
             if k is not None:
                 by[k].append(i)
-        method = []
-        sets = {}
-        for k in ("forward", "backward", "optimizer"):
-            ii = np.array(by[k], dtype=np.int64)
-            sets[k] = (
-                intervals.clip(
-                    intervals.union(self.h_start[ii], self.h_end[ii]), t0, t1
-                )
-                if ii.size
-                else intervals.EMPTY
-            )
-        if by["forward"] or by["backward"]:
-            method.append("python frames (schedules.forward_step/backward_step)")
-        # backward fallback without stacks: autograd engine evaluate_function frames
-        if not by["backward"]:
-            evn = (
-                np.array(
-                    [
-                        n.startswith("autograd::engine::evaluate_function")
-                        for n in self.hnames
-                    ],
-                    dtype=bool,
-                )
-                if self.hnames
-                else np.zeros(0, bool)
-            )
-            ev_sel = sel[evn[hn[sel]]] if sel.size else sel
-            if ev_sel.size:
-                # bridge sub-ms gaps between consecutive autograd nodes
-                u = intervals.union(
-                    self.h_start[ev_sel] - 500.0, self.h_end[ev_sel] + 500.0
-                )
-                sets["backward"] = intervals.clip((u[0] + 500.0, u[1] - 500.0), t0, t1)
-                method.append(
-                    "autograd evaluate_function spans (no backward_step frames)"
-                )
-        # recompute: head of each checkpoint-backward frame, up to its first nested autograd node
-        rc = np.array(by["recompute_frame"], dtype=np.int64)
-        if rc.size:
-            evn = np.array(
-                [
-                    n.startswith("autograd::engine::evaluate_function")
-                    for n in self.hnames
-                ],
-                dtype=bool,
-            )
-            ends = []
-            for tid in np.unique(a["h_tid"][rc]):
-                ti = self.thread_frames(int(tid))
-                evs = ti[evn[hn[ti]]]
-                es = np.sort(self.h_start[evs])
-                r = rc[a["h_tid"][rc] == tid]
-                k = np.searchsorted(es, self.h_start[r], side="right")
-                nxt = np.where(
-                    k < es.size,
-                    es[np.minimum(k, max(es.size - 1, 0))] if es.size else np.inf,
-                    np.inf,
-                )
-                ends.append((self.h_start[r], np.minimum(self.h_end[r], nxt)))
-            s = np.concatenate([x[0] for x in ends])
-            e = np.concatenate([x[1] for x in ends])
-            sets["recompute"] = intervals.clip(intervals.union(s, e), t0, t1)
-            method.append(
-                "checkpoint-backward head (re-forward before first nested autograd node)"
-            )
-        else:
-            sets["recompute"] = intervals.EMPTY
-        if by["optimizer"]:
-            method.append("Optimizer.step annotation / optimizer step frames")
-        n_micro = None
-        if by["forward"]:
-            n_micro = len(by["forward"])
-        return sets, method, n_micro
+        return step_phases.infer(self, by, sel, t0, t1)
 
     # ---------- the decomposition ----------
     def analyze_window(self, w):
@@ -363,35 +309,9 @@ class Rank:
         gs = np.maximum(self.g_start[sel], t0)
         ge = np.minimum(self.g_end[sel], t1)
         gcat = self.g_cat[sel]
-        unions = []
-        for c in range(len(CATS)):
-            m = gcat == c
-            unions.append(intervals.union(gs[m], ge[m]) if m.any() else intervals.EMPTY)
         psets, pmethod, n_micro = self.phase_sets(t0, t1)
-        phase_order = ("recompute", "optimizer", "backward", "forward")
-        bnds = [np.concatenate([u[0], u[1]]) for u in unions]
-        bnds += [np.concatenate([psets[p][0], psets[p][1]]) for p in phase_order]
-        lo, hi = intervals.elementary(
-            np.concatenate(bnds) if bnds else np.zeros(0), t0, t1
-        )
-        seglen = hi - lo
-        act = np.zeros((len(CATS), lo.size), dtype=bool)
-        for c, u in enumerate(unions):
-            if u[0].size:
-                act[c] = intervals.segment_active(u, lo, hi)
-        busy = act.any(axis=0)
-        owner = np.where(busy, np.argmax(act, axis=0), -1)
-        comp_any = act[:N_COMPUTE].any(axis=0)
-        comm_any = act[N_COMPUTE : N_COMPUTE + N_COMM].any(axis=0)
-        # phase of each segment
-        seg_phase = np.full(lo.size, len(taxonomy.PHASES) - 1, dtype=np.int8)  # "other"
-        for p in reversed(
-            phase_order
-        ):  # lowest precedence first, overwritten by higher
-            if psets[p][0].size:
-                m = intervals.segment_active(psets[p], lo, hi)
-                seg_phase[m] = taxonomy.PHASES.index(p)
-
+        phase_order = step_phases.PRIORITY
+        activity = WindowActivity(gs, ge, gcat, psets, t0, t1)
         res = {
             "window": {
                 "step": w["step"],
@@ -401,60 +321,13 @@ class Rank:
                 "wall_us": wall,
             }
         }
-        excl = (
-            np.bincount(owner[busy], weights=seglen[busy], minlength=len(CATS))
-            if busy.any()
-            else np.zeros(len(CATS))
-        )
-        sums = (
-            np.bincount(gcat, weights=ge - gs, minlength=len(CATS))
-            if gcat.size
-            else np.zeros(len(CATS))
-        )
-        cnts = (
-            np.bincount(gcat, minlength=len(CATS))
-            if gcat.size
-            else np.zeros(len(CATS), dtype=int)
-        )
-        compute = {}
-        for c in COMPUTE_IDS:
-            compute[CATS[c]] = {
-                "exclusive_us": float(excl[c]),
-                "union_us": intervals.total(unions[c]),
-                "sum_us": float(sums[c]),
-                "count": int(cnts[c]),
-            }
-        comm = {}
-        for c in COMM_IDS:
-            own = act[c]
-            exposed = float(seglen[own & ~comp_any].sum())
-            comm[CATS[c]] = {
-                "exclusive_us": float(excl[c]),
-                "union_us": intervals.total(unions[c]),
-                "exposed_us": exposed,
-                "overlapped_us": intervals.total(unions[c]) - exposed,
-                "sum_us": float(sums[c]),
-                "count": int(cnts[c]),
-            }
-        memcpy = {}
-        for c in MEMCPY_IDS:
-            own = act[c]
-            m = gcat == c
-            memcpy[CATS[c]] = {
-                "exclusive_us": float(excl[c]),
-                "union_us": intervals.total(unions[c]),
-                "exposed_us": float(seglen[own & ~comp_any & ~comm_any].sum()),
-                "overlap_compute_us": float(seglen[own & comp_any].sum()),
-                "sum_us": float(sums[c]),
-                "count": int(cnts[c]),
-                "bytes": float(a["g_bytes"][sel][m].sum()) if m.any() else 0.0,
-            }
-        compute_us = float(excl[COMPUTE_IDS].sum())
-        comm_exp_us = float(excl[COMM_IDS].sum())
-        memcpy_exp_us = float(excl[MEMCPY_IDS].sum())
+        compute, comm, memcpy = activity.breakdown(a["g_bytes"], sel)
+        compute_us = activity.compute_us
+        comm_exp_us = activity.comm_us
+        memcpy_exp_us = activity.memcpy_us
 
         # ---- idle ----
-        gaps = intervals.runs(~busy, lo, hi)
+        gaps = intervals.runs(~activity.busy, activity.lo, activity.hi)
         glen = gaps[1] - gaps[0]
         fine_m = glen < MIN_GAP_US
         fine = (gaps[0][fine_m], gaps[1][fine_m])
@@ -465,8 +338,7 @@ class Rank:
         unattr_us = att["unattributed_us"]
         # launch-API signal (host inside launch calls while the GPU is idle)
         launch_u = self.launch_union(t0, t1)
-        idle_set = (gaps[0], gaps[1])
-        launch_idle = intervals.overlap_total(idle_set, launch_u)
+        launch_idle = intervals.overlap_total(gaps, launch_u)
         launch_fine = intervals.overlap_total(fine, launch_u)
 
         total = (
@@ -501,7 +373,7 @@ class Rank:
             "residual_pct": (worst / wall * 100.0) if wall > 0 else 0.0,
             "ok": bool(worst <= CONSERVATION_TOL * max(wall, 1e-9)),
         }
-        res["gpu_busy_us"] = float(seglen[busy].sum())
+        res["gpu_busy_us"] = float(activity.lengths[activity.busy].sum())
         res["gpu_idle_us"] = float(glen.sum())
         res["compute"] = compute
         res["comm"] = comm
@@ -519,35 +391,7 @@ class Rank:
         res["gaps_top"] = att["gaps_top"]
 
         # ---- phases ----
-        phases = {}
-        for pi, p in enumerate(taxonomy.PHASES):
-            m = seg_phase == pi
-            pw = float(seglen[m].sum())
-            if pw <= 0:
-                continue
-            ex = (
-                np.bincount(
-                    owner[m & busy], weights=seglen[m & busy], minlength=len(CATS)
-                )
-                if (m & busy).any()
-                else np.zeros(len(CATS))
-            )
-            pset = intervals.runs(m, lo, hi)
-            pf = intervals.overlap_total(fine, pset)
-            ph = att["phase_class_us"].get(p, {})
-            phases[p] = {
-                "wall_us": pw,
-                "compute": float(ex[COMPUTE_IDS].sum()),
-                "comm_exposed": float(ex[COMM_IDS].sum()),
-                "comm_exposed_by_dim": {
-                    CATS[c]: float(ex[c]) for c in COMM_IDS if ex[c] > 0
-                },
-                "memcpy_exposed": float(ex[MEMCPY_IDS].sum()),
-                "host": {c: v for c, v in ph.items() if c != "_unattributed"},
-                "unattributed_idle": ph.get("_unattributed", 0.0),
-                "fine_idle": pf,
-            }
-        res["phases"] = phases
+        res["phases"] = activity.phase_breakdown(fine, att["phase_class_us"])
         res["phase_method"] = pmethod
         res["microbatches"] = n_micro
 
@@ -569,28 +413,8 @@ class Rank:
             else {"kernels": 0, "kernel_us": 0.0}
         )
         res["memory"] = memory.summary(self, t0, t1, psets, phase_order)
-        res["memory_mgmt"] = memory.cleanup_window(self, t0, t1, idle_set)
-        # the same time two ways: share of summed GPU activity time vs exposed share of the step
-        ksum = float(sums.sum())
-        share = {"compute": (float(sums[COMPUTE_IDS].sum()), compute_us)}
-        for c in COMM_IDS:
-            if cnts[c]:
-                share[CATS[c]] = (float(sums[c]), float(excl[c]))
-        share["memcpy"] = (float(sums[MEMCPY_IDS].sum()), memcpy_exp_us)
-        res["kernel_share"] = {
-            "gpu_activity_sum_us": ksum,
-            "rows": {
-                k: {
-                    "sum_us": s,
-                    "pct_of_gpu_activity_sum": pct(s, ksum),
-                    "step_us": e,
-                    "pct_of_step": pct(e, wall),
-                }
-                for k, (s, e) in share.items()
-            },
-            "note": "pct_of_gpu_activity_sum = summed kernel/memcpy durations (overlap counted twice); "
-            "pct_of_step = exposed share of step wall (the conserved buckets)",
-        }
+        res["memory_mgmt"] = memory.cleanup_window(self, t0, t1, gaps)
+        res["kernel_share"] = activity.kernel_share(wall)
         res["optimizer"] = self.optimizer_context(
             t0, t1, psets, sel, gs, ge, gcat, compute, host_us
         )
@@ -619,11 +443,7 @@ class Rank:
         out["phase_wall_us"] = intervals.total(ops)
         out["host_optimizer_us"] = float(host_us.get("optimizer_cpu_step", 0.0))
         out["gpu_optimizer_kernel_us"] = float(compute["optimizer"]["sum_us"])
-        upd = (
-            memory._outermost(self, self.opt_update_mask, t0, t1)
-            if self.opt_update_mask.any()
-            else np.zeros(0, int)
-        )
+        upd = self.outermost_frames(self.opt_update_mask, t0, t1)
         if upd.size:
             names = {}
             for i in upd.tolist():
@@ -677,210 +497,14 @@ class Rank:
         Across driver threads, the innermost frame with the shortest duration wins; the class is the
         highest-priority class on that frame's ancestor chain.
         """
-        a = self.a
-        out = {
-            "class_us": {},
-            "classes": {},
-            "unattributed_us": 0.0,
-            "gaps_top": [],
-            "phase_class_us": {},
-        }
-        if coarse[0].size == 0:
-            return out
-        gap_s, gap_e = coarse
-        thread_segs = []
-        frame_cls, frame_dec, frame_par = {}, {}, {}
-        for tid in self.driver_tids:
-            idx = self.thread_frames(tid)
-            if idx.size == 0:
-                continue
-            s = self.h_start[idx]
-            e = self.h_end[idx]
-            k = np.searchsorted(gap_e, s, side="right")
-            ok = k < gap_s.size
-            ov = np.zeros(idx.size, dtype=bool)
-            ov[ok] = gap_s[k[ok]] < e[ok]
-            fr = idx[ov]
-            # frames spanning the whole window (ProfilerStep, worker main loops) name nothing: not attribution
-            slack = min(CONTEXT_SLACK_US, 0.001 * (t1 - t0))
-            ctx = (self.h_start[fr] <= t0 + slack) & (self.h_end[fr] >= t1 - slack)
-            ctx |= self.step_name_mask[a["h_name"][fr]]
-            fr = fr[~ctx]
-            if fr.size == 0:
-                continue
-            segs = self._sweep(fr, frame_cls, frame_dec, frame_par)
-            if segs[0].size:
-                thread_segs.append(segs)
-        # elementary pieces within coarse gaps
-        b = [gap_s, gap_e] + [np.concatenate([ts[0], ts[1]]) for ts in thread_segs]
-        b += [np.concatenate([psets[p][0], psets[p][1]]) for p in phase_order]
-        lo, hi = intervals.elementary(np.concatenate(b), t0, t1)
-        inside = intervals.segment_active(coarse, lo, hi)
-        lo, hi = lo[inside], hi[inside]
-        best = np.full(lo.size, -1, dtype=np.int64)
-        bestdur = np.full(lo.size, np.inf)
-        for ss, se, sf in thread_segs:
-            k = np.searchsorted(ss, lo, side="right") - 1
-            ok = k >= 0
-            kk = np.where(ok, k, 0)
-            hit = ok & (se[kk] >= hi)
-            f = np.where(hit, sf[kk], -1)
-            d = np.where(f >= 0, a["h_dur"][np.maximum(f, 0)], np.inf)
-            better = d < bestdur
-            best[better] = f[better]
-            bestdur[better] = d[better]
-        plen = hi - lo
-        # per-piece class and deciding frame
-        cls = np.full(lo.size, -1, dtype=np.int16)
-        dec = np.full(lo.size, -1, dtype=np.int64)
-        has = best >= 0
-        if has.any():
-            uf = np.unique(best[has])
-            cmap = {int(f): frame_cls[int(f)] for f in uf}
-            dmap = {int(f): frame_dec[int(f)] for f in uf}
-            cls[has] = [cmap[int(f)] for f in best[has]]
-            dec[has] = [dmap[int(f)] for f in best[has]]
-        out["unattributed_us"] = float(plen[~has].sum())
-        classes = {}
-        for ci, cname in enumerate(taxonomy.HOST_CLASSES):
-            m = cls == ci
-            if not m.any():
-                continue
-            t = float(plen[m].sum())
-            out["class_us"][cname] = t
-            dd = dec[m]
-            pipeline = plen[m]
-            ud, inv = np.unique(dd, return_inverse=True)
-            tt = np.bincount(inv, weights=pipeline)
-            names = {}
-            for j, f in enumerate(ud):
-                nm = self.hnames[int(a["h_name"][f])]
-                r = names.setdefault(nm, [0.0, 0])
-                r[0] += tt[j]
-                r[1] += 1
-            top = sorted(names.items(), key=lambda kv: -kv[1][0])[:5]
-            classes[cname] = {
-                "us": t,
-                "n_calls": int(ud.size),
-                "top_frames": [{"frame": nm, "us": v[0], "n": v[1]} for nm, v in top],
-            }
-        out["classes"] = classes
-        # per-phase split of host time
-        ph = np.full(lo.size, len(taxonomy.PHASES) - 1, dtype=np.int8)
-        for p in reversed(phase_order):
-            if psets[p][0].size:
-                ph[intervals.segment_active(psets[p], lo, hi)] = taxonomy.PHASES.index(
-                    p
-                )
-        for pi, p in enumerate(taxonomy.PHASES):
-            m = ph == pi
-            if not m.any():
-                continue
-            d = {}
-            for ci, cname in enumerate(taxonomy.HOST_CLASSES):
-                mm = m & (cls == ci)
-                if mm.any():
-                    d[cname] = float(plen[mm].sum())
-            d["_unattributed"] = float(plen[m & ~has].sum())
-            out["phase_class_us"][p] = d
-        # largest gaps with their dominant frame
-        order = np.argsort(-(gap_e - gap_s))[:TOP_GAPS_KEPT]
-        gi_of_piece = np.searchsorted(gap_s, lo, side="right") - 1
-        gaps_top = []
-        for g in order:
-            m = gi_of_piece == g
-            rec = {"t_ms": (gap_s[g] - t0) / 1e3, "dur_ms": (gap_e[g] - gap_s[g]) / 1e3}
-            if m.any():
-                pipeline = plen[m]
-                bb = best[m]
-                cc = cls[m]
-                j = int(np.argmax(pipeline))
-                rec["attributed_pct"] = float(
-                    pipeline[bb >= 0].sum() / pipeline.sum() * 100
-                )
-                # class with most time in this gap
-                ct = {}
-                for x, y in zip(cc, pipeline, strict=False):
-                    ct[int(x)] = ct.get(int(x), 0.0) + y
-                top_c = max(ct.items(), key=lambda kv: kv[1])[0]
-                rec["class"] = (
-                    taxonomy.HOST_CLASSES[top_c] if top_c >= 0 else "unattributed"
-                )
-                f = int(bb[j])
-                if f >= 0:
-                    rec["innermost"] = self.hnames[int(a["h_name"][f])]
-                    rec["decided_by"] = self.hnames[int(a["h_name"][frame_dec[f]])]
-                    chain = []
-                    x = f
-                    while x >= 0 and len(chain) < 8:
-                        chain.append(self.hnames[int(a["h_name"][x])])
-                        x = frame_par.get(x, -1)
-                    rec["chain"] = chain
-                    rec["tid"] = int(a["h_tid"][f])
-            gaps_top.append(rec)
-        out["gaps_top"] = gaps_top
-        return out
-
-    def _sweep(self, fr, frame_cls, frame_dec, frame_par):
-        """Innermost-frame segmentation of one thread's (sorted, possibly nested) frames."""
-        hs = self.h_start
-        he = self.h_end
-        hname = self.a["h_name"]
-        pri = self.h_class_by_name
-        npri = len(taxonomy.HOST_CLASSES)
-        other = taxonomy.HOST_CLASSES.index("python_other")
-        seg_s, seg_e, seg_f = [], [], []
-        stack = []  # (end, idx)
-        cur = -np.inf
-        for i in fr.tolist():
-            s = hs[i]
-            e = he[i]
-            while stack and stack[-1][0] <= s:
-                end, top = stack.pop()
-                if end > cur:
-                    seg_s.append(max(cur, hs[top]))
-                    seg_e.append(end)
-                    seg_f.append(top)
-                    cur = end
-            if stack:
-                pe, par = stack[-1]
-                if s > cur:
-                    seg_s.append(max(cur, hs[par]))
-                    seg_e.append(s)
-                    seg_f.append(par)
-                if e > pe:
-                    e = pe
-                frame_par[i] = par
-                pc = frame_cls[par]
-                pd = frame_dec[par]
-            else:
-                frame_par[i] = -1
-                pc, pd = npri, -1
-            cur = max(cur, s)
-            own = int(pri[hname[i]])
-            if own < pc:
-                frame_cls[i] = own
-                frame_dec[i] = i
-            else:
-                frame_cls[i] = pc
-                frame_dec[i] = pd
-            stack.append((e, i))
-        while stack:
-            end, top = stack.pop()
-            if end > cur:
-                seg_s.append(max(cur, hs[top]))
-                seg_e.append(end)
-                seg_f.append(top)
-                cur = end
-        # frames with no classified ancestor are "python other", decided by the innermost frame
-        for i in fr.tolist():
-            if frame_cls[i] >= npri:
-                frame_cls[i] = other
-                frame_dec[i] = i
-        return (
-            np.array(seg_s, dtype=np.float64),
-            np.array(seg_e, dtype=np.float64),
-            np.array(seg_f, dtype=np.int64),
+        return host_idle.attribute(
+            self,
+            coarse,
+            psets,
+            phase_order,
+            t0,
+            t1,
+            self.opts.get("gap_limit", TOP_GAPS_KEPT),
         )
 
     # ---------- kernel stats ----------
@@ -913,7 +537,7 @@ class Rank:
         # top kernels by total time
         tot = np.bincount(names, weights=dur, minlength=len(self.knames))
         cnt = np.bincount(names, minlength=len(self.knames))
-        order = np.argsort(-tot)[: max(top_n, 30)]
+        order = np.argsort(-tot)[: max(top_n, MIN_TOP_KERNELS)]
         cat_of = {}
         for n_, c_ in zip(names, cats, strict=False):
             cat_of.setdefault(int(n_), int(c_))
@@ -959,101 +583,3 @@ class Rank:
         return communication.bandwidth_table(
             self.comm, cidx, d, self.meta["device"]["name"], self.opts
         ), d
-
-
-def v1_compat(r):
-    """Quantities v1 reported, computed the v1 way (whole trace, GPU active span)."""
-    a = r.a
-    out = {}
-    kn = r.knames
-    kind = a["g_kind"]
-    dur = a["g_dur"]
-    names = a["g_name"]
-    n = kind.size
-    if n == 0:
-        return {"gpu_util_pct": 0.0, "gpu_idle_pct": 100.0, "total_kernel_ms": 0.0}
-    cat_tot, cat_cnt = {}, {}
-    per_name = np.bincount(names[kind == 0], weights=dur[kind == 0], minlength=len(kn))
-    per_cnt = np.bincount(names[kind == 0], minlength=len(kn))
-    for i in np.flatnonzero(per_cnt):
-        c = taxonomy.v1_category(kn[i])
-        cat_tot[c] = cat_tot.get(c, 0.0) + per_name[i]
-        cat_cnt[c] = cat_cnt.get(c, 0) + int(per_cnt[i])
-    for i in np.flatnonzero(kind != 0):
-        c = taxonomy.v1_copy_category(kn[int(names[i])], kind[i] == 2)
-        cat_tot[c] = cat_tot.get(c, 0.0) + dur[i]
-        cat_cnt[c] = cat_cnt.get(c, 0) + 1
-    total = sum(cat_tot.values()) or 1.0
-    s, e = intervals.union(a["g_ts"], a["g_ts"] + dur)
-    busy = float((e - s).sum())
-    span = float(e[-1] - s[0]) if s.size else 0.0
-    gaps = np.sort(s[1:] - e[:-1])[::-1] if s.size > 1 else np.zeros(0)
-    lower = [x.lower() for x in kn]
-    is_nccl = np.array(["nccl" in x for x in lower], dtype=bool)
-    is_dep = np.array(["deep_ep" in x for x in lower], dtype=bool)
-    is_p2p = np.array(
-        [
-            ("sendrecv" in x or "_send" in x or "_recv" in x)
-            and ("nccl" in x or "deep_ep" in x)
-            for x in lower
-        ],
-        dtype=bool,
-    )
-    k = kind == 0
-    nccl_us = float(dur[k & is_nccl[names]].sum())
-    dep_us = float(dur[k & is_dep[names]].sum())
-    cm = k & (is_nccl[names] | is_dep[names])
-    cu = intervals.union(a["g_ts"][cm], a["g_ts"][cm] + dur[cm])
-    pm = k & is_p2p[names]
-    pu = intervals.union(a["g_ts"][pm], a["g_ts"][pm] + dur[pm])
-    top_names = np.argsort(-per_name)[:5]
-    cats = sorted(cat_tot.items(), key=lambda kv: -kv[1])
-    out.update(
-        {
-            "gpu_util_pct": round(busy / span * 100, 2) if span else 0.0,
-            "gpu_idle_pct": round(100 - busy / span * 100, 2) if span else 100.0,
-            "gpu_active_span_ms": round(span / 1e3, 1),
-            "gpu_busy_ms": round(busy / 1e3, 1),
-            "total_kernel_ms": round(total / 1000, 2),
-            "comm_pct_of_kernel": round((nccl_us + dep_us) / total * 100, 2),
-            "nccl_ms": round(nccl_us / 1000, 2),
-            "deep_ep_ms": round(dep_us / 1000, 2),
-            "profile_top_categories": {
-                c: round(v / total * 100, 2) for c, v in cats[:8]
-            },
-            "profile_all_categories_ms": {c: round(v / 1000, 1) for c, v in cats},
-            "profile_all_categories_count": {c: cat_cnt.get(c, 0) for c, _ in cats},
-            "profile_top_kernels": [
-                {
-                    "kernel": kn[i][:90],
-                    "pct": round(per_name[i] / total * 100, 2),
-                    "count": int(per_cnt[i]),
-                }
-                for i in top_names
-                if per_cnt[i] > 0
-            ],
-            "top_gaps_us": [round(float(g), 1) for g in gaps[:5]],
-            "collective_wait_pct_of_span": round(intervals.total(cu) / span * 100, 2)
-            if span
-            else 0.0,
-            "p2p_wait_pct_of_span": round(intervals.total(pu) / span * 100, 2)
-            if span
-            else 0.0,
-        }
-    )
-    if a["m_ts"].size:
-        gib = 1024.0**3
-        tot_mem = r.meta["device"].get("total_mem") or 0
-        pr = float(a["m_resv"].max())
-        out["peak_reserved_gib"] = round(pr / gib, 2)
-        out["device_total_gib"] = round(tot_mem / gib, 2) if tot_mem else None
-        out["allocator_unreserved_gib"] = (
-            round((tot_mem - pr) / gib, 2) if tot_mem else None
-        )
-        out["allocator_unreserved_note"] = memory.UNRESERVED_NOTE
-    else:
-        out["peak_reserved_gib"] = None
-        tot_mem = r.meta["device"].get("total_mem") or 0
-        out["device_total_gib"] = round(tot_mem / 1024.0**3, 2) if tot_mem else None
-        out["allocator_unreserved_gib"] = None
-    return out

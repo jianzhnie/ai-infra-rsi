@@ -16,6 +16,7 @@ import numpy as np
 
 from autoresearch.profile_analyzer import (
     decompose,
+    legacy_metrics,
     memory,
     overview,
     parse,
@@ -40,6 +41,9 @@ def _opts_key(opts):
         k: opts.get(k)
         for k in ("gpus_per_node", "nvlink_gbps", "net_gbps", "peak_tflops", "step")
     }
+    # Analysis truncates detail before caching. A larger request must see all its rows.
+    keep["top_n"] = max(decompose.MIN_TOP_KERNELS, int(opts.get("top_n", 20)))
+    keep["gap_limit"] = opts.get("gap_limit", decompose.TOP_GAPS_KEPT)
     return hashlib.sha1(json.dumps(keep, sort_keys=True).encode()).hexdigest()[:10]
 
 
@@ -145,51 +149,29 @@ def build_rank_result(r, opts):
     res["per_step"] = []
     if len(wins) > 1:
         for w in wins:
-            x = prim if w is prim else w
             rr = res["primary"] if w is prim else r.analyze_window(w)
             res["per_step"].append(
                 {
-                    "step": x["step"],
+                    "step": w["step"],
                     "wall_us": rr["window"]["wall_us"],
                     "buckets_us": rr["buckets_us"],
                     "conservation": rr["conservation"],
                     "gpu_busy_us": rr["gpu_busy_us"],
                 }
             )
-    v1 = decompose.v1_compat(r)
-    p = res["primary"]
-    v1.update(
-        {
-            "rank_name": f"rank{res['rank']}",
-            "gpu_name": (meta.get("device") or {}).get("name"),
-            "world_size": (meta.get("dist") or {}).get("world_size"),
-            "host_stall_ms": round(p["buckets_us"]["host_total"] / 1e3, 2),
-            "host_stall_pct_of_span": round(
-                p["buckets_us"]["host_total"] / p["window"]["wall_us"] * 100, 2
-            ),
-            "host_top_frames": [
-                {
-                    "frame": v["top_frames"][0]["frame"][:90],
-                    "class": c,
-                    "ms": round(v["us"] / 1e3, 1),
-                    "count": v["n_calls"],
-                }
-                for c, v in sorted(
-                    p["host_classes"].items(), key=lambda kv: -kv[1]["us"]
-                )[:6]
-                if v["top_frames"]
-            ],
-            "host_time_by_class_ms": {
-                c: round(v["us"] / 1e3, 1) for c, v in p["host_classes"].items()
-            },
-            "blocking_alloc_count": p["memory"]["blocking_alloc_ge5ms_n"],
-            "blocking_alloc_ms": round(p["memory"]["blocking_alloc_ge5ms_ms"], 1),
-        }
-    )
-    res["v1"] = v1
+    res["v1"] = v1 = legacy_metrics.rank_ledger(r, res)
     span_us = v1.get("gpu_active_span_ms", 0.0) * 1e3
     res["outside_window_us"] = max(span_us - sum(w["t1"] - w["t0"] for w in wins), 0.0)
     return res
+
+
+def _load_arrays(path, opts):
+    return parse.load_rank(
+        path,
+        use_cache=not opts.get("no_cache"),
+        cache_dir=opts.get("cache_dir"),
+        stream=bool(opts.get("stream")),
+    )
 
 
 def analyze_path(args):
@@ -201,12 +183,7 @@ def analyze_path(args):
             hit["cache"]["seconds"] = time.time() - t
             hit["path"] = path
             return hit
-        meta, arr, from_cache = parse.load_rank(
-            path,
-            use_cache=not opts.get("no_cache"),
-            cache_dir=opts.get("cache_dir"),
-            stream=bool(opts.get("stream")),
-        )
+        meta, arr, from_cache = _load_arrays(path, opts)
         t_parse = time.time() - t
         r = decompose.Rank(meta, arr, opts)
         res = build_rank_result(r, opts)
@@ -237,9 +214,7 @@ def analyze_path(args):
 
 
 def load_rank_obj(path, opts):
-    meta, arr, _ = parse.load_rank(
-        path, use_cache=not opts.get("no_cache"), cache_dir=opts.get("cache_dir")
-    )
+    meta, arr, _ = _load_arrays(path, opts)
     return decompose.Rank(meta, arr, opts)
 
 
@@ -564,6 +539,8 @@ def run(sub, a, opts):
     only = a.rank if sub == "overview" else None
     if sub in ("rank", "gaps", "phases", "memory", "stack"):
         only = a.R
+    if sub == "gaps" and a.top > decompose.TOP_GAPS_KEPT:
+        opts = {**opts, "gap_limit": a.top}
     t_start = time.time()
     run = load_run(a.profile_dir, opts, only_rank=only)
     if sub == "overview":
@@ -610,12 +587,6 @@ def run(sub, a, opts):
             else report.phases_text(r)
         )
     elif sub == "gaps":
-        if a.top > len(r["primary"]["gaps_top"]) and not r.get("error"):
-            # recompute with a longer list from the parse cache
-            decompose.TOP_GAPS_KEPT = a.top
-            ro = load_rank_obj(r["path"], opts)
-            r = dict(r)
-            r["primary"] = ro.analyze_window(_window_of(r))
         print(
             json.dumps(r["primary"]["gaps_top"][: a.top], default=_jsonable)
             if a.json
@@ -636,11 +607,6 @@ def run(sub, a, opts):
         ro = load_rank_obj(r["path"], opts)
         print(report.stack_text(r, ro, a.t0, a.t1))
     return 0
-
-
-def _window_of(r):
-    w = r["primary"]["window"]
-    return {"step": w["step"], "t0": w["t0"], "t1": w["t1"], "source": w["source"]}
 
 
 def _pick(run, R):

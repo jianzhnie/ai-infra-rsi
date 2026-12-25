@@ -270,3 +270,84 @@ def test_stream_gzip_across_chunks(tmp_path, monkeypatch, chunk):
     top = {}
     assert list(parse.iter_trace(path, top)) == [{"name": "算子"}, {}]
     assert top == {"scale": 1.2345, "traceEvents": True, "rank": 11}
+
+
+def test_top_n_cache_matches_uncached_kernel_ranking(trace_path):
+    trace = json.loads(trace_path.read_text())
+    kernel = trace["traceEvents"][0]
+    trace["traceEvents"] = [
+        kernel | {"name": f"kernel_{i}", "ts": i * 100, "dur": i + 1} for i in range(35)
+    ]
+    trace_path.write_text(json.dumps(trace))
+    path = str(trace_path)
+    rank_analysis.analyze_path((path, {"top_n": 5}))
+    larger = rank_analysis.analyze_path((path, {"top_n": 35}))
+    reference = rank_analysis.analyze_path((path, {"top_n": 35, "no_cache": True}))
+    assert larger["primary"]["kernels"]["top"] == reference["primary"]["kernels"]["top"]
+    assert larger["cache"]["parse_from_cache"]
+    assert rank_analysis.analyze_path((path, {"top_n": 35}))["cache"][
+        "analysis_from_cache"
+    ]
+
+
+def test_large_gap_request_does_not_change_default_analysis(trace_path, capsys):
+    from autoresearch.profile_analyzer import cli
+
+    trace = json.loads(trace_path.read_text())
+    kernel = trace["traceEvents"][0]
+    trace["traceEvents"] = [kernel | {"ts": i * 2000} for i in range(103)]
+    trace_path.write_text(json.dumps(trace))
+    path = str(trace_path)
+    assert (
+        cli.main(
+            ["gaps", "0", "--profile-dir", path, "--json", "--top", "101", "--no-cache"]
+        )
+        == 0
+    )
+    assert len(json.loads(capsys.readouterr().out)) == 101
+    default = rank_analysis.analyze_path((path, {"no_cache": True}))
+    assert len(default["primary"]["gaps_top"]) == 100
+
+
+def test_overlapping_phases_conserve_busy_and_idle_time(trace_path):
+    kernel = json.loads(trace_path.read_text())["traceEvents"][0]
+
+    def frame(name, ts, dur):
+        return {
+            "ph": "X",
+            "cat": "cpu_op",
+            "name": name,
+            "ts": ts,
+            "dur": dur,
+            "pid": 1,
+            "tid": 9,
+        }
+
+    events = [
+        frame("ProfilerStep#5", 0, 6000) | {"cat": "user_annotation"},
+        frame("Optimizer.step#Adam", 1000, 4000),
+        frame("CheckpointFunctionBackward", 1500, 2000),
+        frame("autograd::engine::evaluate_function: MmBackward", 3000, 2500),
+        kernel | {"ts": 2000, "dur": 500},
+        kernel | {"ts": 3200, "dur": 500},
+    ]
+    trace_path.write_text(json.dumps({"traceEvents": events}))
+    result = rank_analysis.analyze_path((str(trace_path), {"no_cache": True}))
+    primary = result["primary"]
+    assert primary["conservation"]["ok"]
+    phases = primary["phases"]
+    assert {name: phase["wall_us"] for name, phase in phases.items()} == {
+        "recompute": 1500,
+        "optimizer": 2500,
+        "backward": 500,
+        "other": 1500,
+    }
+    for phase in phases.values():
+        assert phase["wall_us"] == (
+            phase["compute"]
+            + sum(phase["host"].values())
+            + phase["unattributed_idle"]
+            + phase["fine_idle"]
+        )
+    assert result["v1"]["gpu_active_span_ms"] == 1.7
+    assert primary["window"]["wall_us"] == 6000
