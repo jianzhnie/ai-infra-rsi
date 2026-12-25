@@ -1,0 +1,257 @@
+"""Check candidate ordering, cost accounting and caller verification."""
+
+import copy
+
+import pytest
+from workflow_samples import kernel_case_replay, kernel_replay, replay_spec
+
+from autoresearch.workflow.replay import recommend, replay
+
+
+def test_budget_replay_includes_failures_and_exact_limits():
+    spec = replay_spec()
+    result = replay(spec)
+    assert result["grid"]["confirmed"] == ["b"]
+    assert result["grid"]["device_hours"] == pytest.approx(1 / 30)
+    spec["budget"]["max_wall_seconds"] = 119
+    result = replay(spec)
+    assert not result["grid"]["confirmed"]
+    assert result["priority"]["confirmed"] == ["b"]
+
+
+@pytest.mark.parametrize(
+    ("status", "decision"), [("failed", "rejected"), ("unknown", "inconclusive")]
+)
+def test_replay_semantic_gate_dominates_improvement(status, decision):
+    spec = replay_spec()
+    spec["trials"][1]["evidence"]["checks"]["grad"] = status
+    result = replay(spec)
+    assert result["trials"]["b"]["decision"] == decision
+    assert result["priority"]["confirmed"] == []
+
+
+def test_replay_requires_independent_evidence_and_same_pool():
+    spec = replay_spec()
+    evidence = spec["trials"][1]["evidence"]
+    evidence["confirmation_id"] = evidence["screen_id"]
+    with pytest.raises(ValueError, match="Duplicate"):
+        replay(spec)
+    spec = replay_spec()
+    spec["forecast"].pop()
+    with pytest.raises(ValueError, match="same grid"):
+        replay(spec)
+
+
+def test_replay_rejects_contract_drift_and_duplicate_candidates():
+    spec = replay_spec()
+    spec["trials"][0] = copy.deepcopy(spec["trials"][1])
+    spec["trials"][0]["id"] = "a"
+    ev = spec["trials"][0]["evidence"]
+    ev.update(screen_id="other", confirmation_id="other-confirm")
+    with pytest.raises(ValueError, match="Duplicate candidate"):
+        replay(spec)
+    ev["benchmark"]["workload"]["dataset_revision"] = "other"
+    with pytest.raises(ValueError, match="Incompatible"):
+        replay(spec)
+
+
+def test_replay_zero_device_budget_does_not_claim_rate():
+    spec = replay_spec()
+    spec["budget"]["max_device_hours"] = 0
+    result = replay(spec)
+    assert result["priority"]["confirmed_per_device_hour"] is None
+    assert result["grid"]["stop_reason"] == "max_device_hours"
+
+
+def test_replay_serving_goodput():
+    spec = replay_spec()
+    ev = spec["trials"][1]["evidence"]
+    ev["checks"] = {
+        "quality": "passed",
+        "tail_latency": "failed",
+        "failure_rate": "passed",
+    }
+    ev["benchmark"]["objective"]["metric"] = "goodput"
+    ev["benchmark"]["measurement"]["boundary"] = "request_window"
+    for arm in ev["benchmark"]["arms"]:
+        arm["raw_metrics"]["unit"] = "requests/s"
+    assert replay(spec)["trials"]["b"]["decision"] == "rejected"
+
+
+def test_forecast_never_reads_trial_outcomes():
+    spec = replay_spec()
+    with pytest.raises(ValueError, match="fields"):
+        recommend(spec)
+    spec.pop("trials")
+    assert recommend(spec)["next_candidate"] == "b"
+    spec["forecast"][1]["seconds"] = 180
+    assert recommend(spec)["next_candidate"] == "a"
+    spec["budget"]["max_wall_seconds"] = 59
+    assert recommend(spec)["next_candidate"] is None
+    spec["forecast"][1]["pass_probability"] = 1.1
+    with pytest.raises(ValueError, match="probability"):
+        recommend(spec)
+
+
+def test_forecast_keeps_integer_seconds_at_budget_boundary():
+    spec = {
+        "device_count": 1,
+        "budget": {
+            "max_device_hours": 10**16,
+            "max_experiments": 1,
+            "max_wall_seconds": 2**53,
+        },
+        "forecast": [{"id": "a", "seconds": 2**53 + 1, "pass_probability": 1}],
+    }
+    assert recommend(spec)["next_candidate"] is None
+
+
+def test_kernel_replay_requires_a_verified_caller():
+    spec = kernel_replay()
+    assert replay(spec)["grid"]["confirmed"] == ["b"]
+    ev = spec["trials"][1]["evidence"]
+    ev["checks"]["dispatch"] = "unknown"
+    assert replay(spec)["trials"]["b"]["decision"] == "inconclusive"
+    ev["checks"]["numerics"] = "failed"
+    assert replay(spec)["trials"]["b"]["decision"] == "rejected"
+    ev["benchmark"]["measurement"]["boundary"] = "isolated_kernel"
+    with pytest.raises(ValueError, match="caller"):
+        replay(spec)
+
+
+def test_kernel_replay_rejects_different_time_units_across_trials():
+    spec = kernel_replay()
+    other = copy.deepcopy(spec["trials"][1])
+    other["id"] = "a"
+    other["evidence"].update(screen_id="screen-a", confirmation_id="confirm-a")
+    arms = other["evidence"]["benchmark"]["arms"]
+    arms[1]["config_hash"] = "c" * 64
+    for arm in arms:
+        arm["raw_metrics"]["unit"] = "us"
+    spec["trials"][0] = other
+    with pytest.raises(ValueError, match="Incompatible"):
+        replay(spec)
+
+
+def test_kernel_replay_serving_uses_request_checks_and_minimizes_latency():
+    spec = kernel_replay()
+    ev = spec["trials"][1]["evidence"]
+    benchmark = ev["benchmark"]
+    benchmark["measurement"]["boundary"] = "end_to_end_request"
+    benchmark["objective"]["constraints"] = []
+    for arm in benchmark["arms"]:
+        arm["raw_metrics"]["constraint_metrics"] = {}
+    with pytest.raises(ValueError, match="gates"):
+        replay(spec)
+    ev["checks"] = dict.fromkeys(
+        (
+            "quality",
+            "failure_rate",
+            "tail_latency",
+            "numerics",
+            "dispatch",
+            "representative_shapes",
+        ),
+        "passed",
+    )
+    assert replay(spec)["grid"]["confirmed"] == ["b"]
+    ev["checks"]["tail_latency"] = "failed"
+    assert replay(spec)["grid"]["confirmed"] == []
+    benchmark["objective"]["direction"] = "maximize"
+    with pytest.raises(ValueError, match="minimization"):
+        replay(spec)
+
+
+def test_replay_only_charges_visited_outcomes_in_each_order():
+    spec = replay_spec()
+    spec["budget"]["max_wall_seconds"] = 119
+    result = replay(spec)
+    assert result["grid"]["cost_by_outcome"] == {
+        "oom": {"count": 1, "wall_seconds": 60, "device_hours": pytest.approx(1 / 60)}
+    }
+    assert set(result["priority"]["cost_by_outcome"]) == {"accepted"}
+    assert result["priority"]["first_confirmed_seconds"] == 60
+    assert result["grid"]["first_confirmed_seconds"] is None
+
+
+@pytest.mark.parametrize("metric", ["effective_tokens_per_second", "goodput"])
+def test_replay_cannot_certify_throughput_on_a_kernel_boundary(metric):
+    spec = replay_spec()
+    ev = spec["trials"][1]["evidence"]
+    record = ev["benchmark"]
+    record["measurement"]["boundary"] = "isolated_kernel"
+    if metric == "goodput":
+        record["objective"]["metric"] = metric
+        for arm in record["arms"]:
+            arm["raw_metrics"]["unit"] = "requests/s"
+        ev["checks"] = dict.fromkeys(
+            ("quality", "tail_latency", "failure_rate"), "passed"
+        )
+    with pytest.raises(ValueError, match="boundary"):
+        replay(spec)
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({}, "accepted"),
+        ({"actual_implementation": "fallback"}, "rejected"),
+        ({"actual_implementation": None}, "inconclusive"),
+        ({"max_abs_error": 0.011}, "rejected"),
+        ({"candidate_samples": [106] * 3}, "rejected"),
+        ({"candidate_samples": [90, 101, 103]}, "inconclusive"),
+    ],
+)
+def test_kernel_case_evidence_can_veto_a_faster_caller(change, expected):
+    spec = kernel_case_replay()
+    tail = spec["trials"][1]["evidence"]["kernel"]["cases"][1]
+    tail["candidate_samples"] = [105] * 3  # Exactly the permitted regression.
+    tail.update(change)
+    report = replay(spec)
+    trial = report["trials"]["b"]
+    assert trial["comparison"]["decision"] == "accepted"
+    assert trial["decision"] == expected
+    assert trial["kernel"]["cases"]["tail"]["decision"] == expected
+    assert report["grid"]["cost_by_outcome"][expected]["wall_seconds"] == 60
+
+
+def test_kernel_missing_shape_and_evidence_reuse():
+    spec = kernel_case_replay()
+    cases = spec["trials"][1]["evidence"]["kernel"]["cases"]
+    cases.pop()
+    report = replay(spec)["trials"]["b"]
+    assert report["decision"] == "inconclusive"
+    assert report["kernel"]["missing"] == ["tail"]
+    cases[0]["artifact_id"] = "confirm-1"
+    with pytest.raises(ValueError, match="Duplicate"):
+        replay(spec)
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"reference_id": "different"}, "reference"),
+        ({"case_id": "unseen"}, "Unplanned"),
+        ({"case_id": "tail"}, "Duplicate"),
+        ({"max_abs_error": False}, "max_abs_error"),
+        ({"baseline_samples": [100] * 4}, "sample count"),
+    ],
+)
+def test_kernel_rejects_incompatible_raw_observations(change, message):
+    spec = kernel_case_replay()
+    spec["trials"][1]["evidence"]["kernel"]["cases"][0].update(change)
+    with pytest.raises(ValueError, match=message):
+        replay(spec)
+
+
+def test_kernel_case_checks_cannot_override_full_update_regression():
+    spec = kernel_case_replay()
+    evidence = spec["trials"][1]["evidence"]
+    evidence["kernel"]["cases"][1]["candidate_samples"] = [80] * 3
+    evidence["benchmark"]["arms"][1]["raw_metrics"]["samples"] = [102] * 3
+    trial = replay(spec)["trials"]["b"]
+    assert trial["kernel"]["decision"] == "accepted"
+    assert trial["decision"] == "rejected"
+    evidence["kernel"]["unit"] = "us"
+    with pytest.raises(ValueError, match="unit"):
+        replay(spec)
