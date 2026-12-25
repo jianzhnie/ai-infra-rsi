@@ -162,7 +162,7 @@ def pipeline_view(ranks):
         return f"{us / 1000000.0:.1f} s"
 
     facts.append(
-        f"critical stage pp{int(crit['pp']):d} (rank {','.join(str(x) for x in crit['ranks'])!s}): non-waiting time {s(crit['non_wait_us'])!s} of {s(crit['wall_us'])!s} wall; work {s(crit['work_us'])!s}, p2p wait {s(crit['p2p_wait_us'])!s}, host stall {s(crit['host_stall_us'])!s}"
+        f"largest observed non-wait estimate pp{int(crit['pp']):d} (rank {','.join(str(x) for x in crit['ranks'])!s}): non-waiting time {s(crit['non_wait_us'])!s} of {s(crit['wall_us'])!s} wall; work {s(crit['work_us'])!s}, p2p wait {s(crit['p2p_wait_us'])!s}, host stall {s(crit['host_stall_us'])!s}"
     )
     if others:
         wk = [x["work_us"] for x in others]

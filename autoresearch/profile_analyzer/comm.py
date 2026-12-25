@@ -154,7 +154,7 @@ def nominal_bw(gpu_name, is_intra, opts=None):
     return opts.get("net_gbps") or taxonomy.NET_GBPS_DEFAULT, "network"
 
 
-def bandwidth_table(recs, gidx, dur_in_window, gpu_name, opts=None):
+def bandwidth_table(recs, gidx, dur_in_window, gpu_name, opts=None, *, clipped=None):
     """Aggregate per (dim, ctype): count, bytes, time, achieved bus bandwidth, intra/inter."""
     out = {}
     if gidx.size == 0:
@@ -177,12 +177,15 @@ def bandwidth_table(recs, gidx, dur_in_window, gpu_name, opts=None):
                 "intra": set(),
                 "inferred": set(),
                 "bytes_unknown": 0,
+                "clipped": 0,
             }
             out[key] = o
         o["count"] += 1
         o["time_us"] += d
         b = recs["bytes"][j]
-        if np.isfinite(b) and b > 0:
+        if clipped is not None and clipped[j]:
+            o["clipped"] += 1
+        elif np.isfinite(b) and b > 0:
             o["bytes"] += b
             o["bw_time_us"] += d
             o["bus_bytes"] += b * taxonomy.busbw_factor(
@@ -199,7 +202,7 @@ def bandwidth_table(recs, gidx, dur_in_window, gpu_name, opts=None):
     res = {}
     for (dim, ct), o in out.items():
         intra = o["intra"]
-        is_intra = None if -1 in intra else (intra == {1})
+        is_intra = None if -1 in intra or len(intra) != 1 else (intra == {1})
         bus = (
             o["bus_bytes"] / (o["bw_time_us"] * 1e-6) / 1e9
             if o["bw_time_us"] > 0
@@ -217,6 +220,7 @@ def bandwidth_table(recs, gidx, dur_in_window, gpu_name, opts=None):
             "bus_bytes": o["bus_bytes"],
             "bw_time_us": o["bw_time_us"],
             "bytes_unknown_kernels": o["bytes_unknown"],
+            "clipped_kernels": o["clipped"],
             "busbw_gbps": bus,
             "group_sizes": sorted(o["gsizes"]),
             "pg_descs": sorted(o["descs"]),
@@ -305,7 +309,7 @@ def p2p_match(meta, arr, recs):
     return out
 
 
-def p2p_window(recs, p2p, dur, my_rank, gpu_name, opts=None):
+def p2p_window(recs, p2p, dur, my_rank, gpu_name, opts=None, *, clipped=None):
     """PP p2p kernel time in a window, split into an estimated transfer part (bytes / nominal link bandwidth)
     and the rest (waiting for the peer), and attributed to the peer each kernel receives from."""
     pp = np.flatnonzero((recs["dim"] == "PP") & (dur > 0))
@@ -322,7 +326,7 @@ def p2p_window(recs, p2p, dur, my_rank, gpu_name, opts=None):
     by_peer = {}
     for j in pp.tolist():
         dj = float(dur[j])
-        if p2p["n_ops"][j] == 0:
+        if p2p["n_ops"][j] == 0 or (clipped is not None and clipped[j]):
             unknown_us += dj
             continue
         est = 0.0

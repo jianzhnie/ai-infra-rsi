@@ -58,7 +58,7 @@ class WindowActivity:
             self.owner[mask], weights=self.lengths[mask], minlength=len(CATS)
         )
 
-    def breakdown(self, byte_counts, indices):
+    def breakdown(self, byte_counts, indices, complete):
         compute_active = self.active[:N_COMPUTE].any(axis=0)
         comm_active = self.active[N_COMPUTE : N_COMPUTE + N_COMM].any(axis=0)
         compute, comm, memcpy = {}, {}, {}
@@ -85,11 +85,9 @@ class WindowActivity:
             row["sum_us"] = float(self.sums[c])
             row["count"] = int(self.counts[c])
             if c in MEMCPY_IDS:
-                row["bytes"] = (
-                    float(byte_counts[indices[self.categories == c]].sum())
-                    if self.counts[c]
-                    else 0.0
-                )
+                mask = self.categories == c
+                row["clipped_count"] = int((mask & ~complete).sum())
+                row["bytes"] = float(byte_counts[indices[mask & complete]].sum())
         return compute, comm, memcpy
 
     def phase_breakdown(self, fine, host_by_phase):

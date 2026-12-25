@@ -349,6 +349,6 @@ def diff_text(runA, runB):
     if pa_.get("stages") and pb_.get("stages"):
         L.append("")
         L.append(
-            f"pipeline: critical stage A pp{pa_.get('critical_pp')} -> B pp{pb_.get('critical_pp')}"
+            f"pipeline: largest observed non-wait estimate A pp{pa_.get('critical_pp')} -> B pp{pb_.get('critical_pp')}"
         )
     return "\n".join(L)

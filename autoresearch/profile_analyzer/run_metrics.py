@@ -9,9 +9,44 @@ def ok_ranks(run):
     return [r for r in run["ranks"] if not r.get("error")]
 
 
+def aligned_steps(run):
+    """Compare per-rank durations only. Local clocks need not share an epoch."""
+    ranks = ok_ranks(run)
+    if not ranks or len(ranks) != len(run["ranks"]) or run["duplicates_skipped"]:
+        return []
+    world = len(ranks)
+    if any(r["coords"].get("world_size") != world for r in ranks):
+        return []
+    if {r["rank"] for r in ranks} != set(range(world)):
+        return []
+    by_step = {}
+    for r in ranks:
+        for window in r["windows"]:
+            if window["source"] == "ProfilerStep annotation":
+                by_step.setdefault(window["step"], {})[r["rank"]] = (
+                    window["t1"] - window["t0"]
+                )
+    rows = []
+    for name, times in by_step.items():
+        if len(times) == world:
+            wall = max(times.values())
+            rows.append(
+                {
+                    "step": name,
+                    "wall_us": wall,
+                    "slowest_ranks": sorted(
+                        rank for rank, t in times.items() if t == wall
+                    ),
+                    "rank_spread_us": wall - min(times.values()),
+                }
+            )
+    return rows
+
+
 def coverage(run):
     rs = ok_ranks(run)
     cov = {
+        "aligned_steps": aligned_steps(run),
         "ranks_profiled": [r["coords"].get("rank") for r in rs],
         "errors": [
             {"path": r["path"], "error": r["error"]}
@@ -54,6 +89,16 @@ def coverage(run):
             ev["nccl_inferred"][k] = ev["nccl_inferred"].get(k, 0) + v
     cov["events"] = ev
     blind = []
+    if run["duplicates_skipped"]:
+        blind.append(
+            "Duplicate rank traces: inspect duplicates_skipped before comparing steps"
+        )
+    if len(cov["steps"]) > 1:
+        blind.append(
+            "Different primary steps across ranks: choose a common --step before comparing"
+        )
+    if not cov["aligned_steps"]:
+        blind.append("No unambiguous ProfilerStep covering the entire declared world")
     if ws and len(rs) < ws:
         blind.append(
             f"ranks not profiled: {int(ws - len(rs)):d} of {int(ws):d}; per-rank numbers cover only the listed ranks -> SLIME_PROFILE_ALL_RANKS=1 (profile all ranks)"
@@ -162,10 +207,16 @@ def comm_by_dim(run):
         if tot["count"] == 0:
             continue
         busbw = bus_b / (bus_t * 1e-6) / 1e9 if bus_t > 0 else None
-        pls = sorted(p for p in place if p != "unknown") or ["unknown"]
-        if len(pls) > 1:
-            pls = ["mixed"]
-        nomv = max(nom, default=None)
+        placement = (
+            "unknown"
+            if not place or "unknown" in place
+            else (next(iter(place)) if len(place) == 1 else "mixed")
+        )
+        nomv = (
+            nom[0]
+            if len(set(nom)) == 1 and placement not in ("mixed", "unknown")
+            else None
+        )
         rows.append(
             {
                 "dim": dim,
@@ -181,7 +232,7 @@ def comm_by_dim(run):
                 "exposed_max_us": max(exps),
                 "busbw": busbw,
                 "bw_cov": (bus_t / tot["sum_us"]) if tot["sum_us"] else 0.0,
-                "placement": "/".join(pls),
+                "placement": placement,
                 "vs_nominal": (busbw / nomv) if (busbw and nomv) else None,
             }
         )

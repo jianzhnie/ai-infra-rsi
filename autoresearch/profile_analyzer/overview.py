@@ -359,6 +359,14 @@ def build(run):
         )
         return L, {"facts": L, "per_rank": []}
     L.append(coverage_brief(run))
+    aligned = run["coverage"]["aligned_steps"]
+    if aligned:
+        slow = max(aligned, key=lambda row: row["wall_us"])
+        L.append(
+            f"Longest aligned {slow['step']} {slow['wall_us']:.3f} us on ranks {slow['slowest_ranks']}"
+        )
+    else:
+        L.append("No complete aligned step across ranks")
     L.append(
         "== Summary: step decomposition per rank (% of step wall; compute..fine sum to 100) =="
     )
@@ -432,6 +440,7 @@ def build(run):
         "facts": L,
         "analysis": run.get("timing"),
         "coverage_brief": coverage_brief(run),
+        "aligned_steps": aligned,
         "per_rank": [rank_summary(r) for r in rs],
         "contrasts": [c["text"] for c in cs[:5]],
         "pipeline_facts": (run.get("pipeline") or {}).get("facts", []),

@@ -545,3 +545,116 @@ def test_replacing_trace_with_same_mtime_and_size_invalidates_caches(trace_path)
     replacement.replace(trace_path)
     result = rank_analysis.analyze_path((path, {}))
     assert result["primary"]["window"]["wall_us"] == 50
+
+
+def gpu_slice(ts, dur, stream=7, name="matmul", **args):
+    return {
+        "ph": "X",
+        "cat": "kernel",
+        "name": name,
+        "ts": ts,
+        "dur": dur,
+        "pid": 0,
+        "tid": stream,
+        "args": {"stream": stream, "device": 0, **args},
+    }
+
+
+def write_rank(path, events, rank=0, world=1):
+    path.write_text(
+        json.dumps(
+            {
+                "distributedInfo": {"rank": rank, "world_size": world},
+                "traceEvents": events,
+            }
+        )
+    )
+
+
+def test_clipped_events_keep_occupancy_without_full_work_rates(trace_path):
+    events = [
+        profiler_step(1, 100, 100),
+        gpu_slice(90, 20, **{"External id": 42}),
+        profiler_step(1, 50, 5)
+        | {
+            "cat": "cpu_op",
+            "name": "aten::mm",
+            "args": {"External id": 42, "flops": 1000000},
+        },
+        gpu_slice(
+            180,
+            40,
+            8,
+            "ncclDevKernel_AllReduce",
+            **{"dtype": "float32", "Group size": 2, "In msg nelems": 1024},
+        ),
+        gpu_slice(190, 30, 9, "Memcpy HtoD", bytes=800) | {"cat": "gpu_memcpy"},
+    ]
+    write_rank(trace_path, events)
+    result = rank_analysis.analyze_path((str(trace_path), {"no_cache": True}))
+    assert result["outside_window_us"] == 30
+    report = result["primary"]
+    assert report["gpu_busy_us"] == 30 and report["conservation"]["ok"]
+    assert report["kernels"]["tflops"] == {}
+    assert sum(d["bytes"] for d in report["memcpy"].values()) == 0
+    row = next(iter(report["comm_bw"].values()))["allreduce"]
+    assert row["time_us"] == 20 and row["clipped_kernels"] == 1
+    assert row["busbw_gbps"] is None
+
+
+def test_ambiguous_launch_and_work_are_not_duplicated(trace_path):
+    events = [
+        gpu_slice(90, 20, correlation=7, **{"External id": 42}),
+        gpu_slice(150, 20, correlation=8, **{"External id": 42}),
+        profiler_step(1, 50, 5)
+        | {
+            "cat": "cpu_op",
+            "name": "aten::mm",
+            "args": {"External id": 42, "flops": 1000000},
+        },
+    ]
+    for ts, corr in ((30, 7), (65, 7), (170, 8)):
+        events.append(
+            profiler_step(1, ts, 5)
+            | {
+                "cat": "cuda_runtime",
+                "name": "cudaLaunchKernel",
+                "args": {"correlation": corr},
+            }
+        )
+    write_rank(trace_path, events)
+    _, arr, _ = parse.load_rank(str(trace_path), use_cache=False)
+    assert np.isnan(arr["g_launch_ts"]).all()
+    assert np.isnan(arr["g_flops"]).all()
+
+
+def test_global_step_envelope_uses_same_step_and_all_ranks(tmp_path):
+    for rank, walls in enumerate(([100, 80], [90, 110])):
+        events = [
+            profiler_step(i + 1, i * 200, w) | {"pid": 100 + rank}
+            for i, w in enumerate(walls)
+        ]
+        write_rank(
+            tmp_path / f"rank{rank}.pt.trace.json",
+            events + [gpu_slice(0, 20), gpu_slice(200, 40)],
+            rank,
+            2,
+        )
+    opts = {"no_cache": True, "jobs": 1}
+    report = rank_analysis.load_run(str(tmp_path), opts)
+    rows = report["coverage"]["aligned_steps"]
+    assert [(r["wall_us"], r["slowest_ranks"]) for r in rows] == [
+        (100, [0]),
+        (110, [1]),
+    ]
+    second = tmp_path / "rank1.pt.trace.json"
+    alias = tmp_path / "rank1-copy.pt.trace.json"
+    alias.write_bytes(second.read_bytes())
+    assert (
+        rank_analysis.load_run(str(tmp_path), opts)["coverage"]["aligned_steps"] == []
+    )
+    alias.unlink()
+    second.unlink()
+    assert (
+        rank_analysis.load_run(str(tmp_path), opts)["coverage"]["aligned_steps"] == []
+    )

@@ -14,7 +14,7 @@ from . import host_idle, step_phases
 from .gpu_activity import CAT_IDX, CATS, MEMCPY_IDS, WindowActivity
 from .legacy_metrics import v1_compat as v1_compat
 
-ANALYSIS_VERSION = 11
+ANALYSIS_VERSION = 12
 MIN_GAP_US = 1000.0  # idle intervals shorter than this are "fine-grained idle"
 SMALL_KERNEL_US = 10.0
 MIN_TOP_KERNELS = 30
@@ -303,6 +303,7 @@ class Rank:
         ]
         gs = np.maximum(self.g_start[sel], t0)
         ge = np.minimum(self.g_end[sel], t1)
+        complete = (self.g_start[sel] >= t0) & (self.g_end[sel] <= t1)
         gcat = self.g_cat[sel]
         psets, pmethod, n_micro = self.phase_sets(t0, t1)
         phase_order = step_phases.PRIORITY
@@ -316,7 +317,7 @@ class Rank:
                 "wall_us": wall,
             }
         }
-        compute, comm, memcpy = activity.breakdown(a["g_bytes"], sel)
+        compute, comm, memcpy = activity.breakdown(a["g_bytes"], sel, complete)
         compute_us = activity.compute_us
         comm_exp_us = activity.comm_us
         memcpy_exp_us = activity.memcpy_us
@@ -392,9 +393,9 @@ class Rank:
 
         # ---- kernels / comm detail / memory ----
         res["kernels"] = self.kernel_stats(
-            sel, gs, ge, gcat, top_n=int(self.opts.get("top_n", 20))
+            sel, gs, ge, gcat, complete, top_n=int(self.opts.get("top_n", 20))
         )
-        res["comm_bw"], cdur = self.comm_detail(sel, gs, ge)
+        res["comm_bw"], cdur, clipped = self.comm_detail(sel, gs, ge, complete)
         res["p2p"] = (
             communication.p2p_window(
                 self.comm,
@@ -403,6 +404,7 @@ class Rank:
                 self.rank,
                 self.meta["device"]["name"],
                 self.opts,
+                clipped=clipped,
             )
             if cdur is not None
             else {"kernels": 0, "kernel_us": 0.0}
@@ -463,7 +465,9 @@ class Rank:
                     x = cp.setdefault(d, {"n": 0, "us": 0.0, "bytes": 0.0})
                     x["n"] += 1
                     x["us"] += float(ge[i] - gs[i])
-                    x["bytes"] += float(a["g_bytes"][sel[i]])
+                    gi = sel[i]
+                    if gs[i] == self.g_start[gi] and ge[i] == self.g_end[gi]:
+                        x["bytes"] += float(a["g_bytes"][gi])
         out["copies_in_phase"] = cp
         est = communication.optimizer_shard_estimate(self.meta, a, t0, t1)
         if est:
@@ -503,7 +507,7 @@ class Rank:
         )
 
     # ---------- kernel stats ----------
-    def kernel_stats(self, sel, gs, ge, gcat, top_n=20):
+    def kernel_stats(self, sel, gs, ge, gcat, complete, top_n=20):
         a = self.a
         k = a["g_kind"][sel] == 0
         dur = (ge - gs)[k]
@@ -550,7 +554,7 @@ class Rank:
         fl = a["g_flops"][sel][k]
         tf = {}
         for cname in ("gemm", "grouped_gemm", "attention"):
-            m = (cats == CAT_IDX[cname]) & np.isfinite(fl)
+            m = (cats == CAT_IDX[cname]) & np.isfinite(fl) & complete[k]
             if m.any() and dur[m].sum() > 0:
                 v = fl[m].sum() / (dur[m].sum() * 1e-6) / 1e12
                 peak = self.opts.get("peak_tflops") or taxonomy.lookup(
@@ -565,16 +569,27 @@ class Rank:
         out["tflops"] = tf
         return out
 
-    def comm_detail(self, sel, gs, ge):
+    def comm_detail(self, sel, gs, ge, complete):
         cidx = self.a["c_idx"]
         if cidx.size == 0:
-            return {}, None
+            return {}, None, None
         pos = np.full(self.a["g_ts"].size, -1, dtype=np.int64)
         pos[cidx] = np.arange(cidx.size)
         d = np.zeros(cidx.size)
         p = pos[sel]
         m = p >= 0
         d[p[m]] = (ge - gs)[m]
-        return communication.bandwidth_table(
-            self.comm, cidx, d, self.meta["device"]["name"], self.opts
-        ), d
+        clipped = np.zeros(cidx.size, dtype=bool)
+        clipped[p[m]] = ~complete[m]
+        return (
+            communication.bandwidth_table(
+                self.comm,
+                cidx,
+                d,
+                self.meta["device"]["name"],
+                self.opts,
+                clipped=clipped,
+            ),
+            d,
+            clipped,
+        )

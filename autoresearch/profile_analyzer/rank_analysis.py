@@ -14,6 +14,7 @@ import traceback
 
 from autoresearch.profile_analyzer import (
     decompose,
+    intervals,
     legacy_metrics,
     memory,
     parse,
@@ -154,9 +155,10 @@ def build_rank_result(r, opts):
                     "gpu_busy_us": rr["gpu_busy_us"],
                 }
             )
-    res["v1"] = v1 = legacy_metrics.rank_ledger(r, res)
-    span_us = v1.get("gpu_active_span_ms", 0.0) * 1e3
-    res["outside_window_us"] = max(span_us - sum(w["t1"] - w["t0"] for w in wins), 0.0)
+    res["v1"] = legacy_metrics.rank_ledger(r, res)
+    busy = intervals.union(r.g_start[r.g_sel], r.g_end[r.g_sel])
+    covered = intervals.union([w["t0"] for w in wins], [w["t1"] for w in wins])
+    res["outside_window_us"] = intervals.total(intervals.subtract(busy, covered))
     return res
 
 

@@ -33,7 +33,7 @@ from .trace_io import require_trace_events
 
 logger = logging.getLogger(__name__)
 
-PARSER_VERSION = 6
+PARSER_VERSION = 7
 CACHE_TAG = ".pa2"  # cache files: <trace>.pa2.npz and <trace>.pa2.analysis.json (both validated on load)
 HOST_MIN_DUR_US = 10.0
 HOST_CATS = {
@@ -287,7 +287,11 @@ def extract_events(events, data, path=""):
                 if args and "flops" in args:
                     ext = args.get("External id")
                     if ext is not None:
-                        flops_by_ext[ext] = _num(args.get("flops"))
+                        flops_by_ext[ext] = (
+                            _num(args["flops"], np.nan)
+                            if ext not in flops_by_ext
+                            else np.nan
+                        )
                 if name == "record_param_comms" and args:
                     cn = args.get("Collective name")
                     p_ts.append(e.get("ts", 0.0))
@@ -449,7 +453,9 @@ def extract_events(events, data, path=""):
         rtid = np.array(r_tid, i8)[order]
         pos = np.searchsorted(rc, g_corr)
         pos = np.clip(pos, 0, rc.size - 1)
-        hit = rc[pos] == g_corr
+        # A reused correlation or a later API cannot prove a launch site.
+        hit = (g_corr >= 0) & (rc[pos] == g_corr) & (rts[pos] <= arr["g_ts"])
+        hit &= np.searchsorted(rc, g_corr, side="right") == pos + 1
         launch_ts[hit] = rts[pos[hit]]
         launch_tid[hit] = rtid[pos[hit]]
     arr["g_launch_ts"] = launch_ts
@@ -457,10 +463,17 @@ def extract_events(events, data, path=""):
     g_flops = np.full(n, np.nan)
     if flops_by_ext and n:
         ext = np.array(g_ext, i8)
-        for i in np.flatnonzero(arr["g_kind"] == 0):
-            v = flops_by_ext.get(int(ext[i]))
-            if v is not None:
-                g_flops[i] = v
+        # CPU operator work has no unambiguous split across multiple kernels.
+        indices = np.flatnonzero((arr["g_kind"] == 0) & (ext >= 0))
+        ids, first, counts = np.unique(
+            ext[indices], return_index=True, return_counts=True
+        )
+        for key, index in zip(
+            ids[counts == 1], indices[first[counts == 1]], strict=True
+        ):
+            work = flops_by_ext.get(int(key))
+            if work is not None and np.isfinite(work) and work > 0:
+                g_flops[index] = work
     arr["g_flops"] = g_flops
     return meta, arr
 
