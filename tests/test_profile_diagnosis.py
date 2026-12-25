@@ -385,3 +385,77 @@ def test_declared_steps_cannot_reverse_the_original_timeline(tmp_path):
     ]
     with pytest.raises(ValueError, match="order"):
         diagnose(manifest_for(tmp_path, [rows], steps=(5, 6)), tmp_path)
+
+
+def test_kernel_event_links_use_original_indices_and_local_chain(tmp_path):
+    events = two_streams()
+    spec = manifest_for(tmp_path, [events])
+    base = {"case_id": "tail", "rank": 0, "step": 5, "name": "matmul"}
+    spec["kernel_events"] = [base | {"event_index": 3}, base | {"event_index": 1}]
+    report = diagnose(spec, tmp_path)
+    off, on = report["kernel_events"]
+    assert (off["duration_us"], off["stream"], off["on_observed_chain"]) == (
+        20,
+        8,
+        False,
+    )
+    assert (on["duration_us"], on["stream"], on["on_observed_chain"]) == (30, 7, True)
+    assert on["artifact_id"] == "trace-0"
+    assert report["steps"][0]["ranks"][0]["critical_path"]["event_indices"] == [1, 2, 4]
+    del events[2]["args"]["device"]
+    uncertain = manifest_for(tmp_path, [events]) | {
+        "kernel_events": [base | {"event_index": 1}]
+    }
+    assert (
+        diagnose(uncertain, tmp_path)["kernel_events"][0]["on_observed_chain"] is None
+    )
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "bool",
+        "name",
+        "step",
+        "rank",
+        "missing",
+        "duplicate",
+        "partial",
+        "stream",
+        "host",
+        "extra",
+    ],
+)
+def test_declared_kernel_must_identify_one_in_step_gpu_event(tmp_path, fault):
+    events = two_streams()
+    target = {
+        "case_id": "tail",
+        "rank": 0,
+        "step": 5,
+        "name": "matmul",
+        "event_index": 1,
+    }
+    if fault == "partial":
+        events[1]["ts"] = -1
+    elif fault == "stream":
+        del events[1]["args"]["stream"]
+    elif fault == "host":
+        target.update(name="ProfilerStep#5", event_index=0)
+    elif fault == "extra":
+        target["duration_us"] = 999
+    elif fault == "bool":
+        target["event_index"] = True
+    elif fault == "name":
+        target["name"] = "mat"
+    elif fault == "step":
+        target["step"] = 6
+    elif fault == "rank":
+        target["rank"] = 1
+    elif fault == "missing":
+        target["event_index"] = 123
+    spec = manifest_for(tmp_path, [events])
+    spec["kernel_events"] = [target]
+    if fault == "duplicate":
+        spec["kernel_events"].append(target | {"case_id": "other"})
+    with pytest.raises(ValueError):
+        diagnose(spec, tmp_path)

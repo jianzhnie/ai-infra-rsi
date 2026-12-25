@@ -38,6 +38,8 @@ python3 -m autoresearch.profile_analyzer triage \
 
 运行 `python3 -m autoresearch.profile_analyzer diagnose .agents/skills/llm-torch-profiler-analysis/templates/trace-manifest.json` 核对[合成样例](templates/trace-manifest.json)。换成真实清单前固定完整 rank 集合、步号与原文件 SHA-256。拒绝显示副本，保留输出里的原始事件下标和未配对 flow 数。链上工作量是本地可观察的下界，不能用来推断跨 rank 因果或端到端提速。
 
+关联微基准时，按[事件清单](../kernel-microbenchmark/templates/trace-manifest.json)记录原始数组下标、完整 kernel 名、rank 和步号。对照 `on_observed_chain` 检查同名不同流的调用。形状和实现需要从调用方核验，缺少依赖时保留未知。
+
 ### 解读结果
 
 报告 Kernel、重叠机会、融合模式三张表和主要瓶颈，注明过滤阈值及未覆盖部分。图中的重叠空隙或模式匹配只是调查线索，不证明操作可并行、融合一定有效或端到端会加速。核对数据依赖、stream、通信与源代码，再做受控验证。

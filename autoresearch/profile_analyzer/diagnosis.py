@@ -14,9 +14,10 @@ from autoresearch.performance.findings import aligned_rank_times, validate_findi
 
 from . import trace_io
 from .bottlenecks import bottleneck
+from .kernel_events import KernelEvents
 
 
-def _rank_windows(row, root, world, steps):
+def _rank_windows(row, root, world, steps, kernels):
     try:
         from . import parse
         from .critical_path import Dependencies
@@ -32,9 +33,10 @@ def _rank_windows(row, root, world, steps):
     with trace_io.original_file(path, row["rank"], expected):
         top = {}
         dependencies = Dependencies()
-        meta, arrays = parse.extract_events(
-            dependencies.track(trace_io.iter_trace(path, top)), top, str(path)
-        )
+        events = trace_io.iter_trace(path, top)
+        if kernels is not None:
+            events = kernels.track(row["rank"], events)
+        meta, arrays = parse.extract_events(dependencies.track(events), top, str(path))
     if meta["display_copy"]:
         raise ValueError("Expected original trace, not a display copy")
     if meta["dist"]["rank"] != row["rank"] or meta["dist"]["world_size"] != world:
@@ -76,11 +78,10 @@ def diagnose(manifest: dict, root: Path) -> dict:
         from autoresearch.ascend.moe_manifest import diagnose_manifest
 
         return diagnose_manifest(manifest, root)
-    exact_fields(
-        manifest,
-        {"version", "world_size", "time_unit", "steps", "traces"},
-        "trace manifest",
-    )
+    fields = {"version", "world_size", "time_unit", "steps", "traces"}
+    if isinstance(manifest, dict) and "kernel_events" in manifest:
+        fields.add("kernel_events")
+    exact_fields(manifest, fields, "trace manifest")
     if (
         type(manifest["version"]) is not int
         or manifest["version"] != 1
@@ -109,7 +110,12 @@ def diagnose(manifest: dict, root: Path) -> dict:
     if len(sources) != world or {s["rank"] for s in sources} != set(range(world)):
         raise ValueError("Expected exactly one trace per rank")
     sources.sort(key=lambda row: row["rank"])
-    by_rank = [_rank_windows(s, root, world, steps) for s in sources]
+    kernels = (
+        KernelEvents(manifest["kernel_events"], world, steps)
+        if "kernel_events" in manifest
+        else None
+    )
+    by_rank = [_rank_windows(s, root, world, steps, kernels) for s in sources]
     aligned = []
     findings = []
     for step, rows in zip(steps, zip(*by_rank, strict=True), strict=True):
@@ -132,4 +138,5 @@ def diagnose(manifest: dict, root: Path) -> dict:
             {k: s[k] for k in ("rank", "artifact_id", "sha256")} for s in sources
         ],
         "steps": aligned,
+        **({"kernel_events": kernels.report(aligned)} if kernels is not None else {}),
     }

@@ -362,6 +362,10 @@ python3 -m autoresearch.workflow.benchmark "$bench/benchmark-windows.json" --pro
 - `bottlenecks` 只检查每步最慢 rank 的最大墙钟分项。计算、通信、拷贝按此顺序分配重叠区间，GPU 诊断仅计该分项和观察链相交的时间。主机活动与空闲重合仅提示检查提交线程。主导项并列、空闲未解释或缺少路径证据时保留未知。根据 `falsifier` 查反例，勿直接把通信时间解释成带宽瓶颈。
 - `--findings-only` 仅输出 `performance.findings` 校验过的 v1 对象。`critical_path=true` 仅指上述本地链，`shape=unknown` 表示未从 trace 推测形状。空 findings 表示未形成可路由假设，须回查完整报告。
 
+**核对算子事件**　GPU 清单可按[合成样例](../.agents/skills/kernel-microbenchmark/templates/trace-manifest.json)添加 `kernel_events`，每项指定 `case_id`、`rank`、`step`、`event_index` 和完整 `name`。下标从原文件 `traceEvents` 的第 0 项开始，包含元数据。每个 rank 的同一事件只能指定一次。只接受有设备与流标识、持续时间为正且完整落入所选步的 GPU kernel。
+
+样例的两次 `matmul` 同名。下标 1 持续 20 µs，出现在观察链上。下标 3 持续 30 µs，未出现在该链上。`on_observed_chain=null` 表示链未知。`case_id` 来自人工映射，需要另查输入形状和实际调度。事件总时长不能直接换算为可节省的墙钟时间。
+
 **关联正式对照**　按[绑定记录](../.agents/skills/compare-performance-runs/templates/profile-binding.json)固定任务、工作负载、正式计时边界、臂、代码版本、配置和设备环境。`manifest` 相对绑定文件解析，`manifest_sha256` 取 `diagnose` 对清单计算的摘要，按排序键紧凑 UTF-8 JSON 计算，保留数组顺序。运行时重读原文件。可重复传入 `--profile`，每臂最多一次，禁止两臂复用同一份 trace 或复用正式窗口 ID。诊断步与正式窗口独立采集，步号不必相同。
 
 `profiles` 只附加说明，不进入样本、约束、预算或接受判定。绑定不匹配时命令报错，不输出半份报告。记录一致性无法证明采集来源、实际调度或隔离性。正式收益仍按[原始窗口](#从原始窗口复算)检验，另行记录诊断开销和人工复核结论。
