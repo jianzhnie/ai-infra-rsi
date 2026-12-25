@@ -48,8 +48,6 @@ def _task(task, *, strict):
     validate_settings(task)
     required_gates(task)
     objective = task["objective"]
-    if set(objective) - {"metric", "direction", "constraints", "acceptance"}:
-        raise ValueError("Unknown planned objective field")
     acceptance = objective.get("acceptance", {})
     if (
         "minimum_relative_improvement" not in acceptance

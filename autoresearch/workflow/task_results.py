@@ -5,7 +5,11 @@ from pathlib import Path
 from typing import Literal, TypedDict
 
 from autoresearch.common.json_io import print_json, read_json
-from autoresearch.common.validation import required_mapping, required_text
+from autoresearch.common.validation import (
+    required_identifier,
+    required_mapping,
+    required_text,
+)
 
 
 class TaskEvidence(TypedDict):
@@ -81,7 +85,8 @@ def _validate_report(report: TaskReport) -> dict[str, str]:
         or report["version"] != 1
     ):
         raise ValueError("Expected an object with version 1")
-    for field in ("task_id", "objective", "revision"):
+    required_identifier(report.get("revision"), "revision")
+    for field in ("task_id", "objective"):
         required_text(report.get(field), field)
     actual = _criteria_by_id(report.get("criteria"), "report")
     for item in report["criteria"]:

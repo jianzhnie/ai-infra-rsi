@@ -7,6 +7,7 @@ from pathlib import Path
 from autoresearch.common.json_io import json_fingerprint, print_json, read_json
 from autoresearch.common.validation import exact_fields, required_text
 
+from .benchmark_arms import EvidenceIndex
 from .budget import CostLedger, serial_budget_limits, trial_usage
 from .transfer_plan import REVISIONS, PlannedTask, check_receipt, validate_plan
 from .transfer_results import pair_searches
@@ -16,14 +17,18 @@ from .trials import evaluate_trials
 def _summarize_run(
     run: dict,
     task: PlannedTask,
-    artifacts: set[str],
+    artifacts: EvidenceIndex,
     arm_costs: CostLedger,
     exclusions: list[str] | None,
 ) -> dict:
     budget, contract = task.budget, task.contract
     devices = contract["environment"]["device_count"]
     decisions, costs = evaluate_trials(
-        run["trials"], devices, artifacts, contract, kernel_cases=task.kernel_cases
+        run["trials"],
+        devices,
+        artifacts,
+        contract,
+        kernel_cases=task.kernel_cases,
     )
     ledger, usage = trial_usage(costs, decisions, devices)
     medians = {
@@ -77,7 +82,7 @@ def _summarize_run(
 def _observations(plan, runs, tasks, arms, digest):
     if not isinstance(runs, list):
         raise ValueError("runs must be a list")
-    artifacts = set()
+    artifacts = EvidenceIndex()
     observations = {}
     costs = {arm: CostLedger() for arm in arms}
     fields = REVISIONS | {"task_id", "repeat_id", "arm", "trials"}
@@ -102,7 +107,7 @@ def _observations(plan, runs, tasks, arms, digest):
             if run[field] != revision:
                 raise ValueError(f"Unexpected {field} in search {key}")
         try:
-            exclusions = check_receipt(run, digest, artifacts) if strict else None
+            exclusions = check_receipt(run, digest, artifacts.ids) if strict else None
             observations[key] = _summarize_run(
                 run, tasks[task_id], artifacts, costs[arm], exclusions
             )

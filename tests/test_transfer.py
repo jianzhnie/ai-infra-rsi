@@ -457,6 +457,8 @@ def test_transfer_binds_raw_work_and_prevents_reusing_windows():
     assert result["pairs"][0]["control"]["outcomes"]["b"] == "accepted"
     window = result["pairs"][0]["control"]["window_reviews"]["b"]["baseline"][1]
     assert window["sample"] == 100 and window["artifact_id"] == "baseline/update-1"
+    alias = result["pairs"][0]["treatment"]["window_reviews"]["b"]["baseline"][1]
+    assert alias["same_log_as"] == window["artifact_id"]
     record["measurement"]["evidence"]["updates"][0]["step"] += 1
     for arm in record["arms"]:
         for window in arm["raw_metrics"]["windows"]:
@@ -497,3 +499,15 @@ def test_raw_serving_kernel_review_keeps_failed_observation_costs():
     del plan["tasks"][0]["kernel_cases"]
     with pytest.raises(ValueError, match="kernel_cases"):
         transfer.compare(plan, [])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_environment_id_cannot_be_used_as_another_run_receipt(reverse):
+    plan = plan_v2()
+    control, treatment = (observed_run(plan, arm) for arm in ("control", "treatment"))
+    control["trials"][1]["evidence"]["benchmark"]["arms"][0]["environment_artifact"] = (
+        treatment["run_id"]
+    )
+    runs = [control, treatment]
+    with pytest.raises(ValueError, match="Duplicate"):
+        transfer.compare(plan, runs[::-1] if reverse else runs)

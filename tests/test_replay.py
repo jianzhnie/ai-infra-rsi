@@ -408,3 +408,20 @@ def test_raw_caller_requires_full_consistent_observations(fault):
         del ev["kernel"]
     with pytest.raises(ValueError):
         replay(spec)
+
+
+def test_environment_artifact_cannot_confirm_a_case():
+    spec = kernel_case_replay()
+    ev = spec["trials"][1]["evidence"]
+    ev["kernel"]["cases"][0]["artifact_id"] = ev["benchmark"]["arms"][0][
+        "environment_artifact"
+    ]
+    with pytest.raises(ValueError, match="Duplicate"):
+        replay(spec)
+
+
+def test_case_regression_at_decimal_limit_is_allowed():
+    spec = kernel_case_replay()
+    case = spec["trials"][1]["evidence"]["kernel"]["cases"][1]
+    case.update(baseline_samples=[1.0] * 3, candidate_samples=[1.05] * 3)
+    assert replay(spec)["trials"]["b"]["decision"] == "accepted"

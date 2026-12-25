@@ -6,11 +6,17 @@ from typing import Literal, TypedDict
 
 from autoresearch.common.decisions import comparison_decision
 from autoresearch.common.json_io import print_json, read_json
-from autoresearch.common.stats import SampleStatistics, ratio, summarize_samples
+from autoresearch.common.stats import (
+    SampleStatistics,
+    relative_delta,
+    relative_spread,
+    summarize_samples,
+)
 from autoresearch.common.validation import (
     exact_fields,
     finite_number,
     nonnegative_integer,
+    required_identifier,
     required_mapping,
     required_text,
 )
@@ -18,6 +24,7 @@ from autoresearch.performance.evidence import validate_evidence
 
 from .benchmark_arms import (
     METRIC_REGISTRY,
+    EvidenceIndex,
     environment_fingerprint,
     summarize_arms,
     validate_environment,
@@ -62,7 +69,9 @@ class BenchmarkSummary(TypedDict):
     latency_speedup: float
 
 
-def validate(value: BenchmarkRecord) -> dict[str, object]:
+def validate(
+    value: BenchmarkRecord | dict, *, evidence_index: EvidenceIndex | None = None
+) -> dict[str, object]:
     if (
         not isinstance(value, dict)
         or type(value.get("version")) is not int
@@ -70,7 +79,7 @@ def validate(value: BenchmarkRecord) -> dict[str, object]:
     ):
         raise ValueError("Expected benchmark version 1 or 2")
     if value["version"] == 2:
-        return _validate_v2(value)
+        return _validate_v2(value, evidence_index)
     return _validate_v1(value)
 
 
@@ -95,7 +104,7 @@ def _validate_v1(value: BenchmarkRecord) -> dict[str, object]:
     measurements: dict[str, SampleStatistics] = {}
     for arm in ("baseline", "candidate"):
         record = required_mapping(value.get(arm), arm)
-        required_text(record.get("revision"), f"{arm} revision")
+        required_identifier(record.get("revision"), f"{arm} revision")
         measurements[arm] = summarize_samples(
             record.get("samples"), arm, allow_zero=False, minimum=2
         )
@@ -123,10 +132,19 @@ def validate_workload(workload: object) -> None:
         required_text(mapping[field], f"workload {field}")
 
 
+def _reject_unknown(mapping: dict, allowed: set[str], label: str) -> None:
+    extra = set(mapping) - allowed
+    if extra:
+        raise ValueError(f"Unknown {label} fields: {sorted(map(str, extra))}")
+
+
 def validate_settings(value: dict) -> tuple[float, float | None]:
     """Validate the parts of a Benchmark v2 contract fixed before collecting samples."""
     required_text(value.get("task_id"), "task_id")
     objective = required_mapping(value.get("objective"), "objective")
+    _reject_unknown(
+        objective, {"metric", "direction", "constraints", "acceptance"}, "objective"
+    )
     metric = required_text(objective.get("metric"), "objective metric")
     if metric not in METRIC_REGISTRY:
         raise ValueError(f"Unsupported objective metric: {metric!r}")
@@ -135,8 +153,11 @@ def validate_settings(value: dict) -> tuple[float, float | None]:
     acceptance = required_mapping(
         objective.get("acceptance", {}), "objective acceptance"
     )
-    if set(acceptance) - {"minimum_relative_improvement", "max_relative_spread"}:
-        raise ValueError("Unknown objective acceptance field")
+    _reject_unknown(
+        acceptance,
+        {"minimum_relative_improvement", "max_relative_spread"},
+        "objective acceptance",
+    )
     minimum_improvement = finite_number(
         acceptance.get("minimum_relative_improvement", 0),
         "minimum_relative_improvement",
@@ -183,28 +204,34 @@ def validate_settings(value: dict) -> tuple[float, float | None]:
     return minimum_improvement, max_spread
 
 
-def relative_spread(summary: SampleStatistics) -> float | None:
-    if summary["median"] == 0:
-        return 0.0 if summary["max"] == 0 else None
-    return (summary["max"] - summary["min"]) / summary["median"]
-
-
-def _validate_v2(value: dict) -> dict[str, object]:
+def _validate_v2(
+    value: dict, evidence_index: EvidenceIndex | None
+) -> dict[str, object]:
+    _reject_unknown(
+        value,
+        {"version", "task_id", "objective", "workload", "measurement", "arms"},
+        "Benchmark v2",
+    )
     minimum_improvement, max_spread = validate_settings(value)
     objective = value["objective"]
     metric = objective["metric"]
     constraints = objective.get("constraints", [])
     measurement = value["measurement"]
     summaries, observed_constraints, fingerprints, receipts = summarize_arms(
-        value.get("arms"), metric, constraints, measurement
+        value.get("arms"),
+        metric,
+        constraints,
+        measurement,
+        evidence_index=evidence_index,
     )
     baseline = summaries["baseline"]["median"]
     candidate = summaries["candidate"]["median"]
-    if objective["direction"] == "maximize":
-        absolute_improvement = candidate - baseline
-    else:
-        absolute_improvement = baseline - candidate
-    relative_improvement = ratio(absolute_improvement, baseline)
+    better, worse = (
+        (candidate, baseline)
+        if objective["direction"] == "maximize"
+        else (baseline, candidate)
+    )
+    relative_improvement = relative_delta(better, worse, baseline)
     constraint_results = []
     for constraint in constraints:
         values = {
@@ -231,7 +258,7 @@ def _validate_v2(value: dict) -> dict[str, object]:
         else relative_improvement > minimum_improvement
     )
     decision = comparison_decision(
-        rejected=absolute_improvement <= 0
+        rejected=better <= worse
         or any(row["blocked_by"] for arm in receipts.values() for row in arm)
         or not all(item["passed"] for item in constraint_results),
         uncertain=noisy or not improvement_clear,

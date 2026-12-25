@@ -11,7 +11,7 @@ from autoresearch.common.validation import (
 )
 
 from .benchmark import validate
-from .benchmark_arms import arm_identity, claim_artifact
+from .benchmark_arms import EvidenceIndex, arm_identity, claim_artifact
 from .kernel_cases import review_kernel
 
 TRAINING = {"loss", "grad", "recovery"}
@@ -69,20 +69,17 @@ def trial_contract(record: dict, baseline: dict, unit: str) -> dict:
     }
 
 
-def _confirmation(evidence, devices, artifacts, kernel_cases):
+def _confirmation(evidence, devices, index: EvidenceIndex, kernel_cases):
     fields = {"screen_id", "confirmation_id", "checks", "benchmark"}
     if kernel_cases is not None:
         fields.add("kernel")
     exact_fields(evidence, fields, "evidence")
     for field in ("screen_id", "confirmation_id"):
-        claim_artifact(artifacts, evidence[field], field)
+        claim_artifact(index.ids, evidence[field], field)
     record = evidence["benchmark"]
     if not isinstance(record, dict) or record.get("version") != 2:
         raise ValueError("Confirmation requires Benchmark v2")
-    summary = validate(record)
-    for windows in summary.get("evidence", {}).values():
-        for window in windows:
-            claim_artifact(artifacts, window["artifact_id"], "artifact_id")
+    summary = validate(record, evidence_index=index)
     if (
         "evidence" in summary
         and summary["metric"] == "latency"
@@ -100,7 +97,7 @@ def _confirmation(evidence, devices, artifacts, kernel_cases):
     if kernel_cases is not None:
         review = review_kernel(evidence["kernel"], kernel_cases, record)
         for case in review["cases"].values():
-            claim_artifact(artifacts, case["artifact_id"], "artifact_id")
+            claim_artifact(index.ids, case["artifact_id"], "artifact_id")
         result["kernel"] = review
         verdicts.append(review["decision"])
     result["decision"] = comparison_decision(
@@ -117,12 +114,13 @@ def _confirmation(evidence, devices, artifacts, kernel_cases):
 def evaluate_trials(
     trials: list,
     devices: int,
-    artifacts: set[str],
+    artifacts: set[str] | EvidenceIndex,
     contract: dict | None = None,
     *,
     kernel_cases: dict | None = None,
 ):
     """Share evidence IDs across independent runs, but deduplicate candidates per run."""
+    index = EvidenceIndex(artifacts) if isinstance(artifacts, set) else artifacts
     decisions = {}
     cost = {}
     identities = set()
@@ -140,7 +138,7 @@ def evaluate_trials(
         if trial["status"] != "completed":
             raise ValueError("Unknown trial status")
         current, identity, decision = _confirmation(
-            trial["evidence"], devices, artifacts, kernel_cases
+            trial["evidence"], devices, index, kernel_cases
         )
         # Both arms run serially. Even before warmup and screening, their
         # declared windows are a lower bound on the all-in trial duration.

@@ -146,3 +146,12 @@ def test_task_result_cli_validates_and_compares(tmp_path: Path) -> None:
         text=True,
     )
     assert json.loads(compared.stdout)["decision"] == "human_review_required"
+
+
+def test_revision_cannot_be_distinguished_by_padding():
+    baseline = report()
+    candidate = report()
+    candidate["revision"] += " "
+    contract = {k: baseline[k] for k in ("task_id", "objective", "criteria")}
+    with pytest.raises(ValueError, match="revision"):
+        compare(contract, baseline, candidate)

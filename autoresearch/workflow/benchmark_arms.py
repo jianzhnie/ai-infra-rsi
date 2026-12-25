@@ -1,5 +1,6 @@
 """Benchmark metric units, environment fingerprints and paired sample validation."""
 
+import dataclasses
 import re
 
 from autoresearch.common.json_io import json_fingerprint as environment_fingerprint
@@ -8,6 +9,7 @@ from autoresearch.common.validation import (
     exact_fields,
     finite_number,
     nonnegative_integer,
+    required_identifier,
     required_mapping,
     required_text,
 )
@@ -42,7 +44,7 @@ def validate_environment(value: object) -> dict:
 
 def arm_identity(arm: dict) -> tuple[str, str]:
     """A hexadecimal configuration digest identifies bytes independent of case."""
-    revision = required_text(arm["code_revision"], "code_revision")
+    revision = required_identifier(arm["code_revision"], "code_revision")
     digest = required_text(arm["config_hash"], "config_hash")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
         raise ValueError("config_hash must be a SHA-256 hex digest")
@@ -50,9 +52,7 @@ def arm_identity(arm: dict) -> tuple[str, str]:
 
 
 def claim_artifact(artifacts: set[str], value, field: str) -> None:
-    artifact = required_text(value, field)
-    if artifact != artifact.strip():
-        raise ValueError(f"Unexpected whitespace in {field}")
+    artifact = required_identifier(value, field)
     if artifact in artifacts:
         raise ValueError(f"Duplicate screen or confirmation evidence: {artifact}")
     artifacts.add(artifact)
@@ -74,6 +74,33 @@ def check_binding(record, arm, link, source):
     return environment
 
 
+@dataclasses.dataclass
+class EvidenceIndex:
+    """One namespace for a benchmark or the entire set of serial searches."""
+
+    ids: set[str] = dataclasses.field(default_factory=set)
+    environments: set[str] = dataclasses.field(default_factory=set)
+    logs: dict[str, str] = dataclasses.field(default_factory=dict)
+
+    def register(self, arms: list[dict], receipts: dict) -> None:
+        # Snapshots are reusable only as environment evidence.
+        for arm in arms:
+            snapshot = required_identifier(
+                arm["environment_artifact"], "environment_artifact"
+            )
+            if snapshot not in self.environments:
+                claim_artifact(self.ids, snapshot, "environment_artifact")
+                self.environments.add(snapshot)
+        for rows in receipts.values():
+            for row in rows:
+                key = row["artifact_id"]
+                claim_artifact(self.ids, key, "artifact_id")
+                # Independent low-resolution observations can coincide.
+                first = self.logs.setdefault(row["log_sha256"], key)
+                if first != key:
+                    row["same_log_as"] = first
+
+
 def evidence_ids(record, summary):
     return {arm["environment_artifact"] for arm in record["arms"]} | {
         row["artifact_id"]
@@ -82,10 +109,16 @@ def evidence_ids(record, summary):
     }
 
 
-def summarize_arms(arms, metric, constraints, measurement):
+def summarize_arms(
+    arms,
+    metric,
+    constraints,
+    measurement,
+    *,
+    evidence_index: EvidenceIndex | None = None,
+):
     repeats = measurement["repeats"]
     receipts = {}
-    artifacts = set()
     required_constraints = {
         item["metric"] for item in constraints if item["metric"] != metric
     }
@@ -110,9 +143,6 @@ def summarize_arms(arms, metric, constraints, measurement):
         }
         if set(arm) != required or arm["id"] != expected_id:
             raise ValueError(f"Invalid {expected_id} arm fields or id")
-        required_text(
-            arm["environment_artifact"], f"{expected_id} environment_artifact"
-        )
         identities.add(arm_identity(arm))
         environment = validate_environment(arm["environment"])
         environments[expected_id] = environment
@@ -127,8 +157,6 @@ def summarize_arms(arms, metric, constraints, measurement):
                 environment["device_count"],
                 metric,
             )
-            for row in rows:
-                claim_artifact(artifacts, row["artifact_id"], "artifact_id")
             receipts[expected_id] = rows
         if set(raw_metrics) != {"unit", "samples", "constraint_metrics"}:
             raise ValueError(f"Invalid {expected_id} raw_metrics fields")
@@ -165,4 +193,6 @@ def summarize_arms(arms, metric, constraints, measurement):
     for field in _ENVIRONMENT_FIELDS:
         if environments["baseline"][field] != environments["candidate"][field]:
             raise ValueError(f"Arm environments differ in {field}")
+    index = evidence_index if evidence_index is not None else EvidenceIndex()
+    index.register(arms, receipts)
     return summaries, observed_constraints, fingerprints, receipts

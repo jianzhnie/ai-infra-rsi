@@ -1,7 +1,7 @@
 """Check per-shape caller regressions independently of aggregate latency."""
 
 from autoresearch.common.decisions import comparison_decision
-from autoresearch.common.stats import summarize_samples
+from autoresearch.common.stats import relative_delta, relative_spread, summarize_samples
 from autoresearch.common.validation import (
     exact_fields,
     finite_number,
@@ -9,8 +9,6 @@ from autoresearch.common.validation import (
     unique_records,
 )
 from autoresearch.performance.kernel_observations import reduce_observations
-
-from .benchmark import relative_spread
 
 
 def validate_cases(cases: list) -> dict:
@@ -37,7 +35,9 @@ def _review_case(case, limit, implementation, repeats, max_spread):
     )
     if baseline["count"] != repeats or candidate["count"] != repeats:
         raise ValueError("Kernel case sample count must match measurement repeats")
-    regression = (candidate["median"] - baseline["median"]) / baseline["median"]
+    regression = relative_delta(
+        candidate["median"], baseline["median"], baseline["median"]
+    )
     spread = max(relative_spread(baseline), relative_spread(candidate))
     failed = []
     if actual is not None and actual != implementation:

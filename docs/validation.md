@@ -33,9 +33,11 @@ Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`
 - `objective.constraints` 约束双方，常规样本模式的约束实测值放在 `raw_metrics.constraint_metrics`。
 - `objective.acceptance` 可预设最小相对改善和最大相对波动；输出 accepted/rejected/inconclusive 仍需复测与人工晋级。
 
-环境 hash 只表示字段一致，不证明环境真实。吞吐跨窗口用 `sum(work)/sum(time)`，请求延迟分位数从原始请求计算，不能平均多个 P99。
+**兼容性与边界**　v2 只接收上列根字段。`objective` 只接收 `metric`、`direction`、`constraints` 和 `acceptance`。旧记录若有扩展说明，另存为配套文件。拼错或放错的门槛须对照原计划修正后再复核。版本、配置摘要和证据 ID 不接受首尾空白。相对改善须严格超过 `minimum_relative_improvement`，相对波动允许等于 `max_relative_spread`。例如以 1.0 为基线，1.1 恰好改善 10%，最低改善设为 10% 时判为 `inconclusive`。两项比例按输入数值的十进制表示计算差值。
 
 迁移工具 `performance-regression` 仍按百分数接受恰好等于上限的退化。旧报告若因浮点边界的修正与离线复算不一致，保留原件并用原始配置重新生成离线结果。`migration-report` 中每个用例须提供独立结果文件。算子调优可按[稳定性规则](../.agents/skills/kernel-autotuning/references/guide.md)设置波动上限。
+
+环境 hash 只表示字段一致，不证明环境真实。吞吐跨窗口用 `sum(work)/sum(time)`，请求延迟分位数从原始请求计算，不能平均多个 P99。
 
 ### 从原始窗口复算
 
@@ -84,7 +86,7 @@ python3 -m autoresearch.workflow.benchmark .agents/skills/compare-performance-ru
 - 每个 `raw_metrics.windows[]` 用唯一的 `artifact_id`，`log` 只含 `config` 与 `result`，分别放完整的 `nccl-to-hccl` 输入和 rank 0 JSON。`mode=hccl`，`soak_seconds=0`。两组可比较不同 execution 或 sync。每组 `code_revision` 和 `config_hash` 必须分别等于该组的 `revision` 和 `input_sha256`。后者沿用迁移工具的排序键 JSON 摘要，和窗口整体的 `log_sha256` 口径不同。
 - 要求拓扑、rank 到主机的映射、路由矩阵、固定或轮换方式及窗口预算一致。重放计数、载荷检查、逐 rank 计时与资源校验，拒绝重复的完整计时矩阵。轮换路由的 `routes` 提供分路由尾延迟，`slowest_step` 仍指按窗口拼接的全局计时步。`wall_seconds` 是计时段之和，不包含预热和校验。此边界只用于前向筛选，不能替代训练更新、服务请求或长稳验收。
 
-**审计**　`evidence` 输出逐窗样本、耗时、阻断原因和 `log_sha256`。摘要按原始 `log` 对象的排序键紧凑 UTF-8 JSON 计算。回放和迁移还检查跨试验和搜索组的产物 ID 复用，串行总成本至少覆盖两组正式窗口。留出计划须冻结同一 `measurement`，迁移报告在各轮的 `window_reviews` 中保留逐窗结果。仍需人工核对原始文件、采集独立性、请求内容、到达时间表和实际执行路径。摘要和 ID 无法验证这些事实。
+**审计**　`evidence` 输出逐窗样本、耗时、阻断原因和 `log_sha256`。环境快照可多次引用，其 ID 不能充当搜索回执、筛选、复核、正式窗口或形状证据。若不同窗口 ID 的日志摘要相同，后出现的窗口用 `same_log_as` 指向输入顺序中首个 ID，范围覆盖同次对照、回放或迁移命令。低精度计时可能重复，标记本身不改变数值判定。采用前须核对采集批次，独立性不明时暂停晋级。摘要按原始 `log` 对象的排序键紧凑 UTF-8 JSON 计算。回放和迁移还检查跨试验和搜索组的产物 ID 复用，串行总成本至少覆盖两组正式窗口。留出计划须冻结同一 `measurement`，迁移报告在各轮的 `window_reviews` 中保留逐窗结果。仍需人工核对原始文件、采集独立性、请求内容、到达时间表和实际执行路径。摘要和 ID 无法验证这些事实。
 
 
 ## 从单次改动到跨任务验证

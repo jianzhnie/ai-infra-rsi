@@ -3,7 +3,7 @@
 from collections import Counter
 from statistics import median
 
-from autoresearch.common.stats import ratio
+from autoresearch.common.stats import ratio, relative_delta
 
 
 def _comparison(rows, reference, task):
@@ -23,7 +23,7 @@ def _comparison(rows, reference, task):
     if before["baseline_range"] and after["baseline_range"]:
         values = before["baseline_range"] + after["baseline_range"]
         high = max(values)
-        drift = ratio(high - min(values), high, zero=0)
+        drift = relative_delta(high, min(values), high) if high else 0.0
         result["baseline_drift"] = drift
         if task.max_baseline_drift is not None and drift > task.max_baseline_drift:
             result["outcome"] = "excluded"
@@ -39,7 +39,9 @@ def _comparison(rows, reference, task):
         maximize = task.contract["objective"]["direction"] == "maximize"
         result.update(
             outcome="both_confirmed",
-            relative_improvement=ratio(b - a if maximize else a - b, a),
+            relative_improvement=relative_delta(b, a, a)
+            if maximize
+            else relative_delta(a, b, a),
             first_confirmed_seconds_saved=before["first_confirmed_seconds"]
             - after["first_confirmed_seconds"],
         )

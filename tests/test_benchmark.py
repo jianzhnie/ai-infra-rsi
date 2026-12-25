@@ -589,3 +589,75 @@ def test_gemm_binding_rejects_relabelled_environment_artifacts(tmp_path):
     record["arms"][0]["environment_artifact"] = "baseline/gemm.json"
     with pytest.raises(ValueError, match="Duplicate"):
         review_microbenchmark(record, validate(record), folder / "binding.json")
+
+
+@pytest.mark.parametrize("scope", ["root", "objective"])
+def test_v2_does_not_ignore_misplaced_acceptance(scope):
+    report = sample_v2()
+    obj = report["objective"]
+    limits = obj.pop("acceptance")
+    limits["minimum_relative_improvement"] = 0.5
+    (report if scope == "root" else obj)["acceptence"] = limits
+    with pytest.raises(ValueError, match="acceptence"):
+        validate(report)
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_whitespace_cannot_create_a_distinct_revision(version):
+    if version == 1:
+        report = sample()
+        report["candidate"]["revision"] = report["baseline"]["revision"] + "\n"
+    else:
+        report = sample_v2()
+        baseline, candidate = report["arms"]
+        candidate.update(
+            code_revision=" same-code", config_hash=baseline["config_hash"]
+        )
+    with pytest.raises(ValueError, match="revision"):
+        validate(report)
+
+
+@pytest.mark.parametrize("arm_index", [0, 1])
+def test_window_cannot_reuse_an_environment_id(arm_index):
+    report = training_windows()
+    report["arms"][arm_index]["environment_artifact"] = report["arms"][1 - arm_index][
+        "raw_metrics"
+    ]["windows"][0]["artifact_id"]
+    with pytest.raises(ValueError, match="Duplicate"):
+        validate(report)
+
+
+@pytest.mark.parametrize(
+    ("samples", "threshold", "decision"),
+    [
+        ([1.1] * 3, 0.1, "inconclusive"),
+        ([1.1] * 3, 0.09999999999999999, "accepted"),
+        ([1.14, 1.2, 1.26], 0.1, "accepted"),
+    ],
+)
+def test_decimal_thresholds_are_strict_for_gain_and_inclusive_for_spread(
+    samples, threshold, decision
+):
+    report = sample_v2()
+    report["objective"]["acceptance"]["minimum_relative_improvement"] = threshold
+    report["arms"][0]["raw_metrics"]["samples"] = [1] * 3
+    report["arms"][1]["raw_metrics"]["samples"] = samples
+    assert validate(report)["decision"] == decision
+
+
+def test_even_decimal_median_does_not_clear_strict_threshold_by_rounding():
+    report = sample_v2()
+    report["measurement"]["repeats"] = 4
+    report["objective"]["acceptance"] = {"minimum_relative_improvement": 0.2}
+    report["arms"][0]["raw_metrics"]["samples"] = [1] * 4
+    report["arms"][1]["raw_metrics"]["samples"] = [1.1, 1.1, 1.3, 1.3]
+    assert validate(report)["decision"] == "inconclusive"
+
+
+def test_log_relabelled_in_one_comparison_is_visible_for_review():
+    record = training_windows()
+    windows = record["arms"][1]["raw_metrics"]["windows"]
+    windows[1]["log"] = copy.deepcopy(windows[0]["log"])
+    receipts = validate(record)["evidence"]["candidate"]
+    assert "same_log_as" not in receipts[0]
+    assert receipts[1]["same_log_as"] == windows[0]["artifact_id"]
