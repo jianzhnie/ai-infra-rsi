@@ -1,5 +1,7 @@
 """Check request summaries before ranking measured serving load points."""
 
+import math
+
 from autoresearch.common.validation import (
     finite_number,
     nonnegative_integer,
@@ -91,6 +93,19 @@ def _validate_rates(summary: dict, limits: dict, excluded: int) -> tuple[float, 
         raise ValueError("goodput must represent a whole number of requests")
     if all(limit is None for limit in limits.values()) and goodput != eligible / window:
         raise ValueError("goodput must count all successes without SLO limits")
+    if summary["successful_requests"] and summary["latency_ms"]["p99"] > window * 1000:
+        raise ValueError("Latency percentile exceeds the drained window")
+    # Every passing request satisfies each active limit. Both order statistics
+    # of an interpolated percentile must be in that prefix to prove a conflict.
+    for field in ("ttft_ms", "tpot_ms", "latency_ms"):
+        limit = limits["max_" + field]
+        if limit is None or not passed:
+            continue
+        values = summary[field]
+        for q in (50, 95, 99):
+            upper = math.ceil((values["count"] - 1) * (q / 100))
+            if upper < passed and values[f"p{q}"] > math.nextafter(limit, math.inf):
+                raise ValueError(f"{field} percentile contradicts SLO goodput")
     output_tokens = nonnegative_integer(summary["output_tokens"], "output_tokens")
     multi = summary["tpot_ms"]["count"]
     if output_tokens < excluded + 2 * multi or (

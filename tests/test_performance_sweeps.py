@@ -551,3 +551,38 @@ def test_training_sweep_audits_individual_steps_before_ranking():
     assert run["utilization"]["mfu"] < 1
     assert report["retest_order"] == ["baseline"]
     assert run["implausible_update_ids"] == ["s1"]
+
+
+def test_drained_request_window_cannot_be_shorter_than_one_completion():
+    spec = read_json(template("serving-log"))
+    with pytest.raises(ValueError, match="window"):
+        serving_log(spec | {"window_seconds": 0.19})
+    sweep = read_json(template("serving-sweep"))
+    sweep["configs"][0]["points"][0]["window_seconds"] = 0.001
+    with pytest.raises(ValueError, match="window"):
+        screen_serving(sweep)
+
+
+def test_sweep_preserves_integer_counts_and_timeout_breakdown():
+    point = screen_serving(read_json(template("serving-sweep")))["configs"][1][
+        "points"
+    ][0]
+    assert point["passed_requests"] == 1
+    assert point["timeout_requests"] == 1
+    assert point["failed_requests"] == 0
+    assert point["attainment"] == 0.5
+
+
+def test_detailed_export_rejects_ttft_after_benchmark_end():
+    with pytest.raises(ValueError, match="duration"):
+        audit_vllm(
+            {
+                "duration": 1,
+                "completed": 1,
+                "total_output_tokens": 1,
+                "ttfts": [1.01],
+                "itls": [[]],
+                "output_lens": [1],
+                "errors": [""],
+            }
+        )

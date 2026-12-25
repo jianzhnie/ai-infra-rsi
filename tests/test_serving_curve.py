@@ -189,3 +189,15 @@ def test_curve_accepts_goodput_with_inexact_float_product():
         ]
     )
     assert result["best_observed_goodput_requests_per_second"] == 0.29
+
+
+def test_curve_cannot_claim_every_success_passed_with_a_tail_over_slo():
+    bad = summary(80)
+    bad["goodput_requests_per_second"] = 1
+    with pytest.raises(ValueError, match="SLO"):
+        summarize_curve(
+            [
+                {"label": "high", "arrival_rate_rps": 2, "summary": bad},
+                {"label": "low", "arrival_rate_rps": 1, "summary": summary(10)},
+            ]
+        )

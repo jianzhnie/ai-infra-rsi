@@ -7,7 +7,42 @@ from autoresearch.common.validation import (
     unique_records,
 )
 
-from .requests import summarize_with_count
+from .requests import summarize_with_count, validate_slo
+
+
+def validate_policy(spec: dict) -> None:
+    if all(value is None for value in validate_slo(spec["slo"]).values()):
+        raise ValueError("At least one SLO must be enabled")
+    failure_limit = finite_number(
+        spec["max_failure_ratio"], "max_failure_ratio", allow_zero=True
+    )
+    minimum = finite_number(spec["min_attainment"], "min_attainment")
+    if failure_limit > 1 or minimum > 1:
+        raise ValueError("Failure and attainment fractions cannot exceed 1")
+
+
+def evaluate_window(requests: list, seconds: float, policy: dict) -> dict:
+    """Use the declared policy and all attempted requests for both denominators."""
+    summary, passed = summarize_with_count(requests, seconds, policy["slo"])
+    count = summary["request_count"]
+    failed = summary["failed_or_timeout_requests"]
+    timeouts = sum(row["status"] == "timeout" for row in requests)
+    failures = failed / count
+    attainment = passed / count
+    reasons = []
+    if failures > policy["max_failure_ratio"]:
+        reasons.append("failure_ratio")
+    if attainment < policy["min_attainment"]:
+        reasons.append("attainment")
+    return {
+        "passed_requests": passed,
+        "timeout_requests": timeouts,
+        "failed_requests": failed - timeouts,
+        "failure_ratio": failures,
+        "attainment": attainment,
+        "blocked_by": reasons,
+        "summary": summary,
+    }
 
 
 def screen_serving(spec: dict) -> dict:
@@ -25,12 +60,7 @@ def screen_serving(spec: dict) -> dict:
     )
     required_text(spec["workload_id"], "workload_id")
     target = finite_number(spec["target_rps"], "target_rps")
-    failure_limit = finite_number(
-        spec["max_failure_ratio"], "max_failure_ratio", allow_zero=True
-    )
-    minimum = finite_number(spec["min_attainment"], "min_attainment")
-    if failure_limit > 1 or minimum > 1:
-        raise ValueError("Failure and attainment fractions cannot exceed 1")
+    validate_policy(spec)
     configs = []
     reference = None
     for config in unique_records(
@@ -52,33 +82,16 @@ def screen_serving(spec: dict) -> dict:
             if rate in replay:
                 raise ValueError("Duplicate arrival rate")
             requests = point["requests"]
-            summary, passed = summarize_with_count(
-                requests, point["window_seconds"], spec["slo"]
-            )
-            if all(value is None for value in summary["slo"].values()):
-                raise ValueError("At least one SLO must be enabled")
+            window = evaluate_window(requests, point["window_seconds"], spec)
+            reasons.extend(f"{reason}@{rate}" for reason in window["blocked_by"])
             replay[rate] = (
                 point["replay_id"],
                 frozenset(r["request_id"] for r in requests),
             )
-            goodput = summary["goodput_requests_per_second"]
             if rate == target:
-                target_goodput = goodput
-            count = summary["request_count"]
-            failures = summary["failed_or_timeout_requests"] / count
-            attainment = passed / count
-            if failures > failure_limit:
-                reasons.append(f"failure_ratio@{rate}")
-            if attainment < minimum:
-                reasons.append(f"attainment@{rate}")
+                target_goodput = window["summary"]["goodput_requests_per_second"]
             points.append(
-                {
-                    "replay_id": point["replay_id"],
-                    "arrival_rate_rps": rate,
-                    "failure_ratio": failures,
-                    "attainment": attainment,
-                    "summary": summary,
-                }
+                {"replay_id": point["replay_id"], "arrival_rate_rps": rate, **window}
             )
         if target_goodput is None:
             raise ValueError("target_rps must be an observed point")

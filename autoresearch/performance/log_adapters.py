@@ -82,7 +82,7 @@ def training_log(spec):
     }
 
 
-def serving_log(spec):
+def request_records(spec):
     exact_fields(spec, {"format", "window_seconds", "records"}, "serving log")
     if spec["format"] != "vllm-ascend-request-v1":
         raise ValueError("Unknown serving log format")
@@ -105,6 +105,11 @@ def serving_log(spec):
                 else finite_number(value, key, allow_zero=key == "ttft") * 1000
             )
         requests.append(request)
+    return requests, window
+
+
+def serving_log(spec):
+    requests, window = request_records(spec)
     summary = summarize_requests(requests, window, dict.fromkeys(SLO_FIELDS))
     return {
         "window_seconds": window,
@@ -185,6 +190,7 @@ def audit_vllm(record):
     count = len(record["errors"])
     if any(len(record[k]) != count for k in arrays):
         raise ValueError("Mismatched request counts")
+    duration = finite_number(record["duration"], "duration")
     tokens = completed = 0
     ttfts = []
     for length, first, gaps, error in zip(*(record[k] for k in arrays), strict=True):
@@ -198,6 +204,8 @@ def audit_vllm(record):
             if length:
                 raise ValueError("Failed request with counted tokens")
             continue
+        if first > duration:
+            raise ValueError("TTFT exceeds benchmark duration")
         tokens += length
         completed += 1
         ttfts.append(first * 1000)
@@ -207,7 +215,6 @@ def audit_vllm(record):
         record["total_output_tokens"], "total_output_tokens"
     ):
         raise ValueError("Request details disagree with summary")
-    duration = finite_number(record["duration"], "duration")
     return {
         "requests": count,
         "failed": count - completed,

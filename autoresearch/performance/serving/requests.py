@@ -69,6 +69,8 @@ def summarize_with_count(
         request_latency = finite_number(request["latency_ms"], "latency_ms")
         if request_ttft > request_latency:
             raise ValueError("ttft_ms cannot exceed latency_ms")
+        if request_latency > window_seconds * 1000:
+            raise ValueError("Successful request latency exceeds the drained window")
         tokens = request["output_tokens"]
         if type(tokens) is not int or tokens < 1:
             raise ValueError("Successful requests require at least one output token")
