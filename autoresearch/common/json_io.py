@@ -7,15 +7,19 @@ from pathlib import Path
 from .validation import finite_value
 
 
-def json_fingerprint(value: dict) -> str:
-    encoded = json.dumps(
+def canonical_json_bytes(value: object) -> bytes:
+    """Stable encoding shared by whole records and streaming trace events."""
+    return json.dumps(
         value,
         allow_nan=False,
         sort_keys=True,
         separators=(",", ":"),
         ensure_ascii=False,
-    )
-    return hashlib.sha256(encoded.encode()).hexdigest()
+    ).encode("utf-8")
+
+
+def json_fingerprint(value: object) -> str:
+    return hashlib.sha256(canonical_json_bytes(value)).hexdigest()
 
 
 def _unique_object(pairs: list[tuple[str, object]]) -> dict:

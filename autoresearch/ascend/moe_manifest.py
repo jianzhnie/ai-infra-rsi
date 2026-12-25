@@ -1,5 +1,6 @@
 """Verify complete, immutable rank inputs for Level1 MoE diagnosis."""
 
+import hashlib
 import re
 from pathlib import Path
 
@@ -38,6 +39,7 @@ def _read_ranks(plan):
     ranks = []
     traces = []
     hashes = set()
+    event_hashes = set()
     captures = set()
     root = Path(plan["trace_dir"])
     world = len(plan["send"])
@@ -73,12 +75,18 @@ def _read_ranks(plan):
             if checksum in hashes:
                 raise ValueError(f"rank {rank}: duplicate raw trace")
             hashes.add(checksum)
+            digest = hashlib.sha256()
             try:
                 rows = trace_steps(
-                    iter_trace(path, {}, bare=True), plan["moe"]["steps"]
+                    iter_trace(path, {}, bare=True, event_digest=digest),
+                    plan["moe"]["steps"],
                 )
             except ValueError as exc:
                 raise ValueError(f"rank {rank}: {exc}") from exc
+        events_sha256 = digest.hexdigest()
+        if events_sha256 in event_hashes:
+            raise ValueError(f"rank {rank}: duplicate raw trace events")
+        event_hashes.add(events_sha256)
         eager = plan["moe"].get("execution", "eager") == "eager"
         if any((row["max_host_alltoall_us"] is not None) != eager for row in rows):
             raise ValueError(f"rank {rank}: unexpected eager host calls")
@@ -87,6 +95,7 @@ def _read_ranks(plan):
                 "rank": rank,
                 "path": path.relative_to(root).as_posix(),
                 "sha256": checksum,
+                "events_sha256": events_sha256,
                 "metadata_sha256": metadata_sha,
                 "artifact_id": f"ascend-moe/{checksum}",
             }
@@ -117,7 +126,12 @@ def _manifest(config, traces, capture):
         "time_unit": "us",
         "config": config,
         "capture_id": capture,
-        "traces": traces,
+        # Keep the original v1 manifest byte contract. The event digest is
+        # derived from verified files, never supplied by the caller.
+        "traces": [
+            {key: value for key, value in trace.items() if key != "events_sha256"}
+            for trace in traces
+        ],
     }
 
 

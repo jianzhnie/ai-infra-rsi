@@ -1090,6 +1090,7 @@ def test_ascend_profile_round_trip_without_optional_packages(tmp_path):
         "metadata",
         "trace",
         "duplicate",
+        "reformatted",
         "unit",
         "steps",
         "unknown",
@@ -1116,11 +1117,13 @@ def test_ascend_manifest_reopens_unique_originals(tmp_path, bad, monkeypatch):
         meta.write_text(meta.read_text() + " ")
     elif bad == "trace":
         raw.write_text(raw.read_text() + " trailing")
-    elif bad == "duplicate":
-        raw.write_bytes(
-            next((tmp_path / "rank0").rglob("trace_view.json")).read_bytes()
-        )
-        with pytest.raises(ValueError):
+    elif bad in ("duplicate", "reformatted"):
+        original = next((tmp_path / "rank0").rglob("trace_view.json"))
+        if bad == "duplicate":
+            raw.write_bytes(original.read_bytes())
+        else:
+            raw.write_text(json.dumps(json.loads(original.read_text()), sort_keys=True))
+        with pytest.raises(ValueError, match="duplicate raw trace"):
             run("manifest", config, tmp_path)
     elif bad == "capture":
         meta.write_text(
@@ -1298,3 +1301,60 @@ def test_bad_spread_limit_is_rejected_before_callbacks(limit):
             max_bytes=3,
             max_relative_spread=limit,
         )
+
+
+@pytest.mark.parametrize("reuse", ["events", "capture", "independent", "legacy"])
+def test_moe_profile_binding_requires_independent_captures(tmp_path, reuse):
+    from workflow_samples import moe_windows
+
+    from autoresearch.ascend.inputs import input_digest
+    from autoresearch.ascend_moe_profile import run
+    from autoresearch.common.json_io import json_fingerprint
+    from autoresearch.workflow.benchmark import validate
+    from autoresearch.workflow.profile_review import review_profiles
+
+    record = moe_windows()
+    paths = []
+    for index, arm in enumerate(record["arms"]):
+        root = tmp_path / arm["id"]
+        moe_profile_files(root)
+        config = arm["raw_metrics"]["windows"][0]["log"]["config"]
+        for rank in range(2):
+            folder = root / f"rank{rank}"
+            metadata = {"rank": rank, "input_sha256": input_digest(config)}
+            if reuse != "legacy":
+                metadata["capture_id"] = (
+                    "a" if not index or reuse == "capture" else "b"
+                ) * 32
+            (folder / "metadata.json").write_text(json.dumps(metadata))
+            if index:
+                raw = next(folder.rglob("trace_view.json"))
+                events = json.loads(raw.read_text())
+                if reuse != "events":
+                    for event in events:
+                        event["ts"] = str(int(event["ts"]) + 100)
+                raw.write_text(json.dumps(events, indent=2, sort_keys=True))
+        manifest = run("manifest", config, root)
+        (root / "manifest.json").write_text(json.dumps(manifest))
+        binding = {
+            key: arm[key] for key in ("code_revision", "environment", "config_hash")
+        }
+        binding.update(
+            version=1,
+            task_id=record["task_id"],
+            arm_id=arm["id"],
+            workload=record["workload"],
+            boundary="moe_forward",
+            manifest="manifest.json",
+            manifest_sha256=json_fingerprint(manifest),
+        )
+        paths.append(root / "binding.json")
+        paths[-1].write_text(json.dumps(binding))
+
+    summary = validate(record)
+    if reuse in ("independent", "legacy"):
+        reports = review_profiles(record, summary, paths)
+        assert set(reports) == {"baseline", "candidate"}
+        return
+    with pytest.raises(ValueError, match="Reused raw trace|capture_id"):
+        review_profiles(record, summary, paths)
