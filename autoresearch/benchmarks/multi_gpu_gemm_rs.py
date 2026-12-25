@@ -9,23 +9,19 @@ Run on one node with, for example:
         --module autoresearch.benchmarks.multi_gpu_gemm_rs
 """
 
+from __future__ import annotations
+
 import argparse
 import os
 from collections.abc import Callable
+from typing import TYPE_CHECKING
 
-import pandas as pd
-import torch
-import torch.distributed as dist
-import torch.distributed._symmetric_memory as symm_mem
-from vllm.config import VllmConfig, set_current_vllm_config
-from vllm.distributed import cleanup_dist_env_and_memory
-from vllm.distributed.parallel_state import (
-    get_tp_group,
-    init_distributed_environment,
-    initialize_model_parallel,
-)
+from .evidence import FORMAT, summarize, validate_slots
+from .recording import add_output, environment, save_record, witness
 
-from .gemm import gemm_tflops, median_latency_us
+if TYPE_CHECKING:
+    import torch
+    import torch.distributed as dist
 
 
 def parse_args() -> argparse.Namespace:
@@ -42,7 +38,18 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--num-workspaces", type=int, default=10)
     parser.add_argument("--warmup-replays", type=int, default=5)
     parser.add_argument("--samples", type=int, default=20)
-    return parser.parse_args()
+    add_output(parser)
+    args = parser.parse_args()
+    if (
+        min(*args.m, *args.k, args.n, args.num_workspaces, args.samples) <= 0
+        or args.warmup_replays < 0
+    ):
+        parser.error(
+            "Dimensions, workspaces and samples must be positive and warmup nonnegative"
+        )
+    if len(set(args.m)) != len(args.m) or len(set(args.k)) != len(args.k):
+        parser.error("Duplicate GEMM shapes")
+    return args
 
 
 def make_gemm_rs(
@@ -53,6 +60,9 @@ def make_gemm_rs(
     rows: int,
     device_group: dist.ProcessGroup,
 ) -> Callable[[], None]:
+    import torch
+    import torch.distributed as dist
+
     def run() -> None:
         torch.mm(x, weight.T, out=partial[:rows])
         dist.reduce_scatter_single(output, partial, group=device_group)
@@ -60,38 +70,49 @@ def make_gemm_rs(
     return run
 
 
+def _gather(value, cpu_group):
+    import torch.distributed as dist
+
+    workers = [None] * dist.get_world_size(cpu_group)
+    dist.all_gather_object(workers, value, group=cpu_group)
+    return workers
+
+
 def check_correctness(
-    runs: dict[str, Callable[[], None]],
-    outputs: dict[str, torch.Tensor],
-    x: torch.Tensor,
-    weight: torch.Tensor,
-    padded_rows: int,
-    rank: int,
-    device_group: dist.ProcessGroup,
-) -> None:
-    expected_full = torch.zeros(
-        (padded_rows, weight.shape[0]),
-        dtype=x.dtype,
-        device=x.device,
-    )
-    torch.mm(x, weight.T, out=expected_full[: x.shape[0]])
-    dist.all_reduce(expected_full, group=device_group)
-    expected = expected_full.chunk(dist.get_world_size(device_group))[rank]
-    for name, run in runs.items():
-        run()
-        torch.accelerator.synchronize()
-        torch.testing.assert_close(
-            outputs[name],
-            expected,
-            rtol=5e-2,
-            atol=4.0,
-        )
+    graphs, outputs, inputs, weights, padded_m, rank, device_group, cpu_group, timer
+):
+    """Check each captured workspace. All ranks see the same failures before timing."""
+    import torch
+    import torch.distributed as dist
+
+    m, n = inputs[0].shape[0], weights[0].shape[0]
+    rows = padded_m // dist.get_world_size(device_group)
+    valid = min(rows, max(0, m - rank * rows))
+    checks = {name: [] for name in graphs}
+    for slot, (x, weight) in enumerate(zip(inputs, weights, strict=True)):
+        expected = torch.zeros((padded_m, n), device=x.device, dtype=torch.float32)
+        torch.mm(x.float(), weight.T.float(), out=expected[:m])
+        dist.all_reduce(expected, group=device_group)
+        ref = expected[rank * rows : (rank + 1) * rows]
+        for name, bundles in graphs.items():
+            output = outputs[name]
+            output.fill_(float("nan"))
+            bundles[slot].replay()
+            checks[name].append(witness(output, ref, slot, "gemm_rs", valid))
+    workers = _gather(checks, cpu_group)
+    for worker, data in enumerate(workers):
+        for name in graphs:
+            validate_slots(data[name], timer, worker, rows, m, n)
+    return workers
 
 
 def capture_graph(
     run: Callable[[], None],
     cpu_group: dist.ProcessGroup,
 ) -> tuple[torch.cuda.CUDAGraph, torch.cuda.Stream]:
+    import torch
+    import torch.distributed as dist
+
     stream = torch.cuda.Stream()
     stream.wait_stream(torch.cuda.current_stream())
     dist.barrier(group=cpu_group)
@@ -113,9 +134,10 @@ def benchmark_graphs(
     candidate_graphs: dict[str, list[torch.cuda.CUDAGraph]],
     warmup_replays: int,
     samples: int,
-    device_group: dist.ProcessGroup,
     device_barrier: Callable[[], None],
-) -> dict[str, float]:
+) -> dict[str, list[float]]:
+    import torch
+
     candidate_names = list(candidate_graphs)
 
     def replay_order(round_index: int):
@@ -129,7 +151,7 @@ def benchmark_graphs(
         for _, graph in replay_order(round_index):
             device_barrier()
             graph.replay()
-    torch.accelerator.synchronize()
+    torch.cuda.synchronize()
 
     timings: dict[str, list[float]] = {name: [] for name in candidate_names}
     start = torch.cuda.Event(enable_timing=True)
@@ -142,14 +164,8 @@ def benchmark_graphs(
             end.record()
             end.synchronize()
 
-            elapsed_ms = torch.tensor(
-                start.elapsed_time(end),
-                dtype=torch.float64,
-                device=torch.accelerator.current_device_index(),
-            )
-            dist.all_reduce(elapsed_ms, op=dist.ReduceOp.MAX, group=device_group)
-            timings[name].append(elapsed_ms.item())
-    return {name: median_latency_us(values) for name, values in timings.items()}
+            timings[name].append(start.elapsed_time(end))
+    return timings
 
 
 def benchmark_shape(
@@ -165,16 +181,24 @@ def benchmark_shape(
     device_group: dist.ProcessGroup,
     cpu_group: dist.ProcessGroup,
     device_barrier: Callable[[], None],
-) -> dict[str, float | int]:
+) -> dict:
+    import torch
+    import torch.distributed._symmetric_memory as symm_mem
+
     padded_m = (m + world_size - 1) // world_size * world_size
     local_m = padded_m // world_size
 
-    torch.manual_seed(1000 + rank * 10 + m + k)
+    seed = 1000 + m + k
+    generator = torch.Generator(device=device).manual_seed(seed + rank * 10)
     inputs = []
     weights = []
     for _ in range(num_workspaces):
-        inputs.append(torch.randn(m, k, dtype=torch.bfloat16, device=device))
-        weights.append(torch.randn(n, k, dtype=torch.bfloat16, device=device))
+        inputs.append(
+            torch.randn(m, k, dtype=torch.bfloat16, device=device, generator=generator)
+        )
+        weights.append(
+            torch.randn(n, k, dtype=torch.bfloat16, device=device, generator=generator)
+        )
 
     ring_partial = torch.empty(padded_m, n, dtype=torch.bfloat16, device=device)
     ldmc_partial = symm_mem.empty(
@@ -190,7 +214,7 @@ def benchmark_shape(
         ldmc_partial[m:].zero_()
 
     candidate_runs = {
-        "ring_ll_us": [
+        "standard": [
             make_gemm_rs(
                 x,
                 weight,
@@ -201,7 +225,7 @@ def benchmark_shape(
             )
             for x, weight in zip(inputs, weights, strict=True)
         ],
-        "ldmc_us": [
+        "symmetric": [
             make_gemm_rs(
                 x,
                 weight,
@@ -213,18 +237,6 @@ def benchmark_shape(
             for x, weight in zip(inputs, weights, strict=True)
         ],
     }
-    x = inputs[0]
-    weight = weights[0]
-    check_correctness(
-        {name: runs[0] for name, runs in candidate_runs.items()},
-        {"ring_ll_us": ring_output, "ldmc_us": ldmc_output},
-        x,
-        weight,
-        padded_m,
-        rank,
-        device_group,
-    )
-
     candidate_graphs = {}
     graph_keepalive: list[object] = [ldmc_handle]
     for name, runs in candidate_runs.items():
@@ -232,39 +244,89 @@ def benchmark_shape(
         candidate_graphs[name] = [graph for graph, _ in bundles]
         graph_keepalive.extend(bundles)
 
-    times = benchmark_graphs(
+    timer = {
+        "method": "gemm_rs",
+        "warmup": warmup_replays,
+        "slots": num_workspaces,
+        "rounds": samples,
+        "inner": 1,
+        "replays": 1,
+    }
+    checks = check_correctness(
         candidate_graphs,
-        warmup_replays,
-        samples,
+        {"standard": ring_output, "symmetric": ldmc_output},
+        inputs,
+        weights,
+        padded_m,
+        rank,
         device_group,
-        device_barrier,
+        cpu_group,
+        timer,
     )
-    global_k = k * world_size
+    # Retain each local interval, then align by round offline. No per-sample MAX
+    # or serialization collective is issued between the two measurements.
+    timings = _gather(
+        benchmark_graphs(candidate_graphs, warmup_replays, samples, device_barrier),
+        cpu_group,
+    )
     return {
-        "M": m,
-        "N": n,
-        "K_per_rank": k,
-        "K_global": global_k,
-        **times,
-        "ring_ll_tflops": gemm_tflops(m, n, global_k, times["ring_ll_us"]),
-        "ldmc_tflops": gemm_tflops(m, n, global_k, times["ldmc_us"]),
-        "ldmc_speedup": times["ring_ll_us"] / times["ldmc_us"],
+        "case_id": f"gemm-rs/{m}x{n}x{k}",
+        "m": m,
+        "n": n,
+        "k_per_rank": k,
+        "seed": seed,
+        "layout": "NT",
+        "timer": timer,
+        "variants": [
+            {
+                "name": name,
+                "ranks": [
+                    {"rank": r, "elapsed_ms": values[name], "checks": checks[r][name]}
+                    for r, values in enumerate(timings)
+                ],
+            }
+            for name in candidate_graphs
+        ],
     }
 
 
-def main() -> None:
-    args = parse_args()
-    if not args.m or min(args.m) <= 0 or not args.k or min(args.k) <= 0:
-        raise ValueError("M and K dimensions must be positive")
-    if min(args.n, args.num_workspaces, args.samples) <= 0 or args.warmup_replays < 0:
-        raise ValueError(
-            "N, workspaces and samples must be positive; warmup must be nonnegative"
+def _print_table(raw, metadata):
+    import pandas as pd
+
+    results = []
+    for case in summarize(raw)["cases"]:
+        standard, symmetric = case["variants"]
+        # Preserve historical table headers. They describe allocation variants,
+        # not observed NCCL algorithms.
+        results.append(
+            {
+                "M": case["m"],
+                "N": case["n"],
+                "K_per_rank": case["k_per_rank"],
+                "K_global": case["k_global"],
+                "ring_ll_us": standard["latency_us"]["median"],
+                "ldmc_us": symmetric["latency_us"]["median"],
+                "ring_ll_tflops": standard["tflops"],
+                "ldmc_tflops": symmetric["tflops"],
+                "ldmc_speedup": case["symmetric_speedup"],
+            }
         )
-    local_rank = int(os.environ["LOCAL_RANK"])
-    local_world_size = int(os.environ["LOCAL_WORLD_SIZE"])
-    torch.accelerator.set_device_index(local_rank)
-    init_distributed_environment()
+    print(pd.Series(metadata, name="value").to_string())
+    print(
+        pd.DataFrame(results).to_string(index=False, float_format=lambda x: f"{x:.3f}")
+    )
+
+
+def _run(args, local_rank, local_world_size):
+    import torch
+    import torch.distributed as dist
+    import torch.distributed._symmetric_memory as symm_mem
+    from vllm.config import VllmConfig, set_current_vllm_config
+    from vllm.distributed.parallel_state import get_tp_group, initialize_model_parallel
+
     world_size = dist.get_world_size()
+    if world_size < 2 or world_size % local_world_size:
+        raise ValueError("Expected at least two ranks with a uniform worker count")
     os.environ["VLLM_ALLREDUCE_USE_SYMM_MEM"] = "0"
     symm_mem.set_backend("NCCL")
     with set_current_vllm_config(VllmConfig()):
@@ -275,20 +337,35 @@ def main() -> None:
     cpu_group = tp_group.cpu_group
     rank = tp_group.rank_in_group
     device = torch.device("cuda", local_rank)
+    env = environment(world_size)
+    contract = (
+        args.m,
+        args.n,
+        args.k,
+        args.num_workspaces,
+        args.warmup_replays,
+        args.samples,
+        local_world_size,
+        env,
+    )
+    comm = tp_group.device_communicator.pynccl_comm
+    identity = (contract, rank, dist.get_rank(device_group), comm is not None)
+    workers = _gather(identity, cpu_group)
+    if len(workers) != world_size or any(
+        row != (contract, r, r, True) for r, row in enumerate(workers)
+    ):
+        raise ValueError(
+            "Mismatched GEMM rank, environment, plan or missing PyNccl communicator"
+        )
     group_warmup = torch.zeros(1, device=device)
     dist.all_reduce(group_warmup, group=device_group)
-    pynccl_comm = tp_group.device_communicator.pynccl_comm
-    if pynccl_comm is None:
-        raise RuntimeError("The vLLM PyNccl communicator is required")
     sync_input = torch.zeros(1, device=device)
     sync_output = torch.empty_like(sync_input)
 
-    def device_barrier() -> None:
-        # Order the timed launch after a device-side rank rendezvous without
-        # including the rendezvous itself in the measured event interval.
-        pynccl_comm.all_reduce(sync_input, sync_output)
+    def device_barrier():
+        comm.all_reduce(sync_input, sync_output)
 
-    results = [
+    cases = [
         benchmark_shape(
             m,
             args.n,
@@ -306,23 +383,44 @@ def main() -> None:
         for k in args.k
         for m in args.m
     ]
-
-    if rank == 0:
-        metadata = {
-            "world_size": world_size,
-            "local_world_size": local_world_size,
-            "num_nodes": world_size // local_world_size,
-            "backend": dist.get_backend(device_group),
-            "gpu": torch.cuda.get_device_name(local_rank),
-            "torch": torch.__version__,
-            "cuda": torch.version.cuda,
-        }
-        print(pd.Series(metadata, name="value").to_string())
-        df = pd.DataFrame(results)
-        print(df.to_string(index=False, float_format=lambda x: f"{x:.3f}"))
-
+    raw = {"format": FORMAT, "environment": env, "cases": cases}
+    # Finish all group operations before rank zero opens the output file.
     dist.barrier(group=cpu_group)
-    cleanup_dist_env_and_memory()
+    if rank == 0:
+        if args.output is not None:
+            save_record(args.output, raw)
+        else:
+            _print_table(
+                raw,
+                {
+                    "world_size": world_size,
+                    "local_world_size": local_world_size,
+                    "num_nodes": world_size // local_world_size,
+                    "backend": dist.get_backend(device_group),
+                    "gpu": env["device"],
+                    "torch": torch.__version__,
+                    "cuda": torch.version.cuda,
+                    "legacy_labels": "ring_ll=standard, ldmc=symmetric (algorithm unverified)",
+                },
+            )
+
+
+def main():
+    args = parse_args()
+    local_rank = int(os.environ["LOCAL_RANK"])
+    local_world_size = int(os.environ["LOCAL_WORLD_SIZE"])
+    if not 0 <= local_rank < local_world_size:
+        raise ValueError("Invalid local torchrun rank")
+    import torch
+    from vllm.distributed import cleanup_dist_env_and_memory
+    from vllm.distributed.parallel_state import init_distributed_environment
+
+    torch.cuda.set_device(local_rank)
+    init_distributed_environment()
+    try:
+        _run(args, local_rank, local_world_size)
+    finally:
+        cleanup_dist_env_and_memory()
 
 
 if __name__ == "__main__":

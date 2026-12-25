@@ -28,7 +28,8 @@ description: 在相同形状、缓存与同步条件下比较单算子耗时。
    | [图回放](../../../autoresearch/benchmarks/graph_replay_benchmark.py) | `python3 -m autoresearch.benchmarks.graph_replay_benchmark` | 排除捕获时间，核对权重轮换和每次回放内的调用数 |
    | [多卡 GEMM 与 ReduceScatter](../../../autoresearch/benchmarks/multi_gpu_gemm_rs.py) | `torchrun --standalone --nproc-per-node=8 --module autoresearch.benchmarks.multi_gpu_gemm_rs` | 8 卡仅为单机示例，先核对可用设备、分片整除和通信组 |
 
-3. 多卡测量对齐通信组和最慢 rank。报告带宽时写清字节模型，峰值上限只用于量纲检查。对照[性能诊断](../../../docs/validation.md#性能诊断)与 [FlashInfer 计时](references/flashinfer-benchmark.md)。
+3. 用 `--output raw.json` 保存原始记录。核对 FP32 参考、逐工作区误差和输出覆盖情况。图回放每轮多次调用共享输出，计时后只能复核最后一次的结果。CUPTI 需查实际后端和回退日志。
+4. 多卡表格的 `ring_ll` 和 `ldmc` 是普通内存、对称内存的历史列名。要从通信库日志或实际 trace 确认算法。多卡测量对齐通信组和最慢 rank。报告带宽时写清字节模型，峰值上限只用于量纲检查。对照[性能诊断](../../../docs/validation.md#性能诊断)与 [FlashInfer 计时](references/flashinfer-benchmark.md)。
 
 ### 离线复算
 

@@ -614,3 +614,127 @@ def test_gemm_rejects_inconsistent_raw_records(fault):
         case["timer"]["method"] = "cupti"
     with pytest.raises(ValueError):
         summarize(raw)
+
+
+@pytest.mark.parametrize(
+    "entry", ["cupti_microbenchmark", "graph_replay_benchmark", "multi_gpu_gemm_rs"]
+)
+def test_device_benchmark_cli_help_is_offline(entry):
+    result = subprocess.run(
+        [sys.executable, "-S", "-m", f"autoresearch.benchmarks.{entry}", "--help"],
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "--output" in result.stdout
+
+
+def test_raw_output_validates_before_writing_and_never_replaces_a_run(tmp_path):
+    from workflow_samples import gemm_run
+
+    from autoresearch.benchmarks.recording import save_record
+
+    target = tmp_path / "raw.json"
+    raw = gemm_run("cupti")
+    invalid = copy.deepcopy(raw)
+    invalid["cases"][0]["variants"][0]["ranks"][0]["checks"][0]["actual"] = False
+    with pytest.raises(ValueError):
+        save_record(target, invalid)
+    assert not target.exists()
+    save_record(target, raw)
+    assert json.loads(target.read_text()) == raw
+    with pytest.raises(FileExistsError):
+        save_record(target, gemm_run())
+    assert json.loads(target.read_text()) == raw
+
+
+def test_graph_timer_preserves_raw_intervals_and_legacy_per_call(monkeypatch):
+    from contextlib import nullcontext
+    from types import SimpleNamespace
+
+    from autoresearch.benchmarks.graph_replay_benchmark import (
+        graph_elapsed_ms,
+        graph_samples_ms,
+    )
+
+    replayed = []
+
+    class Event:
+        def __init__(self, enable_timing):
+            assert enable_timing
+
+        def record(self):
+            self.start = len(replayed)
+
+        def elapsed_time(self, end):
+            return 4 * (end.start - self.start)
+
+    graph = SimpleNamespace(replay=lambda: replayed.append(True))
+    cuda = SimpleNamespace(
+        CUDAGraph=lambda: graph,
+        graph=lambda g: nullcontext(),
+        Event=Event,
+        synchronize=lambda: None,
+    )
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda))
+    calls = [lambda: None, lambda: None]
+    assert graph_elapsed_ms(calls, 2, 3, 2) == [12, 12]
+    assert graph_samples_ms(calls, 2, 3, 2) == [1, 1]
+    with pytest.raises(ValueError):
+        graph_samples_ms(calls, True, 3, 2)
+
+
+@pytest.mark.parametrize(
+    "options",
+    [["--m", "0"], ["--samples", "0"], ["--warmup-replays", "-1"], ["--k", "8", "8"]],
+)
+def test_invalid_multi_gpu_inputs_rejected_before_import(options):
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.benchmarks.multi_gpu_gemm_rs",
+            *options,
+        ],
+        text=True,
+        capture_output=True,
+    )
+    assert (
+        result.returncode == 2
+        and "error:" in result.stderr
+        and "Traceback" not in result.stderr
+    )
+
+
+def test_multi_gpu_timer_rotates_without_reducing_local_intervals(monkeypatch):
+    from types import SimpleNamespace
+
+    from autoresearch.benchmarks.multi_gpu_gemm_rs import benchmark_graphs
+
+    timeline = []
+
+    class Event:
+        def __init__(self, enable_timing):
+            assert enable_timing
+
+        def record(self):
+            self.position = len(timeline)
+
+        def synchronize(self):
+            pass
+
+        def elapsed_time(self, end):
+            assert end.position == self.position + 1
+            return timeline[self.position]
+
+    cuda = SimpleNamespace(Event=Event, synchronize=lambda: None)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(cuda=cuda))
+
+    def graph(number):
+        return SimpleNamespace(replay=lambda: timeline.append(number))
+
+    graphs = {"standard": [graph(1), graph(2)], "symmetric": [graph(3), graph(4)]}
+    result = benchmark_graphs(graphs, 1, 3, lambda: timeline.append(0))
+    assert timeline == [0, 1, 0, 3, 0, 1, 0, 3, 0, 4, 0, 2, 0, 1, 0, 3]
+    assert result == {"standard": [1, 2, 1], "symmetric": [3, 4, 3]}

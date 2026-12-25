@@ -40,23 +40,28 @@ def validate_timer(timer, world):
     return timer["slots"] * timer["inner"] * timer["replays"]
 
 
-def _check_slots(checks, timer, rank, rows, m, n):
+def validate_witness(row, slot, rank, rows, m, n, atol, rtol):
+    exact_fields(row, {"slot", "index", "reference", "actual"}, "numerical witness")
+    index = nonnegative_integer(row["index"], "index")
+    if nonnegative_integer(row["slot"], "slot") != slot or index >= rows * n:
+        raise ValueError("Unexpected numerical witness location")
+    reference = finite_value(row["reference"], "reference")
+    actual = finite_value(row["actual"], "actual")
+    error = abs(actual - reference)
+    if rank * rows + index // n >= m and (reference != 0 or actual != 0):
+        raise ValueError("Nonzero padded reduce-scatter row")
+    if error > atol + rtol * abs(reference):
+        raise ValueError(f"Numerical mismatch on rank {rank}, slot {slot}")
+    return error
+
+
+def validate_slots(checks, timer, rank, rows, m, n):
     if not isinstance(checks, list) or len(checks) != timer["slots"]:
         raise ValueError("Expected numerical evidence for each workspace")
     atol, rtol = TOLERANCES[timer["method"]]
     maximum = 0.0
     for slot, row in enumerate(checks):
-        exact_fields(row, {"slot", "index", "reference", "actual"}, "numerical witness")
-        index = nonnegative_integer(row["index"], "index")
-        if nonnegative_integer(row["slot"], "slot") != slot or index >= rows * n:
-            raise ValueError("Unexpected numerical witness location")
-        reference = finite_value(row["reference"], "reference")
-        actual = finite_value(row["actual"], "actual")
-        error = abs(actual - reference)
-        if rank * rows + index // n >= m and (reference != 0 or actual != 0):
-            raise ValueError("Nonzero padded reduce-scatter row")
-        if error > atol + rtol * abs(reference):
-            raise ValueError(f"Numerical mismatch on rank {rank}, slot {slot}")
+        error = validate_witness(row, slot, rank, rows, m, n, atol, rtol)
         maximum = max(maximum, error)
     return maximum
 
@@ -76,7 +81,7 @@ def _variant(variant, case, world, rows, calls):
             raise ValueError("Incomplete rank timing samples")
         maximum = max(
             maximum,
-            _check_slots(row["checks"], timer, rank, rows, case["m"], case["n"]),
+            validate_slots(row["checks"], timer, rank, rows, case["m"], case["n"]),
         )
     rounds = []
     for index in range(timer["rounds"]):

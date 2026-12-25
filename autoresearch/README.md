@@ -49,7 +49,7 @@ python3 -m autoresearch.performance gemm "$cases/baseline.json" --candidate "$ca
 
 [原始记录校验](benchmarks/evidence.py)逐工作区核查数值证据，重算逐轮最慢 rank、波动、分位数及理论速率。省略 `--candidate` 可单独读取一个记录。成对比较保留每个形状和变体的结果，同一文件不能同时充当基线和候选。
 
-从仓库根目录按设备和依赖选择命令。第三条以单节点 8 卡为例。
+以下三条命令会使用设备，第三条以单节点 8 卡为例。添加 `--output raw.json` 可保存完整记录，目标文件须尚不存在。默认打印表格，只有表格需要 pandas。查看 `--help` 无需设备或第三方库。
 
 ```bash
 python3 -m autoresearch.benchmarks.cupti_microbenchmark
@@ -60,7 +60,9 @@ torchrun --standalone --nproc-per-node=8 --module autoresearch.benchmarks.multi_
 - [single_gpu.py](benchmarks/single_gpu.py) 管理 BF16 用例、权重和计时前自检。CUPTI 使用单组权重，Graph Replay 轮换权重，每轮按调用次数折算平均耗时。自检只检查模板执行路径，缓存命中率需在目标设备确认。
 - [gemm.py](benchmarks/gemm.py) 将毫秒样本的中位数换算为微秒。TFLOPS 按 `2 × M × N × K` 计算，多卡使用全局 K 和未填充的 M。单卡 GB/s 按两个输入各读一次、输出写一次估算。
 - 多卡每次回放先取各 rank 耗时的最大值，再跨样本取中位数。多卡耗时含 reduce-scatter，TFLOPS 只统计矩阵乘的工作量。
-- 微基准与 [workflow/benchmark.py](workflow/benchmark.py) 共用 [stats.py](common/stats.py) 的样本汇总。计时器至少返回 1 个正样本，离线 v1 至少需要 2 个样本，v2 至少需要 3 个且数量须符合声明。微基准表格未包含离线验收所需的全部原始样本和环境信息。
+- 微基准与 [workflow/benchmark.py](workflow/benchmark.py) 共用 [stats.py](common/stats.py) 的样本汇总。计时器至少返回 1 个正样本，离线 v1 至少需要 2 个样本，v2 至少需要 3 个且数量须符合声明。默认表格不能代替原始证据。CUPTI 模板保留 FlashInfer 返回的每调用毫秒值，实际计时后端需另查运行日志。Graph 模板保存整轮事件毫秒数。
+- 多卡先用 FP32 矩阵乘与 AllReduce 切片核对每个工作区的图回放，包括末尾补零。默认表格保留 `ring_ll`、`ldmc` 列名，分别对应普通和对称内存，底层均调用 `reduce_scatter_single`。算法和实际通信路径需要独立 trace 确认。
+- [设备记录](benchmarks/recording.py)在定时区间之外核对 BF16 输入上转后的 FP32 参考。每个工作区只保存容差余量最差位置的下标、参考值和实际值。离线能复核这些值，完整输出仍须在设备上验证。额外参考张量会增加峰值显存。
 
 ## 场景与实验流程
 

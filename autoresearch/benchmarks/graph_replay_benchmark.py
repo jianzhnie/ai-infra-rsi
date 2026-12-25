@@ -10,10 +10,12 @@ events. Rotation reduces repeated weight reuse. Verify the cache behavior on
 the target device. See the kernel-microbenchmark Skill for measurement guidance.
 """
 
-import torch
+import argparse
+from functools import partial
 
 from autoresearch.common.validation import nonnegative_integer
 
+from .recording import add_output
 from .single_gpu import run_cases
 
 LLC_TARGET_BYTES = 400 * 1024**2  # above 256 MB MI355X LLC and B200 L2 (126 MB)
@@ -23,21 +25,26 @@ ROUNDS = 5  # median across rounds: replay time is not always stable
 WARMUP = 5  # warmup replays to reach steady clocks before timing
 
 
-def graph_samples_ms(calls, inner=INNER, replays=REPLAYS, rounds=ROUNDS) -> list[float]:
-    """Return the mean milliseconds per call for each timed replay round."""
+def graph_elapsed_ms(
+    calls, inner=INNER, replays=REPLAYS, rounds=ROUNDS, *, prepared=False
+):
+    """Raw event intervals before dividing by calls in each round."""
     if not calls:
         raise ValueError("At least one graph call is required")
     for label, count in (("inner", inner), ("replays", replays), ("rounds", rounds)):
         nonnegative_integer(count, label, positive=True)
-    for call in calls:
-        call()
-    torch.accelerator.synchronize()
+    import torch
+
+    if not prepared:
+        for call in calls:
+            call()
+    torch.cuda.synchronize()
     graph = torch.cuda.CUDAGraph()
     with torch.cuda.graph(graph):  # capture runs on a side stream
         for _ in range(inner):
             for call in calls:
                 call()
-    torch.accelerator.synchronize()
+    torch.cuda.synchronize()
     events = [(torch.cuda.Event(True), torch.cuda.Event(True)) for _ in range(rounds)]
     for _ in range(WARMUP):
         graph.replay()
@@ -48,15 +55,33 @@ def graph_samples_ms(calls, inner=INNER, replays=REPLAYS, rounds=ROUNDS) -> list
         for _ in range(replays):
             graph.replay()
         e.record()
-    torch.accelerator.synchronize()
-    return [s.elapsed_time(e) / (replays * len(calls) * inner) for s, e in events]
+    torch.cuda.synchronize()
+    return [s.elapsed_time(e) for s, e in events]
+
+
+def graph_samples_ms(calls, inner=INNER, replays=REPLAYS, rounds=ROUNDS) -> list[float]:
+    """Preserve the per-call milliseconds API used by custom workloads."""
+    intervals = graph_elapsed_ms(calls, inner, replays, rounds)
+    return [value / (replays * len(calls) * inner) for value in intervals]
 
 
 def main() -> None:
-    if not torch.accelerator.is_available():
-        raise RuntimeError("No GPU visible (torch.accelerator covers HIP on ROCm).")
+    parser = argparse.ArgumentParser(description=__doc__)
+    add_output(parser)
+    args = parser.parse_args()
 
-    run_cases(graph_samples_ms, rotation_bytes=LLC_TARGET_BYTES)
+    import torch
+
+    if not torch.cuda.is_available():
+        raise RuntimeError("A CUDA or HIP device is required.")
+    run_cases(
+        partial(graph_elapsed_ms, prepared=True),
+        rotation_bytes=LLC_TARGET_BYTES,
+        warmup=WARMUP,
+        output=args.output,
+        inner=INNER,
+        replays=REPLAYS,
+    )
 
 
 if __name__ == "__main__":
