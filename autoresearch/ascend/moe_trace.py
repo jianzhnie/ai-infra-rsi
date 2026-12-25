@@ -5,6 +5,7 @@ from pathlib import Path
 
 from autoresearch.common.json_io import read_json
 
+from .moe_diagnosis import summarize_profile
 from .moe_events import trace_steps as trace_steps
 
 
@@ -73,4 +74,8 @@ def analyze(plan):
         if any((row["max_host_alltoall_us"] is not None) != eager for row in rows):
             raise ValueError(f"rank {rank}: unexpected eager host calls")
         ranks.append({"rank": rank, "source": str(files[0]), "steps": rows})
-    return {"status": "passed", "ranks": ranks}
+    return {
+        "status": "passed",
+        "ranks": ranks,
+        "diagnosis": summarize_profile(plan, ranks),
+    }

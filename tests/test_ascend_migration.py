@@ -847,3 +847,113 @@ def test_replay_pinned_templates_does_not_probe_devices(tmp_path, monkeypatch):
         case = {"id": "case", "skill": name, "config": str(path)}
         report = m.report("example", [case], {"case": str(out)})
         assert report["checks"][0]["verification"] == "recomputed"
+
+
+def level1_step(step, rank):
+    # Local clocks differ by 10 s. The rank with longer dispatch has a shorter prelude.
+    origin = rank * 10_000_000 + 1000 * step
+    events = [
+        (0, 5, "hcom_allReduce_0"),
+        (10 + rank * 20, 130 - rank * 20, "moe_step_" + str(step)),
+        (35, 3, "c10d::alltoall_base_"),
+        (73, 3, "c10d::alltoall_base_"),
+        (40 + rank * 20, 24 - rank * 20, "hcom_alltoallv_1"),
+        (66, 3, "aclnnMatmul_MatMul"),
+        (80, 10, "hcom_alltoallv_2"),
+        (95, 5, "aclnnAdd_Add"),
+        (105, 30, "end_sync"),
+        (101, 10, "AscendCL@aclrtSynchronizeStream"),
+        (108, 8, "AscendCL@aclrtSynchronizeStreamWithTimeout"),
+        (130, 15, "AscendCL@aclrtSynchronizeDevice"),
+    ]
+    return [
+        {"name": name, "ts": str(origin + start), "dur": duration, "ph": "X"}
+        for start, duration, name in events
+    ]
+
+
+def test_moe_runtime_union_clips_api_to_marker_and_after_add():
+    from autoresearch.ascend.moe_events import trace_steps
+
+    (row,) = trace_steps(level1_step(0, 0), 1)
+    assert row["runtime_after_add_us"] == 16
+    assert row["sync_outside_runtime_us"] == 14
+    assert (
+        row["before_sync_us"]
+        + row["sync_outside_runtime_us"]
+        + row["runtime_after_add_us"]
+        + row["after_sync_us"]
+        == row["host_after_add_us"]
+    )
+
+
+@pytest.mark.parametrize(
+    "bad", ["ts", "marker", "extra_add", "sync", "missing", "malformed"]
+)
+def test_moe_corrupt_level1_evidence_rejected(bad):
+    from autoresearch.ascend.moe_events import trace_steps
+
+    events = level1_step(0, 0)
+    if bad == "ts":
+        events[0]["ts"] = "bogus"
+    elif bad == "marker":
+        events[8]["name"] = "end_sync_other"
+    elif bad == "extra_add":
+        events.append(events[7])
+    elif bad == "sync":
+        events[8].update(ts="10", dur=1)
+    elif bad == "missing":
+        del events[6]["dur"]
+    else:
+        events.append(1)
+    with pytest.raises(ValueError):
+        trace_steps(events, 1)
+
+
+def moe_profile_files(root):
+    from workflow_samples import moe_windows
+
+    from autoresearch.ascend.inputs import input_digest
+
+    config = moe_windows()["arms"][0]["raw_metrics"]["windows"][0]["log"]["config"]
+    for rank in range(2):
+        folder = root / f"rank{rank}"
+        trace = folder / "worker" / "ASCEND_PROFILER_OUTPUT" / "trace_view.json"
+        trace.parent.mkdir(parents=True)
+        (folder / "metadata.json").write_text(
+            json.dumps({"rank": rank, "input_sha256": input_digest(config)})
+        )
+        trace.write_text(
+            json.dumps([ev for step in range(3) for ev in level1_step(step, rank)])
+        )
+    return config
+
+
+def test_moe_analysis_pairs_local_phase_peaks_and_exposes_missing_runtime(tmp_path):
+    from autoresearch.ascend_moe_profile import run
+    from autoresearch.performance.findings import validate_findings
+
+    config = moe_profile_files(tmp_path)
+    path = next((tmp_path / "rank0").rglob("trace_view.json"))
+    events = json.loads(path.read_text())
+    path.write_text(
+        json.dumps([e for e in events if not e["name"].startswith("AscendCL")])
+    )
+    result = run("analyze", config, tmp_path)
+    assert len(result["ranks"][1]["steps"]) == 3
+    diagnostic = result["diagnosis"]
+    first = diagnostic["steps"][0]
+    assert first["wall_us"] == 130 and first["slowest_ranks"] == [0]
+    assert first["rank_spread_us"] == 20
+    peaks = diagnostic["phases"]
+    assert peaks["dispatch_us"]["peak_ranks"] == [0]
+    assert peaks["dispatch_us"]["p99_us"] == 24
+    assert peaks["pre_dispatch_us"]["peak_ranks"] == [1]
+    assert peaks["host_after_add_us"]["peak_ranks"] == [0, 1]
+    assert peaks["runtime_after_add_us"]["p99_us"] is None
+    assert peaks["runtime_after_add_us"]["complete_steps"] == 0
+    findings = validate_findings(diagnostic["findings"])["findings"]
+    assert findings and all(row["critical_path"] is False for row in findings)
+    assert any(
+        row["phase"] == "dispatch" and "rank 1" in row["hypothesis"] for row in findings
+    )

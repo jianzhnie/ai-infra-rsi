@@ -52,6 +52,8 @@ description: 离线分析已有 msprof、torch_npu 或 msagent 产物中的慢�
 
 把最后一个 Add 后的主机间隔分成四段。before_sync_us 为进入 end_sync 前的部分，runtime_after_add_us 为 end_sync 内运行时同步 API 与 Add 后区间相交的并集，sync_outside_runtime_us 为同步标记内剩余部分，after_sync_us 为退出标记后的部分。缺少 API 时两个涉及 API 的字段均为 null。重叠区间只计一次。
 
+先看 `diagnosis.phases` 里分发、回传、末次 Add 后间隔的 `peak_step`，用 `ranks[].steps[]` 核对同一步的其他参与者。`pre_dispatch_us` 包含屏障结束至步标记的间隔。`complete_steps` 少于总步数的阶段不输出 P99 或最大值。检查跨标记的 API，区间先与 end_sync 和 Add 后部分求交，再求并集。
+
 同一步的最慢分发和最大屏障后间隔可能来自不同 rank。分别对每个阶段按步取 rank 最大值，再算阶段 P99。不可将这些最大值相加，也不能将不同轮次的相同步号当作同一事件。参见[同步拆分与逐阶段复盘](../../../docs/hccl-dynamic-routing.md#剩余瓶颈)。
 
 <!-- BEGIN ACCEPTANCE -->

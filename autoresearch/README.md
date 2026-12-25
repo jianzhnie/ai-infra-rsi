@@ -330,7 +330,7 @@ run_moe_case trace-a eager-profile
 - 正式轮用 `run_moe_case A1 eager`、`run_moe_case B1 graph` 交错启动至少三对独立任务，每次更换 A1、B1 等名称。只从无采集的全局 rank 0 输出读取 performance。显式 graph 模式不会自动退回 eager。使用[复测口径](../.agents/skills/compare-performance-runs/references/guide.md#如何判断尾延迟改善)比较。
 - 小时级验证独立运行 `run_moe_case soak hour`。复用上节报告流程，使用 hour.json、soak-node-0.out 和两个 soak-node-*.exit。关注主节点 stderr 的心跳，但必须等到全组退出后复核结果。不要将长稳步混入 A/B。
 
-[moe_trace.py](ascend/moe_trace.py) 负责采集与逐 rank 文件校验，[moe_events.py](ascend/moe_events.py) 负责划分步骤、核对事件顺序和计算本地耗时。原有 `moe_trace.trace_steps` 导入路径保持可用。
+[moe_trace.py](ascend/moe_trace.py) 负责采集与逐 rank 文件校验，[moe_events.py](ascend/moe_events.py) 负责划分步骤、核对事件顺序和计算本地耗时。原有 `moe_trace.trace_steps` 导入路径保持可用。[分阶段诊断](ascend/moe_diagnosis.py) 在 `analyze` 的 `diagnosis` 里列出逐步最慢 rank、各阶段的 P99、首个峰值步与所有并列 rank。仅比较本地时长，阶段最大值不能相加。
 
 从仓库根目录在一处离线处理两个诊断窗口。只接受与输入摘要匹配的逐 rank 元数据和单份 trace。输出以微秒为单位，保留每个 rank 各步的各阶段时长，解读见[慢步示例](../.agents/skills/ascend-profiler-analysis/SKILL.md#固定路由慢步)。
 
