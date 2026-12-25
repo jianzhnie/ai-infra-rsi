@@ -328,7 +328,10 @@ def test_profile_binding_rejects_stale_or_reused_evidence(
     assert not captured.out and "Invalid benchmark" in captured.err
 
 
-def test_distinct_arm_labels_cannot_recycle_identical_trace_bytes(tmp_path):
+@pytest.mark.parametrize("copy", ["raw", "gzip", "formatted", "independent"])
+def test_distinct_arm_labels_cannot_recycle_trace_events(tmp_path, copy):
+    import gzip
+
     from autoresearch.common.json_io import json_fingerprint, read_json
     from autoresearch.workflow.benchmark import validate
     from autoresearch.workflow.profile_review import review_profiles
@@ -340,8 +343,20 @@ def test_distinct_arm_labels_cannot_recycle_identical_trace_bytes(tmp_path):
     source = folder / candidate["manifest"]
     manifest = read_json(source)
     row = manifest["traces"][0]
-    row["path"] = str(source.parent / row["path"])
-    row["artifact_id"] = "new-label"
+    raw = (source.parent / row["path"]).read_bytes()
+    events = json.loads(raw)
+    if copy == "independent":
+        events["traceEvents"][1]["dur"] -= 1
+    if copy == "gzip":
+        raw = gzip.compress(raw)
+    elif copy != "raw":
+        events["displayTimeUnit"] = "ns"
+        raw = json.dumps(events, sort_keys=True, indent=4).encode()
+    path = tmp_path / ("alt.trace.json.gz" if copy == "gzip" else "alt.trace.json")
+    path.write_bytes(raw)
+    row.update(
+        path=path.name, sha256=hashlib.sha256(raw).hexdigest(), artifact_id="new-label"
+    )
     candidate.update(
         arm_id="candidate",
         config_hash=record["arms"][1]["config_hash"],
@@ -351,6 +366,12 @@ def test_distinct_arm_labels_cannot_recycle_identical_trace_bytes(tmp_path):
     (tmp_path / "other.json").write_text(json.dumps(manifest))
     alternate = tmp_path / "candidate.json"
     alternate.write_text(json.dumps(candidate))
+    if copy == "independent":
+        reports = review_profiles(record, validate(record), [initial, alternate])
+        trace = reports["candidate"]["traces"][0]
+        assert trace["events_sha256"] == json_fingerprint(events["traceEvents"])
+        assert trace["sha256"] == row["sha256"]
+        return
     with pytest.raises(ValueError, match="Reused raw trace"):
         review_profiles(record, validate(record), [initial, alternate])
 

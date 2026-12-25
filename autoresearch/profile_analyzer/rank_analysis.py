@@ -11,7 +11,9 @@ import resource
 import sys
 import time
 import traceback
+from pathlib import Path
 
+from autoresearch.common.json_io import read_json
 from autoresearch.profile_analyzer import (
     decompose,
     intervals,
@@ -58,7 +60,15 @@ def _analysis_key(path, opts):
         "analysis": decompose.ANALYSIS_VERSION,
         "opts": _opts_key(opts),
         "source_stat": parse._stat_key(path),
+        # A trace without distributedInfo inherits rank from its filename.
+        "filename_rank": parse.rank_from_filename(path),
     }
+
+
+def _analysis_checksum(result):
+    # Keep the writer's order: report keys can be both integers and strings.
+    encoded = json.dumps(result, default=_jsonable, allow_nan=False).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
 
 
 def load_cached_analysis(path, opts):
@@ -67,13 +77,17 @@ def load_cached_analysis(path, opts):
     key = _analysis_key(path, opts)
     for c in parse.cache_paths(path, ANALYSIS_SUFFIX, opts.get("cache_dir")):
         try:
-            with open(c) as f:
-                d = json.load(f)
-            if not isinstance(d, dict):
+            d = read_json(Path(c))
+            if not isinstance(d, dict) or d.get("_key") != key:
                 continue
-            if d.get("_key") == key:
-                d["cache"]["analysis_from_cache"] = True
-                return d
+            checksum = d.pop("_checksum", None)
+            if checksum != _analysis_checksum(d) or key[
+                "source_stat"
+            ] != parse._stat_key(path):
+                continue
+            d["cache"]["analysis_from_cache"] = True
+            d["path"] = path
+            return d
         except (OSError, ValueError, KeyError, TypeError) as error:
             logger.debug(f"Ignoring unusable analysis cache {c}: {error}")
             continue
@@ -90,9 +104,10 @@ def save_analysis(path, res, opts, *, source_stat=None):
     for target in parse.cache_paths(path, ANALYSIS_SUFFIX, opts.get("cache_dir")):
         try:
             with parse.atomic_cache_file(target) as output:
-                json.dump(res, output, default=_jsonable)
+                payload = {**res, "_checksum": _analysis_checksum(res)}
+                json.dump(payload, output, default=_jsonable, allow_nan=False)
             return
-        except OSError as error:
+        except (OSError, ValueError, TypeError) as error:
             logger.debug(f"Cannot write analysis cache {target}: {error}")
 
 
@@ -178,7 +193,6 @@ def analyze_path(args):
         hit = load_cached_analysis(path, opts)
         if hit is not None:
             hit["cache"]["seconds"] = time.time() - t
-            hit["path"] = path
             return hit
         meta, arr, from_cache = _load_arrays(path, opts)
         t_parse = time.time() - t
@@ -285,17 +299,15 @@ def load_run(d, opts, only_rank=None):
     if only_rank is not None:
         sel = [p for p in paths if parse.rank_from_filename(p) == only_rank]
         paths = sel or paths
-    todo = [(p, opts) for p in paths]
     t = time.time()
-    cached = [load_cached_analysis(p, opts) for p in paths]
-    for p, c in zip(paths, cached, strict=False):
-        if c is not None:
-            c["path"] = p
-    need = [todo[i] for i, c in enumerate(cached) if c is None]
     results = {}
-    for i, c in enumerate(cached):
-        if c is not None:
-            results[paths[i]] = c
+    need = []
+    for path in paths:
+        cached = load_cached_analysis(path, opts)
+        if cached is None:
+            need.append((path, opts))
+        else:
+            results[path] = cached
     nw = 0
     rss_self0 = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
     if need:

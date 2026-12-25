@@ -114,16 +114,16 @@ def overview(run, top_contrasts=5, quick=False):
             f"== Pipeline (PP={int(pv['pp_size']):d}, {pv.get('microbatches') or '?'!s} microbatches) =="
         )
         L.append(
-            f"{'stage'!s:<6} {'ranks'!s:<10} {'wall s'!s:>8} {'work s'!s:>8} {'p2p-wait s'!s:>11} {'host s'!s:>8} {'peak GiB'!s:>9} {'p2p-kern s'!s:>11} {'xfer-est'!s:>9}  {'waits on (receives from)'!s}"
+            f"{'stage'!s:<6} {'ranks'!s:<10} {'wall s'!s:>8} {'work s'!s:>8} {'PP exposed s'!s:>11} {'host s'!s:>8} {'peak GiB'!s:>9} {'p2p-kern s'!s:>11} {'xfer-est'!s:>9}  {'waits on (receives from)'!s}"
         )
         for st in pv["stages"]:
             L.append(
                 f"""{f"pp{int(st['pp']):d}"!s:<6} {trunc(",".join(str(x) for x in st["ranks"]), 10)!s:<10} {st["wall_us"] / 1000000.0:8.2f} {st["work_us"] / 1000000.0:8.2f} {st["p2p_wait_us"] / 1000000.0:11.2f} {st["host_stall_us"] / 1000000.0:8.2f} {(f"{st['peak_alloc_gib']:.1f}" if st["peak_alloc_gib"] is not None else "n/a")!s:>9} {st.get("p2p_kernel_us", 0.0) / 1000000.0:11.2f} {st.get("p2p_transfer_est_us", 0.0) / 1000000.0:9.2f}  {pipeline.waits_text(st, 3)!s}"""
             )
         L.append(
-            "work = GPU busy minus PP p2p kernels not overlapped by compute; p2p wait = those kernels. A p2p kernel "
+            "work = GPU busy minus PP p2p kernels not overlapped by compute; PP exposed time includes both transfer and other delays. A p2p kernel "
             "runs from launch until the peer's matching send/recv completes, so its duration includes waiting for "
-            "the peer; xfer-est = bytes / nominal link bandwidth (estimate)"
+            "the peer; xfer-est covers only kernels with known sizes, peers, placement and nominal bandwidth"
         )
 
     L.append("")

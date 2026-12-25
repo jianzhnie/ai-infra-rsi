@@ -87,10 +87,11 @@ def v1_compat(r):
             else 0.0,
         }
     )
-    if a["m_ts"].size:
-        gib = 1024.0**3
+    reserved = a["m_resv"][a["m_dev"] == r.device]
+    if reserved.size:
+        gib = memory.GIB
         tot_mem = r.meta["device"].get("total_mem") or 0
-        pr = float(a["m_resv"].max())
+        pr = float(reserved.max())
         out["peak_reserved_gib"] = round(pr / gib, 2)
         out["device_total_gib"] = round(tot_mem / gib, 2) if tot_mem else None
         out["allocator_unreserved_gib"] = (

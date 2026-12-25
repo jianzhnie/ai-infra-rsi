@@ -25,6 +25,8 @@ description: 分解集合通信中的到达偏斜、排队、设备执行与暴�
 4. 有效带宽注明算法带宽或总线带宽口径、消息字节、时间和拓扑； NIC/NVLink 标称速率不能直接当实测带宽。复核 `comm_bw` 的 `clipped_kernels`。跨步截断的通信只计入窗内占用，不能用完整消息字节除以截断时间。
 5. 只有暴露通信位于关键路径时才路由 overlap、并行布局或 MoE；优化前固定同步顺序、数值和峰值内存门禁。
 
+使用 [PyTorch trace 分析](../llm-torch-profiler-analysis/SKILL.md)时，先核实全局 rank 连续按节点分配，再指定 `--gpus-per-node`。按[分解口径](../../../docs/validation.md#本仓离线工具)检查 `unestimated_kernel_us` 和未知拓扑。PP 暴露时间包含传输和其他延迟，剩余时间需要对端事件证实。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

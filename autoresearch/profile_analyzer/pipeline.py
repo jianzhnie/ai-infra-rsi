@@ -88,6 +88,7 @@ def stage_table(ranks):
             "transfer_est_us",
             "wait_est_us",
             "bytes_unknown_kernel_us",
+            "unestimated_kernel_us",
         ):
             row["p2p_" + k] = float(np.mean([x.get(k, 0.0) for x in pp2]))
         row["p2p_max_kernel_us"] = max(
@@ -162,25 +163,25 @@ def pipeline_view(ranks):
         return f"{us / 1000000.0:.1f} s"
 
     facts.append(
-        f"largest observed non-wait estimate pp{int(crit['pp']):d} (rank {','.join(str(x) for x in crit['ranks'])!s}): non-waiting time {s(crit['non_wait_us'])!s} of {s(crit['wall_us'])!s} wall; work {s(crit['work_us'])!s}, p2p wait {s(crit['p2p_wait_us'])!s}, host stall {s(crit['host_stall_us'])!s}"
+        f"largest observed wall time excluding exposed PP communication at pp{int(crit['pp']):d} (rank {','.join(str(x) for x in crit['ranks'])!s}): remaining time {s(crit['non_wait_us'])!s} of {s(crit['wall_us'])!s} wall; work {s(crit['work_us'])!s}, exposed PP communication {s(crit['p2p_wait_us'])!s}, host stall {s(crit['host_stall_us'])!s}"
     )
     if others:
         wk = [x["work_us"] for x in others]
         wt = [x["p2p_wait_us"] for x in others]
         pct = [x["p2p_wait_us"] / x["wall_us"] * 100 for x in others]
         facts.append(
-            f"""stages {",".join(f"pp{int(x['pp']):d}" for x in others)}: work {min(wk) / 1000000.0:.1f}-{max(wk) / 1000000.0:.1f} s, p2p wait (waiting on neighbours) {min(wt) / 1000000.0:.1f}-{max(wt) / 1000000.0:.1f} s = {min(pct):.0f}-{max(pct):.0f}% of wall"""
+            f"""stages {",".join(f"pp{int(x['pp']):d}" for x in others)}: work {min(wk) / 1000000.0:.1f}-{max(wk) / 1000000.0:.1f} s, exposed PP communication {min(wt) / 1000000.0:.1f}-{max(wt) / 1000000.0:.1f} s = {min(pct):.0f}-{max(pct):.0f}% of wall"""
         )
     kt = [x["p2p_kernel_us"] for x in rows]
     if max(kt) > 0:
         te = [x["p2p_transfer_est_us"] for x in rows]
         unk = [
-            x["p2p_bytes_unknown_kernel_us"] / x["p2p_kernel_us"] * 100
+            x["p2p_unestimated_kernel_us"] / x["p2p_kernel_us"] * 100
             for x in rows
             if x["p2p_kernel_us"] > 0
         ]
         facts.append(
-            f"PP p2p kernel time includes waiting for the peer: per stage {_rng([x / 1000000.0 for x in kt])} s of p2p kernels, of which est. transfer (bytes / nominal link bw) {_rng([x / 1000000.0 for x in te], '%.2f')} s; longest single p2p kernel {max(x['p2p_max_kernel_us'] for x in rows) / 1000000.0:.2f} s; bytes unknown for {_rng(unk or [0.0], '%.0f')}% of the kernel time"
+            f"PP p2p kernel time includes waiting for the peer: per stage {_rng([x / 1000000.0 for x in kt])} s of p2p kernels, of which est. transfer (bytes / nominal link bw) {_rng([x / 1000000.0 for x in te], '%.2f')} s; longest single p2p kernel {max(x['p2p_max_kernel_us'] for x in rows) / 1000000.0:.2f} s; transfer split unavailable for {_rng(unk or [0.0], '%.0f')}% of the kernel time"
         )
         facts.append(
             "waits on (PP p2p kernel time by the stage it receives from): "
@@ -216,7 +217,7 @@ def pipeline_view(ranks):
 METRICS = (
     ("busy_pct", "GPU busy", "%"),
     ("host_stall_pct", "host stall", "%"),
-    ("pp_wait_pct", "PP p2p wait", "%"),
+    ("pp_wait_pct", "exposed PP communication", "%"),
     ("comm_exposed_pct", "exposed comm", "%"),
     ("memcpy_exposed_pct", "exposed memcpy", "%"),
     ("compute_pct", "compute", "%"),

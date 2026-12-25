@@ -264,15 +264,16 @@ def memory_lines(rs):
     mem = [(r, r["primary"]["memory"]) for r in rs]
     have = [(r, m) for r, m in mem if m.get("peak_allocated_gib") is not None]
     L = []
+    capacities = {m.get("device_total_gib") for _, m in mem}
+    dev = next(iter(capacities)) if len(capacities) == 1 else None
+    label = f"{dev:.1f} GiB" if dev else "mixed or unknown"
     if not have:
-        dev = [m.get("device_total_gib") for _, m in mem if m.get("device_total_gib")]
         L.append(
-            f"memory: no [memory] events (peak memory unknown){(f'; device {max(dev):.1f} GiB' if dev else '')!s}"
+            f"memory: no [memory] samples in selected windows (peak memory unknown), device {label}"
         )
     else:
-        dev = max(m.get("device_total_gib") or 0 for _, m in have)
         L.append(
-            f"""memory: peak allocated/reserved GiB {" | ".join((f"r{r['coords'].get('rank')} {m['peak_allocated_gib']:.1f}/{m['peak_reserved_gib']:.1f}" for r, m in have[:12]))}; device {dev:.1f} GiB"""
+            f"""memory: peak allocated/reserved GiB {" | ".join((f"r{r['coords'].get('rank')} {m['peak_allocated_gib']:.1f}/{m['peak_reserved_gib']:.1f}" for r, m in have[:12]))}, device {label}"""
         )
         un = [(r, m) for r, m in have if m.get("allocator_unreserved_gib") is not None]
         if un:
@@ -537,6 +538,7 @@ def rank_summary(r):
             "transfer_est_s": x.get("transfer_est_us", 0.0) / 1e6,
             "wait_est_s": x.get("wait_est_us", 0.0) / 1e6,
             "bytes_unknown_kernel_s": x.get("bytes_unknown_kernel_us", 0.0) / 1e6,
+            "unestimated_kernel_s": x.get("unestimated_kernel_us", 0.0) / 1e6,
             "max_kernel_s": x.get("max_kernel_us", 0.0) / 1e6,
             "note": x.get("note"),
         }

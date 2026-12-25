@@ -13,12 +13,14 @@ import json
 import logging
 import os
 import re
+import zlib
 from contextlib import contextmanager, suppress
 from tempfile import NamedTemporaryFile
 from zipfile import BadZipFile
 
 import numpy as np
 
+from autoresearch.common.json_io import strict_decoder
 from autoresearch.common.validation import (
     finite_value,
     nonnegative_integer,
@@ -26,15 +28,15 @@ from autoresearch.common.validation import (
 )
 from autoresearch.profile_analyzer import taxonomy
 
+from .trace_io import duration_bounds, reject_display_copy, require_trace_events
 from .trace_io import is_trace_file as is_trace_file
 from .trace_io import iter_trace as iter_trace
 from .trace_io import load_trace_json as read_json
-from .trace_io import require_trace_events
 from .trace_io import stat_key as _stat_key
 
 logger = logging.getLogger(__name__)
 
-PARSER_VERSION = 7
+PARSER_VERSION = 8
 CACHE_TAG = ".pa2"  # cache files: <trace>.pa2.npz and <trace>.pa2.analysis.json (both validated on load)
 HOST_MIN_DUR_US = 10.0
 HOST_CATS = {
@@ -86,11 +88,7 @@ def _validate_event(event, index):
                 raise ValueError(f"{label} invalid flow {key}")
     if event.get("ph") != "X":
         return
-    start = finite_value(event.get("ts"), label + " ts")
-    duration = finite_value(event.get("dur"), label + " dur")
-    end = finite_value(start + duration, label + " end")
-    if duration < 0 or (duration > 0 and end <= start):
-        raise ValueError(f"{label} has negative or unrepresentable duration")
+    duration_bounds(event, label)
     args = event.get("args")
     if args is not None:
         required_mapping(args, label + " args")
@@ -131,17 +129,35 @@ def extract(data, path=""):
     return extract_events(require_trace_events(data), data, path)
 
 
-def _top_meta(meta, data):
-    dev_props = data.get("deviceProperties") or []
+def _top_meta(meta, data, devices):
+    # Identify the same device for activity, memory and hardware ceilings.
+    if devices.size:
+        ids, counts = np.unique(devices, return_counts=True)
+        device = int(ids[np.argmax(counts)])
+    else:
+        device = 0
+    meta["primary_device"] = device
+    dev_props = data.get("deviceProperties", [])
     if not isinstance(dev_props, list) or any(
         not isinstance(d, dict) for d in dev_props
     ):
         raise ValueError("Invalid deviceProperties")
-    d0 = dev_props[0] if dev_props else {}
+    by_id = {}
+    for prop in dev_props:
+        if "id" in prop:
+            key = nonnegative_integer(prop["id"], "deviceProperties.id")
+            if key in by_id:
+                raise ValueError("Duplicate deviceProperties.id")
+            by_id[key] = prop
+        if "totalGlobalMem" in prop:
+            nonnegative_integer(prop["totalGlobalMem"], "totalGlobalMem")
+    selected = by_id.get(device, {})
+    if not by_id and len(dev_props) == 1 and device == 0:
+        selected = dev_props[0]
     meta["device"] = {
-        "name": d0.get("name"),
-        "total_mem": d0.get("totalGlobalMem"),
-        "num_sms": d0.get("numSms"),
+        "name": selected.get("name"),
+        "total_mem": selected.get("totalGlobalMem"),
+        "num_sms": selected.get("numSms"),
         "n_visible": len(dev_props),
     }
     meta["device_props"] = [
@@ -323,8 +339,10 @@ def extract_events(events, data, path=""):
                     dt = args.get("dtype")
                     p_dt.append(dtypes.id(dt) if dt is not None else -1)
                     p_gs.append(int(_num(args.get("Group size"), 0)))
-                    pr = args.get("Dst Rank", args.get("Src Rank"))
-                    p_peer.append(int(_num(pr, -1)))
+                    peer = args.get("Src Rank" if cn == "recv" else "Dst Rank")
+                    if isinstance(peer, str) and peer.isdecimal():
+                        peer = int(peer)
+                    p_peer.append(peer if type(peer) is int and peer >= 0 else -1)
             else:
                 if name.startswith("ProfilerStep#"):
                     steps.append(
@@ -380,15 +398,20 @@ def extract_events(events, data, path=""):
             continue
         if cat == "cpu_instant_event":
             if e.get("name") == "[memory]":
-                args = e.get("args") or {}
-                if (
-                    args.get("Device Type") == 1
-                    and (args.get("Device Id", -1) or 0) >= 0
-                ):
-                    m_ts.append(e.get("ts", 0.0))
-                    m_alloc.append(_num(args.get("Total Allocated")))
-                    m_resv.append(_num(args.get("Total Reserved")))
-                    m_dev.append(args.get("Device Id", 0))
+                label = f"memory event {index}"
+                args = required_mapping(e.get("args"), label + " args")
+                if args.get("Device Type") == 1:
+                    if type(args["Device Type"]) is not int:
+                        raise ValueError(f"{label} invalid Device Type")
+                    m_ts.append(finite_value(e.get("ts"), label + " ts"))
+                    for column, key in (
+                        (m_alloc, "Total Allocated"),
+                        (m_resv, "Total Reserved"),
+                        (m_dev, "Device Id"),
+                    ):
+                        column.append(
+                            nonnegative_integer(args.get(key), f"{label} {key}")
+                        )
             continue
         if ph == "M":
             if e.get("name") == "thread_name":
@@ -396,10 +419,9 @@ def extract_events(events, data, path=""):
                 threads[str(e.get("pid")) + ":" + str(e.get("tid"))] = a.get("name")
             continue
 
-    _top_meta(meta, data if isinstance(data, dict) else {})
-    meta["display_copy"] = (
-        "cuda_graph_stream_compaction" in data or "cuda_graph_pp_merge" in data
-    )
+    # Streaming traces may carry the marker after the last event.
+    reject_display_copy(data)
+    meta["display_copy"] = False
     meta["counts"] = {str(k): v for k, v in counts.items()}
     meta["steps"] = sorted(steps, key=lambda s: s["ts"])
     _validate_steps(meta["steps"])
@@ -420,7 +442,7 @@ def extract_events(events, data, path=""):
         "g_stream": np.array(g_stream, i8),
         "g_kind": np.array(g_kind, np.int8),
         "g_name": np.array(g_name, np.int32),
-        "g_dev": np.array(g_dev, np.int16),
+        "g_dev": np.array(g_dev, i8),
         "g_bytes": np.array(g_bytes, f8),
         "c_idx": np.array(c_idx, i8),
         "c_coll": np.array(c_coll, np.int32),
@@ -446,7 +468,7 @@ def extract_events(events, data, path=""):
         "m_ts": np.array(m_ts, f8),
         "m_alloc": np.array(m_alloc, f8),
         "m_resv": np.array(m_resv, f8),
-        "m_dev": np.array(m_dev, np.int16),
+        "m_dev": np.array(m_dev, i8),
         "p_ts": np.array(p_ts, f8),
         "p_dur": np.array(p_dur, f8),
         "p_tid": np.array(p_tid, i8),
@@ -459,6 +481,7 @@ def extract_events(events, data, path=""):
         "p_gs": np.array(p_gs, np.int32),
         "p_peer": np.array(p_peer, i8),
     }
+    _top_meta(meta, data if isinstance(data, dict) else {}, arr["g_dev"])
     # Launch site (host ts/tid) of each GPU activity, via the CUPTI correlation id.
     g_corr = np.array(g_corr, i8)
     n = g_corr.size
@@ -528,12 +551,26 @@ def atomic_cache_file(target, *, binary=False):
                 os.unlink(temporary_path)
 
 
+def _array_checksum(metadata, arrays):
+    """Detect incomplete or mixed cache columns without copying array payloads."""
+    digest = hashlib.sha256(metadata.encode("utf-8"))
+    for name, column in sorted(arrays.items()):
+        if column.ndim != 1 or column.dtype.kind not in ("f", "i", "u"):
+            raise ValueError(f"Unexpected cached column {name}")
+        digest.update(json.dumps([name, column.dtype.str, column.size]).encode())
+        digest.update(column)
+    return digest.hexdigest()
+
+
 def save_npz(path, meta, arr, cache_dir=None):
-    meta = dict(meta)
+    metadata = json.dumps(meta, allow_nan=False)
+    checksum = _array_checksum(metadata, arr)
     for target in cache_paths(path, CACHE_TAG + ".npz", cache_dir):
         try:
             with atomic_cache_file(target, binary=True) as output:
-                np.savez_compressed(output, meta=np.array(json.dumps(meta)), **arr)
+                np.savez_compressed(
+                    output, meta=np.array(metadata), checksum=np.array(checksum), **arr
+                )
             return target
         except OSError as error:
             logger.debug(f"Cannot write parse cache {target}: {error}")
@@ -544,7 +581,10 @@ def load_npz(path, cache_dir=None):
     for target in cache_paths(path, CACHE_TAG + ".npz", cache_dir):
         try:
             with np.load(target, allow_pickle=False) as archive:
-                meta = json.loads(str(archive["meta"]))
+                if len(set(archive.files)) != len(archive.files):
+                    continue
+                metadata = str(archive["meta"])
+                meta = strict_decoder().decode(metadata)
                 if not isinstance(meta, dict):
                     continue
                 if meta.get("parser_version") != PARSER_VERSION or meta.get(
@@ -552,10 +592,23 @@ def load_npz(path, cache_dir=None):
                 ) != _stat_key(path):
                     continue
                 arrays = {
-                    name: archive[name] for name in archive.files if name != "meta"
+                    name: archive[name]
+                    for name in archive.files
+                    if name not in ("meta", "checksum")
                 }
-                return meta, arrays
-        except (OSError, ValueError, KeyError, EOFError, BadZipFile) as error:
+                if str(archive["checksum"]) != _array_checksum(metadata, arrays):
+                    continue
+                if meta["source_stat"] == _stat_key(path):
+                    return meta, arrays
+        except (
+            OSError,
+            ValueError,
+            TypeError,
+            KeyError,
+            EOFError,
+            BadZipFile,
+            zlib.error,
+        ) as error:
             logger.debug(f"Ignoring unusable parse cache {target}: {error}")
     return None
 

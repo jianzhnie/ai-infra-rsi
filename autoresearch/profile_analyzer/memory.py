@@ -30,13 +30,10 @@ def summary(r, t0, t1, psets, phase_order):
     out = {}
     total = (r.meta.get("device") or {}).get("total_mem") or 0
     out["device_total_gib"] = total / GIB if total else None
-    ts = a["m_ts"]
-    if ts.size:
-        m = a["m_dev"] == r.device
-        if not m.any():
-            m = np.ones(ts.size, dtype=bool)
-        ts, al, rs = ts[m], a["m_alloc"][m], a["m_resv"][m]
-        w = (ts >= t0) & (ts <= t1)
+    m = a["m_dev"] == r.device
+    if m.any():
+        ts, al, rs = a["m_ts"][m], a["m_alloc"][m], a["m_resv"][m]
+        w = (ts >= t0) & (ts < t1)
         out["has_memory_events"] = True
         if w.any():
             ia = int(np.argmax(np.where(w, al, -1)))
@@ -86,7 +83,7 @@ def summary(r, t0, t1, psets, phase_order):
         float(a["h_dur"][slow].sum() / 1e3) if slow.size else 0.0
     )
     api = {}
-    am = (a["a_ts"] >= t0) & (a["a_ts"] <= t1)
+    am = (a["a_ts"] >= t0) & (a["a_ts"] < t1)
     for nid, d in zip(a["a_name"][am], a["a_dur"][am], strict=False):
         nm = hn[int(nid)]
         x = api.setdefault(nm, [0, 0.0])
@@ -107,36 +104,27 @@ def timeline(r, t0, t1, bins=40):
     ts = a["m_ts"]
     if ts.size == 0:
         return []
-    m = (a["m_dev"] == r.device) & (ts >= t0) & (ts <= t1)
+    m = (a["m_dev"] == r.device) & (ts >= t0) & (ts < t1)
     ts, al, rs = ts[m], a["m_alloc"][m], a["m_resv"][m]
     if ts.size == 0:
         return []
     edges = np.linspace(t0, t1, bins + 1)
     b = np.clip(np.searchsorted(edges, ts, side="right") - 1, 0, bins - 1)
-    out = []
-    last_a, last_r = None, None
-    for i in range(bins):
-        mm = b == i
-        if mm.any():
-            last_a, last_r = float(al[mm].max() / GIB), float(rs[mm].max() / GIB)
-            out.append(
-                {
-                    "t_ms": (edges[i] - t0) / 1e3,
-                    "max_alloc_gib": last_a,
-                    "max_reserved_gib": last_r,
-                    "samples": int(mm.sum()),
-                }
-            )
-        else:
-            out.append(
-                {
-                    "t_ms": (edges[i] - t0) / 1e3,
-                    "max_alloc_gib": last_a,
-                    "max_reserved_gib": last_r,
-                    "samples": 0,
-                }
-            )
-    return out
+    counts = np.bincount(b, minlength=bins)
+    allocated = np.zeros(bins)
+    reserved = np.zeros(bins)
+    np.maximum.at(allocated, b, al)
+    np.maximum.at(reserved, b, rs)
+    # A previous maximum is not a measurement in an empty bin.
+    return [
+        {
+            "t_ms": float((edges[i] - t0) / 1e3),
+            "max_alloc_gib": float(allocated[i] / GIB) if count else None,
+            "max_reserved_gib": float(reserved[i] / GIB) if count else None,
+            "samples": int(count),
+        }
+        for i, count in enumerate(counts)
+    ]
 
 
 # Host cleanup calls are timed whether or not the GPU is idle. Nested calls

@@ -1040,6 +1040,10 @@ def lookup_kernel_map_entry(
         )
         if entry:
             return entry
+    # A global aggregate may consist entirely of a different stage. Only
+    # legacy maps without stage information can rely on it as a fallback.
+    if stage_map:
+        return None
     return relaxed_kernel_entry_lookup(
         kernel_map.get("global", {}).get("kernels", {}), kernel_name
     )

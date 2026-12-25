@@ -26,7 +26,7 @@ from .lane_packing import (
 )
 from .pipeline_flows import add_single_rank_pp_flows
 from .replay_annotations import coalesce_gpu_annotations, convert_kernel_annotations
-from .trace_io import require_trace_events
+from .trace_io import reject_display_copy, require_trace_events
 
 METADATA_NAMES = {"thread_name", "thread_sort_index"}
 
@@ -291,6 +291,7 @@ def compact_trace(
         ValueError: If the trace schema or compaction invariants are invalid.
     """
 
+    reject_display_copy(trace)
     original_events = require_trace_events(trace)
     events = copy_events(original_events)
     assignments = assign_lanes(original_events)

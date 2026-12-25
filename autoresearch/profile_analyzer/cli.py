@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 from autoresearch.common.json_io import print_json, read_json
+from autoresearch.common.validation import finite_number, nonnegative_integer
 
 from .taxonomy import KERNEL_CATEGORIES
 
@@ -57,7 +58,12 @@ def _common(p):
         default=None,
         help="parallel parse workers (default: by cores and RAM)",
     )
-    p.add_argument("--gpus-per-node", type=int, default=None)
+    p.add_argument(
+        "--gpus-per-node",
+        type=int,
+        default=None,
+        help="GPUs per node for contiguous rank placement (default: unknown)",
+    )
     p.add_argument(
         "--link-bw", default=None, help="override nominal GB/s: nvlink=450,net=50"
     )
@@ -85,11 +91,20 @@ def make_opts(a):
         "step": a.step,
         "top_n": a.top_n,
     }
-    if a.link_bw:
+    if a.gpus_per_node is not None:
+        nonnegative_integer(a.gpus_per_node, "--gpus-per-node", positive=True)
+    if a.peak_tflops is not None:
+        finite_number(a.peak_tflops, "--peak-tflops")
+    if a.link_bw is not None:
         for kv in a.link_bw.split(","):
-            k, _, v = kv.partition("=")
-            if k.strip() in ("nvlink", "net"):
-                o[k.strip() + "_gbps"] = float(v)
+            key, _, value = kv.partition("=")
+            field = key.strip() + "_gbps"
+            if field not in ("nvlink_gbps", "net_gbps") or field in o:
+                raise ValueError(f"Unknown or duplicate --link-bw key: {key}")
+            try:
+                o[field] = finite_number(float(value), "--link-bw")
+            except ValueError as exc:
+                raise ValueError(f"Invalid --link-bw entry: {kv}") from exc
     return o
 
 
@@ -160,9 +175,14 @@ Additional commands (standard library only):
         p.add_argument("RUN_A")
         p.add_argument("RUN_B")
     a = p.parse_args(argv)
+    if sub == "memory" and a.bins <= 0:
+        p.error("--bins must be positive")
     if a.json_full:
         a.json = True
-    opts = make_opts(a)
+    try:
+        opts = make_opts(a)
+    except ValueError as exc:
+        p.error(str(exc))
     if sub != "diff" and not a.profile_dir:
         p.error("--profile-dir is required")
     try:

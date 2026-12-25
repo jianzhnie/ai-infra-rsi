@@ -32,18 +32,20 @@ def stage_index(stage: str) -> int:
 
 
 def parse_stage(path: Path) -> str:
-    parts = [part.lower() for part in path.parts[-6:]]
-    name = " ".join(parts)
-    segment_path = "/" + "/".join(parts) + "/"
-    if any(marker in name for marker in ("-extend", "-prefill", "_extend", "_prefill")):
-        return "extend"
-    if any(f"/{segment}/" in segment_path for segment in ("extend", "prefill")):
-        return "extend"
-    if any(marker in name for marker in ("-decode", "_decode")):
-        return "decode"
-    if "/decode/" in segment_path:
-        return "decode"
+    # A specific trace name wins over hints in its ancestors. In particular,
+    # "decoder" is a model label, not evidence of a decode window.
+    for part in reversed(path.parts[-6:]):
+        match = re.search(r"(?:^|[-_])(extend|prefill|decode)(?=[._-]|$)", part.lower())
+        if match:
+            return "decode" if match[1] == "decode" else "extend"
     return "all"
+
+
+def _capture_directory(trace: Path) -> Path:
+    folder = trace.parent
+    if folder.name.lower() in ("prefill", "extend", "decode"):
+        return folder.parent
+    return folder
 
 
 def parse_tp_rank(path: Path) -> int | None:
@@ -74,9 +76,15 @@ def file_looks_like_trace(path: Path) -> bool:
     except (OSError, ValueError, EOFError):
         return False
     if isinstance(trace, dict):
-        return isinstance(trace.get("traceEvents"), list)
+        return isinstance(
+            trace.get("traceEvents"), list
+        ) and not trace_io.is_display_copy(trace)
     if isinstance(trace, list):
-        return bool(trace) and all(isinstance(item, dict) for item in trace[:8])
+        # A list of per-step metrics is also a list of objects.
+        return any(
+            isinstance(item, dict) and isinstance(item.get("ph"), str)
+            for item in trace[:8]
+        )
     return False
 
 
@@ -109,10 +117,10 @@ def discover_trace_targets(path: Path) -> tuple[list[Path], dict | None]:
         traces = discover_trace_files(path, recursive=True)
         if not traces:
             raise FileNotFoundError(f"No trace files found under {path}")
-        if all(parse_stage(trace) == "all" for trace in traces):
-            # Discovery returns files in ascending modification order.
-            trace_dir = traces[-1].parent
-            traces = [trace for trace in traces if trace.parent == trace_dir]
+        # Keep sibling prefill/decode directories together, but never fill a
+        # missing stage with a different capture's events or server arguments.
+        trace_dir = _capture_directory(traces[-1])
+        traces = [trace for trace in traces if _capture_directory(trace) == trace_dir]
 
     non_merged = [trace for trace in traces if not trace.name.startswith("merged-")]
     selected = non_merged or traces

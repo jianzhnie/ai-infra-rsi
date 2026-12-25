@@ -147,7 +147,7 @@ def rank_detail(r, top_n=10):
         )
         L.append(f"  {x['note']}")
         L.append(
-            f"  bytes known for {x.get('bytes_known_kernel_us', 0) / 1000000.0:.2f} s of kernel time ({x.get('bytes', 0) / 1000000000.0:.2f} GB): est. transfer {x.get('transfer_est_us', 0) / 1000000.0:.2f} s, wait {x.get('wait_est_us', 0) / 1000000.0:.2f} s; bytes unknown for {x.get('bytes_unknown_kernel_us', 0) / 1000000.0:.2f} s (transfer/wait split unknown there)"
+            f"  bytes known for {x.get('bytes_known_kernel_us', 0) / 1000000.0:.2f} s of kernel time ({x.get('bytes', 0) / 1000000000.0:.2f} GB): est. transfer {x.get('transfer_est_us', 0) / 1000000.0:.2f} s, wait {x.get('wait_est_us', 0) / 1000000.0:.2f} s; bytes unknown for {x.get('bytes_unknown_kernel_us', 0) / 1000000.0:.2f} s, transfer/wait split unavailable for {x.get('unestimated_kernel_us', 0) / 1000000.0:.2f} s"
         )
         prk = r["coords"].get("pp_ranks") or []
         for bp in (x.get("by_peer") or [])[:4]:
@@ -234,8 +234,13 @@ def memory_text(r, tl=None, header=True):
             f"RANK {r['coords'].get('rank')} memory ({r['primary']['window']['step']})"
         )
     if m.get("has_memory_events") and m.get("peak_allocated_gib") is not None:
+        capacity = (
+            f"{m['device_total_gib']:.1f} GiB"
+            if m.get("device_total_gib")
+            else "unknown"
+        )
         L.append(
-            f"Memory: peak allocated {m['peak_allocated_gib']:.2f} GiB at +{m['peak_allocated_t_ms']:.0f} ms ({m['peak_allocated_phase']}); peak reserved {m['peak_reserved_gib']:.2f} GiB at +{m['peak_reserved_t_ms']:.0f} ms ({m['peak_reserved_phase']}); device {m['device_total_gib'] or 0:.1f} GiB"
+            f"Memory: peak allocated {m['peak_allocated_gib']:.2f} GiB at +{m['peak_allocated_t_ms']:.0f} ms ({m['peak_allocated_phase']}); peak reserved {m['peak_reserved_gib']:.2f} GiB at +{m['peak_reserved_t_ms']:.0f} ms ({m['peak_reserved_phase']}); device {capacity}"
         )
         if m.get("allocator_unreserved_gib") is not None:
             L.append(
@@ -243,7 +248,7 @@ def memory_text(r, tl=None, header=True):
             )
     else:
         L.append(
-            "Memory: no [memory] events in this trace (profile_memory=True / SLIME_PROFILE_MEMORY=1)"
+            "Memory: no [memory] samples on the selected device in this window (profile_memory=True / SLIME_PROFILE_MEMORY=1)"
         )
     L.append(
         f"""  churn: empty_cache calls {int(m["empty_cache_calls"]):d} ({m["empty_cache_ms"]:.0f} ms); allocations >= 5 ms {int(m["blocking_alloc_ge5ms_n"]):d} ({m["blocking_alloc_ge5ms_ms"]:.0f} ms); allocator API: {", ".join((f"{k!s} n={int(v['count']):d}" for k, v in list(m["allocator_api"].items())[:4])) or "none recorded"!s}"""
@@ -259,7 +264,7 @@ def memory_text(r, tl=None, header=True):
             if x["max_alloc_gib"] is None:
                 continue
             L.append(
-                f"                              {x['t_ms']:7.0f}  {x['max_alloc_gib']:6.2f}  {x['max_reserved_gib']:6.2f}{('' if x['samples'] else '  (carried)')}"
+                f"                              {x['t_ms']:7.0f}  {x['max_alloc_gib']:6.2f}  {x['max_reserved_gib']:6.2f}"
             )
     return "\n".join(L)
 

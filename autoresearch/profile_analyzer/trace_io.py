@@ -7,10 +7,12 @@ import hashlib
 import json
 import os
 import re
+import zlib
 from contextlib import contextmanager
 from io import TextIOWrapper
 
-from autoresearch.common.json_io import strict_decoder
+from autoresearch.common.json_io import canonical_json_bytes, strict_decoder
+from autoresearch.common.validation import finite_value
 
 
 def stat_key(path):
@@ -43,15 +45,53 @@ def open_trace(path: str | os.PathLike[str]):
     return opener(path, "rb")
 
 
+@contextmanager
+def _trace_text(path: str | os.PathLike[str]):
+    try:
+        with TextIOWrapper(open_trace(path), encoding="utf-8", newline="") as stream:
+            yield stream
+    except zlib.error as exc:
+        raise ValueError(f"{path}: invalid gzip data: {exc}") from exc
+
+
 def load_trace_json(path: str | os.PathLike[str]) -> dict | list:
-    with open_trace(path) as stream:
-        return strict_decoder().decode(stream.read().decode("utf-8"))
+    with _trace_text(path) as stream:
+        return strict_decoder().decode(stream.read())
+
+
+def is_display_copy(trace: object) -> bool:
+    return isinstance(trace, dict) and (
+        "cuda_graph_stream_compaction" in trace or "cuda_graph_pp_merge" in trace
+    )
+
+
+def reject_display_copy(trace: object) -> None:
+    if is_display_copy(trace):
+        raise ValueError("Expected original trace, not a display copy")
+
+
+def duration_bounds(event: dict, label: str) -> tuple[float, float]:
+    """Keep parsing and display-lane packing on the same timestamp contract."""
+    start = finite_value(event.get("ts"), label + " ts")
+    duration = finite_value(event.get("dur"), label + " dur")
+    end = finite_value(start + duration, label + " end")
+    if duration < 0 or (duration > 0 and end <= start):
+        raise ValueError(f"{label} has negative or unrepresentable duration")
+    return start, end
 
 
 def extract_trace_events(trace: object) -> list[dict]:
     """Triage also accepts bare event lists and probes unknown JSON files."""
+    reject_display_copy(trace)
     events = trace.get("traceEvents") if isinstance(trace, dict) else trace
-    return events if isinstance(events, list) else []
+    if not isinstance(events, list):
+        raise ValueError("Expected a JSON traceEvents array or a bare event array")
+    for index, event in enumerate(events):
+        if not isinstance(event, dict):
+            raise ValueError(f"Trace JSON event {index} must be an object")
+        if event.get("args") is not None and not isinstance(event["args"], dict):
+            raise ValueError(f"Trace JSON event {index} args must be an object")
+    return events
 
 
 def require_trace_events(trace: object) -> list[dict]:
@@ -66,13 +106,13 @@ STREAM_CHUNK = 16 << 20
 _WS = re.compile(r"[ \t\n\r]*")
 
 
-def iter_trace(path, top, *, bare=False):
+def iter_trace(path, top, *, bare=False, event_digest=None):
     """Yield traceEvents one at a time; other top-level keys are stored in `top`. Memory stays ~ one chunk."""
     decode = strict_decoder().raw_decode
     buf = ""
     pos = 0
     eof = False
-    with TextIOWrapper(open_trace(path), encoding="utf-8") as stream:
+    with _trace_text(path) as stream:
 
         def fill():
             nonlocal buf, pos, eof
@@ -123,10 +163,23 @@ def iter_trace(path, top, *, bare=False):
                     yield None
             consume(closing)
 
+        def events():
+            # Match json_fingerprint(events) without materializing the whole array.
+            if event_digest is not None:
+                event_digest.update(b"[")
+            for index, _ in enumerate(entries("[", "]")):
+                event = value()
+                if event_digest is not None:
+                    if index:
+                        event_digest.update(b",")
+                    event_digest.update(canonical_json_bytes(event))
+                yield event
+            if event_digest is not None:
+                event_digest.update(b"]")
+
         if bare:
             # torch_npu Level1 exports a bare array. Never accept it as Kineto metadata.
-            for _ in entries("[", "]"):
-                yield value()
+            yield from events()
             if peek():
                 raise ValueError("trailing data in trace json")
             return
@@ -142,8 +195,7 @@ def iter_trace(path, top, *, bare=False):
                 if peek() != "[":
                     raise ValueError("expected a single traceEvents list")
                 top[key] = True
-                for _ in entries("[", "]"):
-                    yield value()
+                yield from events()
             else:
                 top[key] = value()
         if peek():

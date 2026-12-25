@@ -32,7 +32,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from autoresearch.common.validation import output_aliases_input
+from autoresearch.common.validation import (
+    finite_value,
+    nonnegative_integer,
+    output_aliases_input,
+)
 
 from .lane_packing import SLICE_CATEGORIES
 from .pipeline_flows import (
@@ -79,10 +83,10 @@ def _aligned_trace_copy(
 ) -> tuple[dict[str, Any], float]:
     """Align one trace to a shared Kineto absolute-time origin."""
 
-    base_ns = trace.get("baseTimeNanoseconds")
-    if not isinstance(base_ns, int):
-        raise ValueError("PP trace is missing integer baseTimeNanoseconds")
-    offset_us = (base_ns - common_base_ns) / 1000.0
+    offset_us = (
+        finite_value(trace["baseTimeNanoseconds"] - common_base_ns, "PP time offset")
+        / 1000.0
+    )
     aligned = dict(trace)
     events = copy_events(require_trace_events(trace))
     for event in events:
@@ -101,13 +105,10 @@ def _ranked_compacted_traces(
 
     if len(traces) < 2:
         raise ValueError("merging PP traces requires at least two trace files")
-    bases = []
-    for trace in traces:
-        base = trace.get("baseTimeNanoseconds")
-        if not isinstance(base, int):
-            raise ValueError("all PP traces must contain integer baseTimeNanoseconds")
-        bases.append(base)
-    common_base_ns = min(bases)
+    common_base_ns = min(
+        nonnegative_integer(trace.get("baseTimeNanoseconds"), "baseTimeNanoseconds")
+        for trace in traces
+    )
     pp_ranks = pp_rank_mapping(traces)
     offsets = {}
     summaries = {}

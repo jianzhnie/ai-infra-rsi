@@ -6,14 +6,19 @@ import ast
 
 import numpy as np
 
+from autoresearch.common.validation import nonnegative_integer
 from autoresearch.profile_analyzer import taxonomy
 
 
 def _parse_ranks(s):
     try:
-        v = ast.literal_eval(s)
-        if isinstance(v, list | tuple):
-            return [int(x) for x in v]
+        v = ast.literal_eval(s) if isinstance(s, str) else s
+        if (
+            isinstance(v, list | tuple)
+            and all(type(x) is int and x >= 0 for x in v)
+            and len(set(v)) == len(v)
+        ):
+            return list(v)
     except (ValueError, TypeError, SyntaxError, OverflowError):
         pass
     return None
@@ -22,15 +27,15 @@ def _parse_ranks(s):
 def pg_ranks_map(meta):
     out = {}
     for pg in meta.get("pg_config") or []:
-        out[str(pg.get("name"))] = (pg.get("desc"), list(pg.get("ranks") or []))
+        out[str(pg.get("name"))] = (pg.get("desc"), _parse_ranks(pg.get("ranks")))
     return out
 
 
 def gpus_per_node(meta, override=None):
-    if override:
-        return int(override)
-    n = (meta.get("device") or {}).get("n_visible") or 0
-    return n if n > 1 else 8
+    """A process's visible devices cannot establish physical rank placement."""
+    if override is None:
+        return None
+    return nonnegative_integer(override, "gpus_per_node", positive=True)
 
 
 def comm_records(meta, arr, frames_at, opts=None):
@@ -60,6 +65,7 @@ def comm_records(meta, arr, frames_at, opts=None):
     nbytes = np.full(n, np.nan)
     gsize = np.zeros(n, dtype=np.int64)
     intra = np.full(n, -1, dtype=np.int8)
+    world = meta.get("dist", {}).get("world_size")
     rank_cache = {}
     for j in range(n):
         gi = int(arr["c_idx"][j])
@@ -105,13 +111,19 @@ def comm_records(meta, arr, frames_at, opts=None):
             if rk is None:
                 rk = _parse_ranks(rstrs[ri]) or []
                 rank_cache[ri] = rk
-        if not rk and pgn is not None and pgn in pgmap:
+        if ri < 0 and pgn is not None and pgn in pgmap:
             rk = pgmap[pgn][1]
         if gs <= 0 and rk:
             gs = len(rk)
         gsize[j] = gs
-        if rk:
-            intra[j] = 1 if len({int(r) // gpn for r in rk}) == 1 else 0
+        if (
+            rk
+            and len(rk) == gs
+            and gpn is not None
+            and (meta.get("dist", {}).get("rank") is None or meta["dist"]["rank"] in rk)
+            and (world is None or max(rk) < world)
+        ):
+            intra[j] = int(len({r // gpn for r in rk}) == 1)
         dti = int(arr["c_dt"][j])
         b = taxonomy.dtype_bytes(dtypes[dti]) if dti >= 0 else None
         if b:
@@ -151,7 +163,7 @@ def nominal_bw(gpu_name, is_intra, opts=None):
     if is_intra:
         v = opts.get("nvlink_gbps") or taxonomy.lookup(taxonomy.NVLINK_GBPS, gpu_name)
         return v, "NVLink"
-    return opts.get("net_gbps") or taxonomy.NET_GBPS_DEFAULT, "network"
+    return opts.get("net_gbps"), "network"
 
 
 def bandwidth_table(recs, gidx, dur_in_window, gpu_name, opts=None, *, clipped=None):
@@ -274,6 +286,7 @@ def p2p_match(meta, arr, recs):
     gi = arr["c_idx"][pp]
     lt = arr["g_launch_tid"][gi]
     lts = arr["g_launch_ts"][gi]
+    world = meta.get("dist", {}).get("world_size")
     peers = {}
     for tid in np.unique(arr["p_tid"][ops]):
         o = ops[arr["p_tid"][ops] == tid]
@@ -296,38 +309,46 @@ def p2p_match(meta, arr, recs):
                 if (np.isfinite(arr["p_in"][i]) or np.isfinite(arr["p_out"][i]))
                 else np.nan
             )
-            nb = float(ne * b) if (b and np.isfinite(ne)) else 0.0
+            nb = float(ne * b) if b and np.isfinite(ne) and ne >= 0 else np.nan
             out["n_ops"][j] += 1
             side = "send" if kind[i] == 1 else "recv"
             out[side + "_bytes"][j] += nb
             pr = int(arr["p_peer"][i])
-            if pr >= 0:
-                d = peers.setdefault((j, side), {})
-                d[pr] = d.get(pr, 0.0) + nb + 1.0
-    for (j, side), d in peers.items():
-        out[side + "_peer"][j] = max(d.items(), key=lambda kv: kv[1])[0]
+            if world is not None and pr >= world:
+                pr = -1
+            peers.setdefault((j, side), set()).add(pr)
+    for (j, side), ranks in peers.items():
+        # A single link estimate cannot represent multiple or missing peers.
+        if len(ranks) == 1:
+            out[side + "_peer"][j] = next(iter(ranks))
     return out
 
 
 def p2p_window(recs, p2p, dur, my_rank, gpu_name, opts=None, *, clipped=None):
-    """PP p2p kernel time in a window, split into an estimated transfer part (bytes / nominal link bandwidth)
-    and the rest (waiting for the peer), and attributed to the peer each kernel receives from."""
+    """Estimate transfer and residual time only on fully attributed PP kernels."""
     pp = np.flatnonzero((recs["dim"] == "PP") & (dur > 0))
     out = {
         "kernels": int(pp.size),
         "kernel_us": float(dur[pp].sum()) if pp.size else 0.0,
-        "note": "PP p2p kernel duration includes time spent waiting for the peer to post the matching "
-        "send/recv; transfer = bytes / nominal link bandwidth (estimate), wait = kernel time - transfer",
+        "note": "Transfer uses bytes / nominal link bandwidth for contiguous ranks. "
+        "Wait is a residual estimate on covered kernels only. Unestimated time "
+        "includes missing sizes, peers, placement or bandwidth.",
     }
     if pp.size == 0:
         return out
-    gpn = recs.get("gpn") or 8
-    known_us = unknown_us = transfer = wait = nbytes = 0.0
+    gpn = recs.get("gpn")
+    known_us = unknown_us = link_unknown_us = transfer = wait = nbytes = 0.0
     by_peer = {}
     for j in pp.tolist():
         dj = float(dur[j])
-        if p2p["n_ops"][j] == 0 or (clipped is not None and clipped[j]):
+        size = float(p2p["send_bytes"][j] + p2p["recv_bytes"][j])
+        if not np.isfinite(size) or size <= 0 or (clipped is not None and clipped[j]):
             unknown_us += dj
+            continue
+        known_us += dj
+        nbytes += size
+        if gpn is None or my_rank is None:
+            link_unknown_us += dj
             continue
         est = 0.0
         for side in ("send", "recv"):
@@ -335,16 +356,18 @@ def p2p_window(recs, p2p, dur, my_rank, gpu_name, opts=None, *, clipped=None):
             if b <= 0:
                 continue
             peer = int(p2p[side + "_peer"][j])
-            intra = (
-                my_rank is not None
-                and peer >= 0
-                and int(peer) // gpn == int(my_rank) // gpn
-            )
-            bw, _ = nominal_bw(gpu_name, intra, opts)
-            est = max(est, b / (bw * 1e3) if bw else 0.0)
-            nbytes += b
+            if peer < 0:
+                est = None
+                break
+            bw, _ = nominal_bw(gpu_name, peer // gpn == my_rank // gpn, opts)
+            if not bw:
+                est = None
+                break
+            est = max(est, b / (bw * 1e3))
+        if est is None:
+            link_unknown_us += dj
+            continue
         est = min(est, dj)
-        known_us += dj
         transfer += est
         wait += dj - est
         rp, sp = int(p2p["recv_peer"][j]), int(p2p["send_peer"][j])
@@ -370,6 +393,7 @@ def p2p_window(recs, p2p, dur, my_rank, gpu_name, opts=None, *, clipped=None):
         {
             "bytes_known_kernel_us": known_us,
             "bytes_unknown_kernel_us": unknown_us,
+            "unestimated_kernel_us": unknown_us + link_unknown_us,
             "bytes": nbytes,
             "transfer_est_us": transfer,
             "wait_est_us": wait,

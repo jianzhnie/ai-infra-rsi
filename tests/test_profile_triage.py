@@ -380,6 +380,10 @@ def test_rank_analysis_explains_optional_dependency(tmp_path):
     "payload",
     [
         '{"traceEvents":[],"traceEvents":[]}',
+        '{"other":[]}',
+        '{"traceEvents":"not events"}',
+        '{"traceEvents":[1]}',
+        '[{"ph":"X","cat":"kernel","name":"a","ts":1,"dur":2,"args":["x"]}]',
         '{"traceEvents":[{"ph":"X","ts":0,"dur":NaN}]}',
     ],
 )
@@ -410,3 +414,84 @@ def test_diagnosis_help_and_unprofiled_benchmark_do_not_require_numpy():
             text=True,
         )
         assert result.returncode == 0, result.stderr
+
+
+def test_recursive_discovery_keeps_one_capture_and_its_server_arguments(tmp_path):
+    import os
+
+    for index, (run, stage) in enumerate(
+        [("old", "decode"), ("old", "prefill"), ("new", "prefill")], 1
+    ):
+        folder = tmp_path / run / stage
+        folder.mkdir(parents=True)
+        (folder.parent / "server_args.json").write_text(json.dumps({"model": run}))
+        path = folder / "tp0.trace.json"
+        path.write_text('{"traceEvents":[]}')
+        os.utime(path, (index, index))
+    # An unrelated array of metrics at the root is not a trace.
+    (tmp_path / "summary.json").write_text('[{"step":1,"loss":0.1}]')
+    traces, metadata = discovery.discover_trace_targets(tmp_path)
+    assert traces == [tmp_path / "new/prefill/tp0.trace.json"]
+    assert metadata == {"model": "new"}
+    (tmp_path / "summary.json").unlink()
+    traces, metadata = discovery.discover_trace_targets(tmp_path)
+    assert traces == [tmp_path / "new/prefill/tp0.trace.json"]
+    assert metadata == {"model": "new"}
+    traces, _ = discovery.discover_trace_targets(tmp_path / "old")
+    assert [path.parent.name for path in traces] == ["prefill", "decode"]
+
+
+@pytest.mark.parametrize(
+    "marker", ["cuda_graph_stream_compaction", "cuda_graph_pp_merge"]
+)
+def test_triage_ignores_display_copies_and_rejects_explicit_input(
+    tmp_path, marker, capsys
+):
+    raw = tmp_path / "run/rank0.pt.trace.json"
+    raw.parent.mkdir()
+    raw.write_text('{"traceEvents":[]}')
+    view = tmp_path / "view.json"
+    view.write_text(json.dumps({"traceEvents": [], marker: {}}))
+    assert discovery.discover_trace_targets(tmp_path)[0] == [raw]
+    with pytest.raises(SystemExit):
+        cli.main(["--input", str(view)])
+    captured = capsys.readouterr()
+    assert "display copy" in captured.err and not captured.out
+
+
+def test_invalid_deflate_does_not_hide_original_or_leak_a_traceback(tmp_path, capsys):
+    damaged = tmp_path / "bad.json.gz"
+    damaged.write_bytes(gzip.compress(b"[]")[:10] + b"\x07" * 10)
+    assert not discovery.file_looks_like_trace(damaged)
+    with pytest.raises(SystemExit):
+        cli.main(["--input", str(damaged)])
+    captured = capsys.readouterr()
+    assert "gzip" in captured.err and not captured.out
+    with pytest.raises(ValueError, match="gzip"):
+        list(trace_io.iter_trace(damaged, {}))
+
+
+def test_filename_stage_has_priority_over_directory_hints():
+    assert discovery.parse_stage(Path("run_prefill/tp0_decode.trace.json")) == "decode"
+    assert discovery.parse_stage(Path("decode.trace.json.gz")) == "decode"
+    assert discovery.parse_stage(Path("run_decoder/rank0.trace.json")) == "all"
+
+
+def test_symbol_mapping_does_not_attribute_prefill_sources_to_decode():
+    from autoresearch.profile_analyzer.triage import kernels
+
+    entry = {"best_location": "prefill.py:20"}
+    payload = {"kernels": {"gemm": entry}}
+    mapping = {"stages": {"prefill": payload}, "global": payload}
+    local = {"kernels": {"gemm": {"best_location": "decode.py:5"}}}
+    assert (
+        kernels.resolve_kernel_entry("decode", "gemm", local, mapping)
+        == local["kernels"]["gemm"]
+    )
+    assert kernels.lookup_kernel_map_entry(mapping, "extend", "gemm") == entry
+    assert (
+        kernels.lookup_kernel_map_entry({"global": payload}, "decode", "gemm") == entry
+    )
+    assert cli.pick_stage_value({"prefill": payload}, "decode") is None
+    assert cli.pick_stage_value({"prefill": payload}, "extend") == payload
+    assert cli.pick_stage_value({"all": payload}, "decode") == payload

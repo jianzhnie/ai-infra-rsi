@@ -188,12 +188,9 @@ def build_mapping_kernel_map(traces: Iterable[KernelTrace], framework: str) -> d
 
 
 def pick_stage_value(stage_to_value: dict[str, object], stage: str) -> object | None:
-    if stage in stage_to_value:
-        return stage_to_value[stage]
-    if "all" in stage_to_value:
-        return stage_to_value["all"]
-    if len(stage_to_value) == 1:
-        return next(iter(stage_to_value.values()))
+    for candidate in kernel_helpers.stage_aliases(stage):
+        if candidate in stage_to_value:
+            return stage_to_value[candidate]
     return None
 
 

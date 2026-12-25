@@ -83,6 +83,53 @@ class TestCompactCudaGraphTrace(unittest.TestCase):
                 self.assertEqual(source_timestamp, flows[0]["ts"])
                 self.assertEqual(2, summary["gpu_flow_endpoints_mapped"])
 
+    def test_merge_requires_consistent_pp_order_and_rank_identity(self) -> None:
+        def traces():
+            return [
+                self._rank_trace(rank, 1000, [self._kernel("compute", 1, 1)])
+                for rank in (0, 4)
+            ]
+
+        for invalid in ([4, 0], [0, 0, 4], [False, 4], [1, 4], [0, 4.0]):
+            with self.subTest(ranks=invalid):
+                pair = traces()
+                pair[1]["distributedInfo"]["pg_config"][0]["ranks"] = invalid
+                with self.assertRaises(ValueError):
+                    merge_pp_traces(pair)
+        for key, value in (
+            ("rank", False),
+            ("rank", -1),
+            ("world_size", 4),
+            ("pg_config", None),
+        ):
+            with self.subTest(key=key):
+                pair = traces()
+                pair[1]["distributedInfo"][key] = value
+                with self.assertRaises(ValueError):
+                    merge_pp_traces(pair)
+        pair = traces()
+        pair[0]["baseTimeNanoseconds"] = True
+        with self.assertRaises(ValueError):
+            merge_pp_traces(pair)
+        pair = traces()
+        for trace in pair:
+            trace["distributedInfo"].pop("pg_config")
+        merged, _ = merge_pp_traces(list(reversed(pair)))
+        self.assertEqual(merged["distributedInfo"]["ranks"], [0, 4])
+
+    def test_merge_respects_nontrivial_group_among_other_replicas(self) -> None:
+        traces = [
+            self._rank_trace(rank, 1000, [self._kernel("compute", 1, 1)])
+            for rank in (0, 4)
+        ]
+        for trace in traces:
+            trace["distributedInfo"]["pg_config"] = [
+                {"pg_desc": "mesh_pp", "ranks": [1, 5]},
+                {"pg_desc": "mesh_pp", "ranks": [4, 0]},
+            ]
+        merged, _ = merge_pp_traces(traces)
+        self.assertEqual(merged["distributedInfo"]["ranks"], [4, 0])
+
     def test_merges_aligned_pp_ranks_and_connects_send_recv(self) -> None:
         send_trace = self._rank_trace(
             rank=0,
@@ -818,8 +865,20 @@ class TestTraceCli(unittest.TestCase):
                     self.assertNotIn("Traceback", result.stderr)
                     self.assertFalse(output.exists())
 
+    def test_stream_identity_cannot_be_coerced_or_repacked(self) -> None:
+        kernel = TestCompactCudaGraphTrace._kernel("compute", stream=1, timestamp=1)
+        for update in ({"pid": 0.2}, {"tid": True}, {"args": {"stream": True}}):
+            with self.subTest(update=update), self.assertRaises(ValueError):
+                compact_trace({"traceEvents": [kernel | update]})
+        view, _ = compact_trace({"traceEvents": [kernel]})
+        with self.assertRaisesRegex(ValueError, "display copy"):
+            compact_trace(view)
+
     def test_invalid_timing_is_rejected(self) -> None:
         for timestamp, duration in (
+            (True, 1),
+            (1, False),
+            (1e30, 1),
             (math.nan, 1),
             (0, math.inf),
             (0, -1),

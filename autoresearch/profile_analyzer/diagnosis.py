@@ -1,5 +1,6 @@
 """Recompute aligned step diagnoses from pinned, original rank traces."""
 
+import hashlib
 from pathlib import Path
 
 from autoresearch.common.json_io import json_fingerprint
@@ -7,6 +8,7 @@ from autoresearch.common.validation import (
     exact_fields,
     nonnegative_integer,
     require_list_size,
+    required_identifier,
     required_text,
     unique_records,
 )
@@ -33,12 +35,11 @@ def _rank_windows(row, root, world, steps, kernels):
     with trace_io.original_file(path, row["rank"], expected):
         top = {}
         dependencies = Dependencies()
-        events = trace_io.iter_trace(path, top)
+        digest = hashlib.sha256()
+        events = trace_io.iter_trace(path, top, event_digest=digest)
         if kernels is not None:
             events = kernels.track(row["rank"], events)
         meta, arrays = parse.extract_events(dependencies.track(events), top, str(path))
-    if meta["display_copy"]:
-        raise ValueError("Expected original trace, not a display copy")
     if meta["dist"]["rank"] != row["rank"] or meta["dist"]["world_size"] != world:
         raise ValueError("Original rank or world_size differs from manifest")
     rank = Rank(meta, arrays)
@@ -70,7 +71,7 @@ def _rank_windows(row, root, world, steps, kernels):
                 "critical_path": summary["critical_path"],
             }
         )
-    return results
+    return results, digest.hexdigest()
 
 
 def diagnose(manifest: dict, root: Path) -> dict:
@@ -105,8 +106,7 @@ def diagnose(manifest: dict, root: Path) -> dict:
     )
     for row in sources:
         nonnegative_integer(row["rank"], "rank")
-        if row["artifact_id"] != row["artifact_id"].strip():
-            raise ValueError("Unexpected whitespace in artifact_id")
+        required_identifier(row["artifact_id"], "artifact_id")
     if len(sources) != world or {s["rank"] for s in sources} != set(range(world)):
         raise ValueError("Expected exactly one trace per rank")
     sources.sort(key=lambda row: row["rank"])
@@ -115,7 +115,13 @@ def diagnose(manifest: dict, root: Path) -> dict:
         if "kernel_events" in manifest
         else None
     )
-    by_rank = [_rank_windows(s, root, world, steps, kernels) for s in sources]
+    by_rank = []
+    traces = []
+    for source in sources:
+        windows, digest = _rank_windows(source, root, world, steps, kernels)
+        by_rank.append(windows)
+        trace = {k: source[k] for k in ("rank", "artifact_id", "sha256")}
+        traces.append({**trace, "events_sha256": digest})
     aligned = []
     findings = []
     for step, rows in zip(steps, zip(*by_rank, strict=True), strict=True):
@@ -134,9 +140,7 @@ def diagnose(manifest: dict, root: Path) -> dict:
         "scope": "profiled_steps_only",
         "manifest_sha256": json_fingerprint(manifest),
         "findings": validate_findings({"version": 1, "findings": findings}),
-        "traces": [
-            {k: s[k] for k in ("rank", "artifact_id", "sha256")} for s in sources
-        ],
+        "traces": traces,
         "steps": aligned,
         **({"kernel_events": kernels.report(aligned)} if kernels is not None else {}),
     }

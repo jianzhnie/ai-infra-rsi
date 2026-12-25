@@ -14,7 +14,7 @@ from . import host_idle, step_phases
 from .gpu_activity import CAT_IDX, CATS, MEMCPY_IDS, WindowActivity
 from .legacy_metrics import v1_compat as v1_compat
 
-ANALYSIS_VERSION = 12
+ANALYSIS_VERSION = 13
 MIN_GAP_US = 1000.0  # idle intervals shorter than this are "fine-grained idle"
 SMALL_KERNEL_US = 10.0
 MIN_TOP_KERNELS = 30
@@ -47,16 +47,9 @@ class Rank:
         self.rank = meta.get("dist", {}).get("rank")
         self.hnames = meta["host_names"]
         self.knames = meta["kernel_names"]
-        # main device: the one that runs most kernels
-        dev = a["g_dev"]
-        if dev.size:
-            vals, cnt = np.unique(dev, return_counts=True)
-            self.device = int(vals[np.argmax(cnt)])
-            self.other_device_events = int(dev.size - cnt.max())
-        else:
-            self.device, self.other_device_events = 0, 0
-        on = dev == self.device
-        self.g_sel = np.flatnonzero(on)
+        self.device = meta["primary_device"]
+        self.g_sel = np.flatnonzero(a["g_dev"] == self.device)
+        self.other_device_events = int(a["g_dev"].size - self.g_sel.size)
         self.g_start = a["g_ts"]
         self.g_end = a["g_ts"] + a["g_dur"]
         # host frame arrays

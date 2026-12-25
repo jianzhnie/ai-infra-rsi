@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import pytest
 from profile_samples import gpu_slice, profiler_step, write_rank
@@ -46,6 +47,35 @@ def trace_path(tmp_path):
         )
     )
     return path
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_rank_analysis_rejects_display_lanes_before_caching(trace_path, stream):
+    from autoresearch.profile_analyzer.replay_lanes import compact_trace
+
+    trace = json.loads(trace_path.read_text())
+    trace["traceEvents"][0]["tid"] = 7
+    display, _ = compact_trace(trace)
+    trace_path.write_text(json.dumps(display))
+    result = rank_analysis.analyze_path((str(trace_path), {"stream": stream}))
+    assert "display copy" in result["error"]
+    assert "primary" not in result
+    assert not list(trace_path.parent.glob("*.pa2.*"))
+
+
+def test_broken_deflate_in_parse_cache_is_rebuilt_from_source(trace_path):
+    path = str(trace_path)
+    parse.load_rank(path)
+    target = next(trace_path.parent.glob("*.npz"))
+    with ZipFile(target, "w", compression=ZIP_DEFLATED) as archive:
+        archive.writestr("meta.npy", b"metadata")
+    content = bytearray(target.read_bytes())
+    # The first block uses the reserved DEFLATE type. The ZIP directory is valid.
+    content[content.index(b"meta.npy") + len(b"meta.npy")] = 7
+    target.write_bytes(content)
+    _, arrays, from_cache = parse.load_rank(path)
+    assert not from_cache and arrays["g_dur"].tolist() == [20]
+    assert parse.load_rank(path)[2]
 
 
 def test_same_size_rewrite_invalidates_parse_and_analysis_caches(
@@ -175,6 +205,264 @@ def test_mixed_unknown_comm_placement_remains_unknown() -> None:
     assert result["nominal_link"] is None
 
 
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "topology",
+        "bandwidth",
+        "peer",
+        "dtype",
+        "mixed_sizes",
+        "mixed_peers",
+        "invalid_peer",
+        "outside_world",
+        "net_missing",
+        "net_explicit",
+        "complete",
+    ],
+)
+def test_pp_estimates_require_original_sizes_peers_and_link(trace_path, fault):
+    args = {
+        "Collective name": "send",
+        "Dst Rank": 1,
+        "In msg nelems": 1000,
+        "dtype": "float32",
+    }
+    if fault == "peer":
+        del args["Dst Rank"]
+    if fault == "invalid_peer":
+        args["Dst Rank"] = True
+    if fault == "outside_world":
+        args["Dst Rank"] = 4
+    if fault == "dtype":
+        del args["dtype"]
+    op = {
+        "ph": "X",
+        "cat": "cpu_op",
+        "name": "record_param_comms",
+        "tid": 11,
+        "ts": 2,
+        "dur": 1,
+        "args": args,
+    }
+    events = [profiler_step(1, 0, 100), op]
+    if fault in ("mixed_sizes", "mixed_peers"):
+        alt = args | (
+            {"dtype": "unknown"} if fault == "mixed_sizes" else {"Dst Rank": 2}
+        )
+        events.append(op | {"ts": 3, "args": alt})
+    events.extend(
+        [
+            {
+                "ph": "X",
+                "cat": "cuda_runtime",
+                "name": "cudaLaunchKernel",
+                "ts": 5,
+                "dur": 1,
+                "tid": 11,
+                "args": {"correlation": 7},
+            },
+            gpu_slice(
+                10,
+                20,
+                name="ncclDevKernel_SendRecv",
+                correlation=7,
+                **{
+                    "Process Group Description": "PIPELINE_MODEL_PARALLEL_GROUP",
+                    "Process Group Ranks": "[0,1]",
+                    "Group size": 2,
+                },
+            ),
+        ]
+    )
+    write_rank(trace_path, events, world=4)
+    opts = {"no_cache": True}
+    cross_node = fault in ("net_missing", "net_explicit")
+    if fault != "topology":
+        opts["gpus_per_node"] = 1 if cross_node else 4
+    if fault != "bandwidth":
+        opts["nvlink_gbps"] = 2.0
+    if fault == "net_explicit":
+        opts["net_gbps"] = 2.0
+    primary = rank_analysis.analyze_path((str(trace_path), opts))["primary"]
+    bw = next(iter(primary["comm_bw"]["PP"].values()))
+    timing = primary["p2p"]
+    assert timing["kernel_us"] == 20
+    assert bw["placement"] == (
+        "unknown"
+        if fault == "topology"
+        else "inter-node"
+        if cross_node
+        else "intra-node"
+    )
+    if fault in ("complete", "net_explicit"):
+        assert timing["transfer_est_us"] == 2
+        assert timing["wait_est_us"] == 18
+        assert timing["unestimated_kernel_us"] == 0
+        if fault == "net_explicit":
+            assert bw["nominal_gbps"] == 2.0
+    else:
+        assert timing["wait_est_us"] == timing["transfer_est_us"] == 0
+        assert timing["unestimated_kernel_us"] == 20
+        assert timing["by_peer"] == []
+        if fault == "net_missing":
+            assert bw["nominal_gbps"] is None
+    assert timing["bytes_unknown_kernel_us"] == (
+        20 if fault in ("dtype", "mixed_sizes") else 0
+    )
+
+
+@pytest.mark.parametrize(
+    "option, value",
+    [
+        ("--gpus-per-node", "0"),
+        ("--link-bw", "nvlink=nan"),
+        ("--link-bw", "net=-1"),
+        ("--link-bw", "nvlink=50,nvlink=60"),
+        ("--link-bw", "other=10"),
+        ("--link-bw", "net=x"),
+        ("--peak-tflops", "inf"),
+    ],
+)
+def test_invalid_hardware_overrides_are_cli_errors(trace_path, option, value, capsys):
+    from autoresearch.profile_analyzer import cli
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["comm", "--profile-dir", str(trace_path), option, value, "--json"])
+    assert exc.value.code == 2
+    captured = capsys.readouterr()
+    assert option in captured.err and not captured.out
+
+
+@pytest.mark.parametrize(
+    "members, world",
+    [
+        ("[0]", 2),
+        ("[0,0]", 2),
+        ("[0,False]", 2),
+        ("[0,1.5]", 2),
+        ("[0,2]", 2),
+        ("[1,2]", 3),
+    ],
+)
+def test_invalid_process_group_cannot_establish_placement(trace_path, members, world):
+    write_rank(
+        trace_path,
+        [
+            gpu_slice(
+                10,
+                20,
+                name="ncclDevKernel_AllReduce",
+                **{
+                    "Process Group Description": "TENSOR_MODEL_PARALLEL_GROUP",
+                    "Process Group Ranks": members,
+                    "Group size": 2,
+                },
+            ),
+        ],
+        world=world,
+    )
+    result = rank_analysis.analyze_path((str(trace_path), {"gpus_per_node": 2}))
+    detail = next(iter(result["primary"]["comm_bw"].values()))
+    assert next(iter(detail.values()))["placement"] == "unknown"
+
+
+def memory_sample(device, ts, allocated, reserved):
+    return {
+        "ph": "i",
+        "cat": "cpu_instant_event",
+        "name": "[memory]",
+        "ts": ts,
+        "args": {
+            "Device Type": 1,
+            "Device Id": device,
+            "Total Allocated": allocated << 30,
+            "Total Reserved": reserved << 30,
+        },
+    }
+
+
+def test_rank_memory_does_not_borrow_another_device_or_capacity(trace_path):
+    trace = {
+        "deviceProperties": [
+            {"id": 0, "name": "other", "totalGlobalMem": 32 << 30},
+            {"id": 1, "name": "selected", "totalGlobalMem": 16 << 30},
+        ],
+        "traceEvents": [
+            profiler_step(1, 100, 100),
+            gpu_slice(100, 70, device=1),
+            memory_sample(0, 125, 18, 20),
+        ],
+    }
+    trace_path.write_text(json.dumps(trace))
+    result = rank_analysis.analyze_path((str(trace_path), {}))
+    memory = result["primary"]["memory"]
+    assert not memory["has_memory_events"]
+    assert result["device"]["name"] == "selected"
+    assert memory["device_total_gib"] == 16
+    assert "peak_allocated_gib" not in memory
+    assert result["v1"]["peak_reserved_gib"] is None
+    trace["traceEvents"].append(memory_sample(1, 140, 3, 4))
+    trace_path.write_text(json.dumps(trace))
+    result = rank_analysis.analyze_path((str(trace_path), {}))
+    assert result["v1"]["peak_reserved_gib"] == 4
+    assert result["primary"]["memory"]["allocator_unreserved_gib"] == 12
+    trace["deviceProperties"].pop()
+    trace_path.write_text(json.dumps(trace))
+    result = rank_analysis.analyze_path((str(trace_path), {}))
+    assert result["primary"]["memory"]["device_total_gib"] is None
+    assert result["v1"]["allocator_unreserved_gib"] is None
+
+
+def test_memory_cli_separates_adjacent_steps_and_unobserved_bins(trace_path, capsys):
+    from autoresearch.profile_analyzer import cli
+
+    write_rank(
+        trace_path,
+        [
+            profiler_step(1, 100, 100),
+            gpu_slice(100, 70),
+            memory_sample(0, 100, 3, 6),
+            memory_sample(0, 110, 1, 4),
+            profiler_step(2, 200, 100),
+            memory_sample(0, 200, 8, 9),
+        ],
+    )
+    cmd = ["memory", "0", "--profile-dir", str(trace_path), "--jobs", "1", "--json"]
+    assert cli.main([*cmd, "--step", "1", "--bins", "2"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["summary"]["peak_allocated_gib"] == 3
+    assert result["summary"]["trace_peak_allocated_gib"] == 8
+    first, gap = result["timeline"]
+    assert first["max_alloc_gib"] == 3 and first["samples"] == 2
+    assert gap["samples"] == 0 and gap["max_alloc_gib"] is None
+    assert gap["max_reserved_gib"] is None
+    assert cli.main([*cmd, "--step", "2", "--bins", "1"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["timeline"][0]["samples"] == 1
+    assert result["summary"]["peak_allocated_gib"] == 8
+    with pytest.raises(SystemExit) as exc:
+        cli.main([*cmd, "--bins", "0"])
+    assert exc.value.code == 2
+
+
+@pytest.mark.parametrize(
+    "field,value",
+    [
+        ("Device Id", False),
+        ("Total Allocated", None),
+        ("Total Reserved", -1),
+        ("Total Allocated", True),
+    ],
+)
+def test_malformed_memory_measurement_cannot_turn_into_zero(trace_path, field, value):
+    event = memory_sample(0, 110, 1, 2)
+    event["args"][field] = value
+    write_rank(trace_path, [gpu_slice(100, 50), event])
+    with pytest.raises(ValueError, match=field):
+        parse.load_rank(str(trace_path))
+
+
 def test_merged_memory_module_analyzes_host_cleanup(trace_path) -> None:
     trace = json.loads(trace_path.read_text())
     trace["traceEvents"].append(
@@ -261,7 +549,9 @@ def test_stream_rejects_corrupt_trace_before_caching(trace_path, raw):
 @pytest.mark.parametrize("chunk", [1, 7, 19])
 def test_stream_gzip_across_chunks(tmp_path, monkeypatch, chunk):
     import gzip
+    import hashlib
 
+    from autoresearch.common.json_io import json_fingerprint
     from autoresearch.profile_analyzer import trace_io
 
     monkeypatch.setattr(trace_io, "STREAM_CHUNK", chunk)
@@ -269,7 +559,10 @@ def test_stream_gzip_across_chunks(tmp_path, monkeypatch, chunk):
     raw = '{"scale": 123.45e-2, "traceEvents": [{"name":"算子"}, {}], "rank": 11}'
     path.write_bytes(gzip.compress(raw.encode()))
     top = {}
-    assert list(parse.iter_trace(path, top)) == [{"name": "算子"}, {}]
+    digest = hashlib.sha256()
+    events = list(parse.iter_trace(path, top, event_digest=digest))
+    assert events == [{"name": "算子"}, {}]
+    assert digest.hexdigest() == json_fingerprint(events)
     assert top == {"scale": 1.2345, "traceEvents": True, "rank": 11}
 
 
@@ -648,3 +941,67 @@ def test_different_primary_steps_are_not_averaged_together(tmp_path):
         rank_analysis.load_run(str(tmp_path), options | {"step": "5"})
     )
     assert matched["comm_by_dim"][0]["sum_us"] == 20
+
+
+@pytest.mark.parametrize("change", ["duration", "missing", "shape", "metadata"])
+def test_readable_but_inconsistent_parse_cache_is_rebuilt(trace_path, tmp_path, change):
+    cache = tmp_path / "cache"
+    path = str(trace_path)
+    parse.load_rank(path, cache_dir=cache)
+    target = next(cache.glob("*.npz"))
+    with np.load(target, allow_pickle=False) as data:
+        stored = dict(data)
+    if change == "duration":
+        stored["g_dur"][0] += 200
+    elif change == "shape":
+        stored["g_ts"] = stored["g_ts"].reshape((1, 1))
+    elif change == "metadata":
+        meta = json.loads(str(stored["meta"]))
+        meta["kernel_names"] = ["wrong"]
+        stored["meta"] = np.array(json.dumps(meta))
+    else:
+        del stored["g_dev"]
+    np.savez(target, **stored)
+    meta, arrays, cached = parse.load_rank(path, cache_dir=cache)
+    assert not cached
+    assert arrays["g_dur"].tolist() == [20]
+    assert meta["kernel_names"] == ["matmul"]
+    assert parse.load_rank(path, cache_dir=cache)[2]
+
+
+@pytest.mark.parametrize("change", ["duration", "empty", "duplicate_key", "nonfinite"])
+def test_analysis_cache_must_preserve_the_saved_measurements(
+    trace_path, tmp_path, change
+):
+    cache = tmp_path / "cache"
+    request = str(trace_path), {"cache_dir": str(cache)}
+    first = rank_analysis.analyze_path(request)
+    target = next(cache.glob("*.analysis.json"))
+    data = json.loads(target.read_text())
+    if change == "duration":
+        data["primary"]["window"]["wall_us"] = 222
+    elif change == "empty":
+        del data["primary"]
+    elif change == "nonfinite":
+        data["primary"]["window"]["wall_us"] = float("inf")
+    text = json.dumps(data)
+    if change == "duplicate_key":
+        text = '{"rank":1,' + text[1:]
+    target.write_text(text)
+    result = rank_analysis.analyze_path(request)
+    assert not result["cache"]["analysis_from_cache"]
+    assert result["cache"]["parse_from_cache"]
+    assert result["primary"]["window"] == first["primary"]["window"]
+    assert rank_analysis.analyze_path(request)["cache"]["analysis_from_cache"]
+
+
+def test_cached_analysis_does_not_override_filename_rank(trace_path):
+    other = trace_path.with_name("rank7.pt.trace.json")
+    other.hardlink_to(trace_path)
+    source = rank_analysis.analyze_path((str(trace_path), {}))
+    assert source["rank"] == 0
+    suffix = rank_analysis.ANALYSIS_SUFFIX
+    Path(str(other) + suffix).write_bytes(Path(str(trace_path) + suffix).read_bytes())
+    result = rank_analysis.analyze_path((str(other), {}))
+    assert not result["cache"]["analysis_from_cache"]
+    assert result["rank"] == result["coords"]["rank"] == 7

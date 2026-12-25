@@ -14,6 +14,8 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from autoresearch.common.validation import nonnegative_integer, required_mapping
+
 PP_ANNOTATION_PATTERN = re.compile(
     r"^PP:(?P<stage>\d+)(?P<operation>SEND_F|RECV_F|SEND_B|RECV_B|F|B)"
     r"(?P<microbatch>\d+)$"
@@ -47,30 +49,57 @@ def global_rank_for_trace(trace: dict[str, Any]) -> int:
     distributed_info = trace.get("distributedInfo")
     if not isinstance(distributed_info, dict):
         raise ValueError("trace is missing distributedInfo")
-    rank = distributed_info.get("rank")
-    if not isinstance(rank, int):
-        raise ValueError("trace distributedInfo is missing an integer rank")
-    return rank
+    return nonnegative_integer(distributed_info.get("rank"), "distributedInfo.rank")
 
 
 def pp_rank_mapping(traces: list[dict[str, Any]]) -> dict[int, int]:
-    """Map global ranks to pipeline ranks using the recorded PP group."""
-
-    global_ranks = [global_rank_for_trace(trace) for trace in traces]
-    if len(set(global_ranks)) != len(global_ranks):
+    """Require the recorded PP groups to agree before drawing cross-rank flows."""
+    global_ranks = {global_rank_for_trace(trace) for trace in traces}
+    if len(global_ranks) != len(traces):
         raise ValueError("PP traces contain duplicate distributed ranks")
+    worlds = set()
+    groups = set()
     for trace in traces:
-        distributed_info = trace["distributedInfo"]
-        for group in distributed_info.get("pg_config", []):
+        info = trace["distributedInfo"]
+        if "world_size" in info:
+            worlds.add(
+                nonnegative_integer(info["world_size"], "world_size", positive=True)
+            )
+        configs = info.get("pg_config", [])
+        if not isinstance(configs, list):
+            raise ValueError("Expected a list of process groups")
+        for group in configs:
+            required_mapping(group, "process group")
             if (
                 group.get("pg_name") != "torchtitan_real_pp"
                 and group.get("pg_desc") != "mesh_pp"
             ):
                 continue
             ranks = group.get("ranks")
-            if isinstance(ranks, list) and all(rank in ranks for rank in global_ranks):
-                return {rank: ranks.index(rank) for rank in global_ranks}
-    return {rank: index for index, rank in enumerate(sorted(global_ranks))}
+            if not isinstance(ranks, list) or not ranks:
+                raise ValueError("Expected PP group ranks")
+            for rank in ranks:
+                nonnegative_integer(rank, "PP group rank")
+            if len(set(ranks)) != len(ranks):
+                raise ValueError("Duplicate rank within a PP group")
+            groups.add(tuple(ranks))
+    if worlds:
+        world = min(worlds)
+        if (
+            len(worlds) != 1
+            or any(rank >= world for rank in global_ranks)
+            or any(max(group) >= world for group in groups)
+        ):
+            raise ValueError("PP ranks disagree with world_size")
+    # Global rank order is a fallback only when there are no PP declarations.
+    if not groups:
+        return {rank: index for index, rank in enumerate(sorted(global_ranks))}
+    matches = [group for group in groups if global_ranks.intersection(group)]
+    if len(matches) != 1 or not global_ranks.issubset(matches[0]):
+        raise ValueError("Conflicting or incomplete PP groups for selected ranks")
+    return {
+        rank: index for index, rank in enumerate(matches[0]) if rank in global_ranks
+    }
 
 
 def _pp_annotation_key(event: dict[str, Any]) -> tuple[int, str, int] | None:

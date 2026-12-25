@@ -9,11 +9,12 @@
 from __future__ import annotations
 
 import heapq
-import math
 from collections import Counter
 from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
+
+from .trace_io import duration_bounds
 
 SLICE_CATEGORIES = {"kernel", "Kernel", "gpu_memcpy", "gpu_memset"}
 # Insertion order is the display order for semantic groups.
@@ -103,18 +104,14 @@ def _extract_slices(events: list[dict[str, Any]]) -> list[Slice]:
             or args.get("stream") is None
         ):
             raise ValueError(f"GPU slice {index} lacks pid/tid/ts/dur/stream")
-        if event["tid"] != args["stream"]:
+        pid, tid = event["pid"], event["tid"]
+        if any(type(value) is not int for value in (pid, tid, args["stream"])):
+            raise ValueError(f"GPU slice {index} requires integer pid/tid/stream")
+        if tid != args["stream"]:
             raise ValueError(
-                f"GPU slice {index} has tid {event['tid']} != stream {args['stream']}"
+                f"GPU slice {index} has tid {tid} != stream {args['stream']}"
             )
-        try:
-            pid, tid = int(event["pid"]), int(event["tid"])
-            start, duration = float(event["ts"]), float(event["dur"])
-        except (TypeError, ValueError, OverflowError) as exc:
-            raise ValueError(f"GPU slice {index} has invalid pid/tid/ts/dur") from exc
-        end = start + duration
-        if not math.isfinite(start) or not math.isfinite(end) or duration < 0:
-            raise ValueError(f"GPU slice {index} has invalid timestamp or duration")
+        start, end = duration_bounds(event, f"GPU slice {index}")
         slices.append(
             Slice(
                 event_index=index,

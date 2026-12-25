@@ -32,11 +32,15 @@ python3 -m autoresearch.profile_analyzer triage \
 
 分析步时时，先用 `overview --json` 核对 `coverage.errors`、步号和 rank 覆盖，再对同一步运行 `phases` 和 `gaps`。使用 `diff` 时检查首行后的配对依据。若多个 rank 的角色坐标相同，工具按全局 rank 配对，需另行核对两次运行的分组是否一致。
 
+按[显存与通信口径](../../../docs/validation.md#本仓离线工具)解读 `memory` 和 `comm`。只用同设备、同步号的原始样本。没有经核实的布局时保留 `placement=unknown`，不能将未分解的 PP 时间归给慢 rank。
+
+`triage` 优先找输入目录直属的 trace，递归发现时只取最近修改的 trace 所在采集目录，允许其中的 `prefill`、`extend`、`decode` 子目录配对。同名 Kernel 在不同阶段可以来自不同调用位置。文件名中的阶段优先于上级目录，无法确认阶段时先人工核对。核查旧运行时直接指定文件或采集目录。
+
 已有两份 trace 时可分别传入 `--mapping-input` 和 `--formal-input`。mapping 用于恢复调用映射，formal 用于观察真实优化配置；两者配置不同，不能直接比较耗时或据 mapping 宣称性能收益。
 
 ### 复核原始依赖
 
-运行 `python3 -m autoresearch.profile_analyzer diagnose .agents/skills/llm-torch-profiler-analysis/templates/trace-manifest.json` 核对[合成样例](templates/trace-manifest.json)。换成真实清单前固定完整 rank 集合、步号与原文件 SHA-256。拒绝显示副本，保留输出里的原始事件下标和未配对 flow 数。链上工作量是本地可观察的下界，不能用来推断跨 rank 因果或端到端提速。
+运行 `python3 -m autoresearch.profile_analyzer diagnose .agents/skills/llm-torch-profiler-analysis/templates/trace-manifest.json` 核对[合成样例](templates/trace-manifest.json)。对照时检查文件和事件摘要，按[独立采集规则](../../../docs/validation.md#从原始-trace-复核瓶颈)排除跨臂复用。换成真实清单前固定完整 rank 集合、步号与原文件 SHA-256。拒绝显示副本，保留输出里的原始事件下标和未配对 flow 数。链上工作量是本地可观察的下界，不能用来推断跨 rank 因果或端到端提速。
 
 关联微基准时，按[事件清单](../kernel-microbenchmark/templates/trace-manifest.json)记录原始数组下标、完整 kernel 名、rank 和步号。对照 `on_observed_chain` 检查同名不同流的调用。形状和实现需要从调用方核验，缺少依赖时保留未知。
 
@@ -48,7 +52,7 @@ python3 -m autoresearch.profile_analyzer triage \
 
 ### CUDA Graph 时间线
 
-Graph replay 泳道过多或需要合并 PP rank trace 时，读取 [trace 可视化参考](references/cuda-graph-trace.md)。它生成显示副本，不恢复真实 stream，也不替代原始 trace 的分析。
+Graph replay 泳道过多或需要合并 PP rank trace 时，读取 [trace 可视化参考](references/cuda-graph-trace.md)。显示副本的泳道会改变 stream 身份，请分目录保存。分析入口拒绝带显示标记的副本。
 
 ### 工作流与验证边界
 

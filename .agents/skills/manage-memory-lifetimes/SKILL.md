@@ -23,6 +23,8 @@ description: 按分配和释放时点诊断训练、初始化或恢复阶段的�
 2. 检查 Python 引用、异步流的最后一次使用和延后释放。只在最后一个消费者完成后缩短生命周期。
 3. 对照冷启动、长窗口与恢复后的相同阶段，检查内存是否随步数增长，记录节省带来的同步或重计算成本。
 
+用 `python3 -m autoresearch.profile_analyzer memory 0 --step 5 --profile-dir traces --bins 40 --json` 检查目标 rank 和步号。按[离线工具口径](../../../docs/validation.md#本仓离线工具)区分窗口峰值和整份 trace 峰值。空桶、其他设备的事件和未被分配器跟踪的内存都不能用来证明显存余量。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 
