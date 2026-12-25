@@ -77,6 +77,24 @@ python3 -m autoresearch.workflow.transfer plan.json runs.json
 - 仅双方均达标且对照值非零时计算 `relative_improvement`。吞吐用 `(B−A)/A`，延迟用 `(A−B)/A`，正值表示观察到改善，不代表差异显著。不同指标不直接求平均。对照常规扫参组，检查付出相同预算是否值得。
 - 状态始终为 `human_review_required`。工具不能鉴别任务改名、样本泄漏、实际加载、日志真实性或未申报开销。推广前审查原始证据、失败样例、独立重复和适用范围。
 
+### 算子回接的逐形状复核
+
+训练吞吐只接受 `complete_optimizer_update`，服务达标吞吐只接受 `request_window`。这两条计时边界在回放与迁移中相同。单独运行 Benchmark v2 可以检查其他计时窗口，不能把结果直接当成整机验收。
+
+延迟任务可在回放根对象或迁移计划的单个任务中声明 `kernel_cases`。每个 `case_id` 绑定实际形状、布局、精度和适用的前反向路径，并预先给出独立参考 `reference_id`、最大绝对误差 `max_abs_error`、调用方延迟最大相对退化 `max_relative_regression`。例如 `0.05` 允许最多 5% 退化。不同输入下的阈值需分别给出。
+
+每个完成试验的 `evidence.kernel` 指定目标实现、计时边界、单位和 `cases`。各形状用唯一 `artifact_id` 指向原始产物，记录参考版本、实际实现、最大绝对误差和两组完整调用方样本。计时包含必要的格式转换和回退。单位、计时边界、重复数和波动上限与总体测量一致。
+
+- 实现不符、精度超限或任一形状的中位延迟退化超限，拒绝该候选。缺形状、实际实现未知（`null`）或噪声超限时结论不确定。已知失败优先。
+- 参考版本冲突、额外形状、样本数不符和复用证据 ID 会使输入无效。检查 `trials.<id>.decision` 的最终结论，`comparison.decision` 只代表总体测量。迁移报告在各轮的 `kernel_reviews` 保留明细。
+- 原有未声明 `kernel_cases` 的回放仍读取人工检查项，不具备逐形状复算的证据。不能根据汇总时延推断具体形状均合格。
+
+运行[算子回接反例](../.agents/skills/optimize-kernel-end-to-end/templates/caller-replay.json)可见完整更新中位耗时从 100 ms 降至 90 ms，但尾块从 100 ms 升至 110 ms，超过 5% 上限，试验 `b` 被拒绝。全部为合成数据。
+
+```bash
+python3 -m autoresearch.workflow.replay .agents/skills/optimize-kernel-end-to-end/templates/caller-replay.json
+```
+
 ### 复算合成示例
 
 下面用已有模板构造三个搜索记录，依赖 jq。手工定义的样本仅演示数据格式和判断条件。对照组超出显存，规则组先失败再达标，扫参组未达标。

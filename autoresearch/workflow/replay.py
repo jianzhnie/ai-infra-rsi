@@ -13,6 +13,7 @@ from autoresearch.common.validation import (
 )
 
 from .budget import serial_budget_limit, trial_usage, validate_budget
+from .kernel_cases import validate_cases
 from .trials import evaluate_trials
 
 
@@ -75,12 +76,19 @@ def recommend(spec):
 
 
 def replay(spec):
-    exact_fields(spec, {"device_count", "budget", "trials", "forecast"}, "replay")
+    fields = {"device_count", "budget", "trials", "forecast"}
+    cases = None
+    if isinstance(spec, dict) and "kernel_cases" in spec:
+        fields.add("kernel_cases")
+        cases = validate_cases(spec["kernel_cases"])
+    exact_fields(spec, fields, "replay")
     priority = recommend({k: spec[k] for k in ("device_count", "budget", "forecast")})[
         "order"
     ]
     devices = spec["device_count"]
-    decisions, cost = evaluate_trials(spec["trials"], devices, set())
+    decisions, cost = evaluate_trials(
+        spec["trials"], devices, set(), kernel_cases=cases
+    )
     if sorted(priority) != sorted(cost):
         raise ValueError("Forecast must cover the same grid")
     return {

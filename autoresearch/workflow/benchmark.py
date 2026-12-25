@@ -179,6 +179,12 @@ def validate_settings(value: dict) -> tuple[float, float | None]:
     return minimum_improvement, max_spread
 
 
+def relative_spread(summary: SampleStatistics) -> float | None:
+    if summary["median"] == 0:
+        return 0.0 if summary["max"] == 0 else None
+    return (summary["max"] - summary["min"]) / summary["median"]
+
+
 def _validate_v2(value: dict) -> dict[str, object]:
     minimum_improvement, max_spread = validate_settings(value)
     objective = value["objective"]
@@ -210,12 +216,7 @@ def _validate_v2(value: dict) -> dict[str, object]:
             for observed in values.values()
         )
         constraint_results.append({**constraint, "passed": passed})
-    spreads = {}
-    for arm, summary in summaries.items():
-        if summary["median"] == 0:
-            spreads[arm] = 0.0 if summary["max"] == 0 else None
-        else:
-            spreads[arm] = (summary["max"] - summary["min"]) / summary["median"]
+    spreads = {arm: relative_spread(summary) for arm, summary in summaries.items()}
     noisy = max_spread is not None and any(
         spread is None or spread > max_spread for spread in spreads.values()
     )

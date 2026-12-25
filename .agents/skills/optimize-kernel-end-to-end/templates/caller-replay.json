@@ -1,0 +1,162 @@
+{
+  "device_count": 1,
+  "budget": {
+    "max_experiments": 2,
+    "max_device_hours": 1,
+    "max_wall_seconds": 120
+  },
+  "forecast": [
+    {
+      "id": "a",
+      "seconds": 60,
+      "pass_probability": 0.3
+    },
+    {
+      "id": "b",
+      "seconds": 60,
+      "pass_probability": 0.7
+    }
+  ],
+  "trials": [
+    {
+      "id": "a",
+      "seconds": 60,
+      "status": "oom",
+      "evidence": null
+    },
+    {
+      "id": "b",
+      "seconds": 60,
+      "status": "completed",
+      "evidence": {
+        "screen_id": "short-1",
+        "confirmation_id": "confirm-1",
+        "checks": {
+          "loss": "passed",
+          "grad": "passed",
+          "recovery": "passed",
+          "numerics": "passed",
+          "dispatch": "passed",
+          "representative_shapes": "passed"
+        },
+        "benchmark": {
+          "version": 2,
+          "task_id": "synthetic-v2",
+          "objective": {
+            "metric": "latency",
+            "direction": "minimize",
+            "constraints": [
+              {
+                "metric": "peak_memory_bytes",
+                "op": "<=",
+                "value": 1000
+              }
+            ],
+            "acceptance": {
+              "minimum_relative_improvement": 0.03,
+              "max_relative_spread": 0.1
+            }
+          },
+          "workload": {
+            "model_revision": "synthetic-model",
+            "dataset_revision": "synthetic-data",
+            "tokenizer_revision": "synthetic-tokenizer",
+            "semantics_hash": "synthetic-semantics",
+            "batch_and_sequence": "synthetic-shape"
+          },
+          "measurement": {
+            "boundary": "complete_optimizer_update",
+            "warmup": 1,
+            "repeats": 3,
+            "profiler_enabled": false
+          },
+          "arms": [
+            {
+              "id": "baseline",
+              "code_revision": "same-code",
+              "config_hash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+              "environment_artifact": "baseline/environment.json",
+              "environment": {
+                "device": "synthetic",
+                "device_count": 1,
+                "topology": "single",
+                "driver": "n/a",
+                "runtime": "n/a",
+                "compiler": "n/a",
+                "framework": "n/a"
+              },
+              "raw_metrics": {
+                "unit": "ms",
+                "samples": [99, 100, 101],
+                "constraint_metrics": {
+                  "peak_memory_bytes": 900
+                }
+              }
+            },
+            {
+              "id": "candidate",
+              "code_revision": "same-code",
+              "config_hash": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+              "environment_artifact": "candidate/environment.json",
+              "environment": {
+                "device": "synthetic",
+                "device_count": 1,
+                "topology": "single",
+                "driver": "n/a",
+                "runtime": "n/a",
+                "compiler": "n/a",
+                "framework": "n/a"
+              },
+              "raw_metrics": {
+                "unit": "ms",
+                "samples": [89, 90, 91],
+                "constraint_metrics": {
+                  "peak_memory_bytes": 950
+                }
+              }
+            }
+          ]
+        },
+        "kernel": {
+          "implementation": "fused",
+          "unit": "ms",
+          "boundary": "complete_optimizer_update",
+          "cases": [
+            {
+              "case_id": "common",
+              "artifact_id": "log-common",
+              "reference_id": "fp32",
+              "actual_implementation": "fused",
+              "max_abs_error": 0.01,
+              "baseline_samples": [100, 100, 100],
+              "candidate_samples": [85, 86, 84]
+            },
+            {
+              "case_id": "tail",
+              "artifact_id": "log-tail",
+              "reference_id": "fp32",
+              "actual_implementation": "fused",
+              "max_abs_error": 0.01,
+              "baseline_samples": [100, 100, 100],
+              "candidate_samples": [110, 111, 109]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "kernel_cases": [
+    {
+      "case_id": "common",
+      "reference_id": "fp32",
+      "max_abs_error": 0.01,
+      "max_relative_regression": 0.05
+    },
+    {
+      "case_id": "tail",
+      "reference_id": "fp32",
+      "max_abs_error": 0.01,
+      "max_relative_regression": 0.05
+    }
+  ]
+}

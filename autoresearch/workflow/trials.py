@@ -12,6 +12,7 @@ from autoresearch.common.validation import (
 
 from .benchmark import validate
 from .benchmark_arms import arm_identity
+from .kernel_cases import review_kernel
 
 TRAINING = {"loss", "grad", "recovery"}
 SERVING = {"quality", "tail_latency", "failure_rate"}
@@ -41,6 +42,12 @@ def required_gates(record: dict) -> set[str]:
         raise ValueError(
             "Expected throughput or goodput maximization, or caller latency minimization"
         )
+    expected = {
+        "effective_tokens_per_second": "complete_optimizer_update",
+        "goodput": "request_window",
+    }.get(metric)
+    if expected and record["measurement"]["boundary"] != expected:
+        raise ValueError(f"Expected measurement boundary {expected}")
     if gates >= TRAINING and not any(
         item["metric"] == "peak_memory_bytes" and item["op"] == "<="
         for item in objective.get("constraints", [])
@@ -62,17 +69,22 @@ def trial_contract(record: dict, baseline: dict, unit: str) -> dict:
     }
 
 
-def _confirmation(evidence, devices, artifacts):
-    exact_fields(
-        evidence, {"screen_id", "confirmation_id", "checks", "benchmark"}, "evidence"
-    )
+def claim_artifact(artifacts: set[str], value, field: str) -> None:
+    artifact = required_text(value, field)
+    if artifact != artifact.strip():
+        raise ValueError(f"Unexpected whitespace in {field}")
+    if artifact in artifacts:
+        raise ValueError(f"Duplicate screen or confirmation evidence: {artifact}")
+    artifacts.add(artifact)
+
+
+def _confirmation(evidence, devices, artifacts, kernel_cases):
+    fields = {"screen_id", "confirmation_id", "checks", "benchmark"}
+    if kernel_cases is not None:
+        fields.add("kernel")
+    exact_fields(evidence, fields, "evidence")
     for field in ("screen_id", "confirmation_id"):
-        artifact = required_text(evidence[field], field)
-        if artifact != artifact.strip():
-            raise ValueError(f"Unexpected whitespace in {field}")
-        if artifact in artifacts:
-            raise ValueError("Duplicate screen or confirmation evidence")
-        artifacts.add(artifact)
+        claim_artifact(artifacts, evidence[field], field)
     record = evidence["benchmark"]
     if not isinstance(record, dict) or record.get("version") != 2:
         raise ValueError("Confirmation requires Benchmark v2")
@@ -83,19 +95,32 @@ def _confirmation(evidence, devices, artifacts):
     baseline, candidate = record["arms"]
     if baseline["environment"]["device_count"] != devices:
         raise ValueError("Device count differs from replay")
-    decision = comparison_decision(
-        rejected=summary["decision"] == "rejected" or "failed" in checks.values(),
-        uncertain=summary["decision"] == "inconclusive" or "unknown" in checks.values(),
+    result = {"checks": checks, "comparison": summary}
+    verdicts = [summary["decision"]]
+    if kernel_cases is not None:
+        review = review_kernel(evidence["kernel"], kernel_cases, record)
+        for case in review["cases"].values():
+            claim_artifact(artifacts, case["artifact_id"], "artifact_id")
+        result["kernel"] = review
+        verdicts.append(review["decision"])
+    result["decision"] = comparison_decision(
+        rejected="rejected" in verdicts or "failed" in checks.values(),
+        uncertain="inconclusive" in verdicts or "unknown" in checks.values(),
     )
     return (
         trial_contract(record, baseline, baseline["raw_metrics"]["unit"]),
         arm_identity(candidate),
-        {"decision": decision, "checks": checks, "comparison": summary},
+        result,
     )
 
 
 def evaluate_trials(
-    trials: list, devices: int, artifacts: set[str], contract: dict | None = None
+    trials: list,
+    devices: int,
+    artifacts: set[str],
+    contract: dict | None = None,
+    *,
+    kernel_cases: dict | None = None,
 ):
     """Share evidence IDs across independent runs, but deduplicate candidates per run."""
     decisions = {}
@@ -115,7 +140,7 @@ def evaluate_trials(
         if trial["status"] != "completed":
             raise ValueError("Unknown trial status")
         current, identity, decision = _confirmation(
-            trial["evidence"], devices, artifacts
+            trial["evidence"], devices, artifacts, kernel_cases
         )
         if contract is not None and contract != current:
             raise ValueError("Incompatible benchmark contracts or baselines")

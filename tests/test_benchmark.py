@@ -367,6 +367,7 @@ def test_replay_serving_goodput():
         "failure_rate": "passed",
     }
     ev["benchmark"]["objective"]["metric"] = "goodput"
+    ev["benchmark"]["measurement"]["boundary"] = "request_window"
     for arm in ev["benchmark"]["arms"]:
         arm["raw_metrics"]["unit"] = "requests/s"
     assert replay(spec)["trials"]["b"]["decision"] == "rejected"
@@ -728,3 +729,112 @@ def test_transfer_charges_fractional_failures_across_searches():
     run = result["pairs"][0]["treatment"]
     assert run["cost_by_outcome"]["oom"]["wall_seconds"] == 60
     assert run["first_confirmed_device_hours"] == pytest.approx(120 / 3600)
+
+
+@pytest.mark.parametrize("metric", ["effective_tokens_per_second", "goodput"])
+def test_replay_cannot_certify_throughput_on_a_kernel_boundary(metric):
+    spec = replay_spec()
+    ev = spec["trials"][1]["evidence"]
+    record = ev["benchmark"]
+    record["measurement"]["boundary"] = "isolated_kernel"
+    if metric == "goodput":
+        record["objective"]["metric"] = metric
+        for arm in record["arms"]:
+            arm["raw_metrics"]["unit"] = "requests/s"
+        ev["checks"] = dict.fromkeys(
+            ("quality", "tail_latency", "failure_rate"), "passed"
+        )
+    with pytest.raises(ValueError, match="boundary"):
+        replay(spec)
+
+
+def kernel_case_replay():
+    return read_json(
+        Path(__file__).resolve().parents[1]
+        / ".agents/skills/optimize-kernel-end-to-end/templates/caller-replay.json"
+    )
+
+
+@pytest.mark.parametrize(
+    ("change", "expected"),
+    [
+        ({}, "accepted"),
+        ({"actual_implementation": "fallback"}, "rejected"),
+        ({"actual_implementation": None}, "inconclusive"),
+        ({"max_abs_error": 0.011}, "rejected"),
+        ({"candidate_samples": [106] * 3}, "rejected"),
+        ({"candidate_samples": [90, 101, 103]}, "inconclusive"),
+    ],
+)
+def test_kernel_case_evidence_can_veto_a_faster_caller(change, expected):
+    spec = kernel_case_replay()
+    tail = spec["trials"][1]["evidence"]["kernel"]["cases"][1]
+    tail["candidate_samples"] = [105] * 3  # Exactly the permitted regression.
+    tail.update(change)
+    report = replay(spec)
+    trial = report["trials"]["b"]
+    assert trial["comparison"]["decision"] == "accepted"
+    assert trial["decision"] == expected
+    assert trial["kernel"]["cases"]["tail"]["decision"] == expected
+    assert report["grid"]["cost_by_outcome"][expected]["wall_seconds"] == 60
+
+
+def test_kernel_missing_shape_and_evidence_reuse():
+    spec = kernel_case_replay()
+    cases = spec["trials"][1]["evidence"]["kernel"]["cases"]
+    cases.pop()
+    report = replay(spec)["trials"]["b"]
+    assert report["decision"] == "inconclusive"
+    assert report["kernel"]["missing"] == ["tail"]
+    cases[0]["artifact_id"] = "confirm-1"
+    with pytest.raises(ValueError, match="Duplicate"):
+        replay(spec)
+
+
+def test_kernel_shape_regression_cannot_win_a_transfer_search():
+    spec = kernel_case_replay()
+    plan = transfer_plan()
+    task = plan["tasks"][0]
+    record = spec["trials"][1]["evidence"]["benchmark"]
+    task.update(
+        objective=record["objective"], unit="ms", kernel_cases=spec["kernel_cases"]
+    )
+    run = search_run("treatment")
+    run["trials"] = spec["trials"]
+    result = transfer.compare(plan, [run])
+    arm = result["pairs"][0]["treatment"]
+    assert arm["best_id"] is None
+    assert arm["kernel_reviews"]["b"]["cases"]["tail"]["failures"] == [
+        "caller_regression"
+    ]
+    assert arm["cost_by_outcome"]["rejected"]["wall_seconds"] == 60
+
+
+@pytest.mark.parametrize(
+    ("change", "message"),
+    [
+        ({"reference_id": "different"}, "reference"),
+        ({"case_id": "unseen"}, "Unplanned"),
+        ({"case_id": "tail"}, "Duplicate"),
+        ({"max_abs_error": False}, "max_abs_error"),
+        ({"baseline_samples": [100] * 4}, "sample count"),
+    ],
+)
+def test_kernel_rejects_incompatible_raw_observations(change, message):
+    spec = kernel_case_replay()
+    spec["trials"][1]["evidence"]["kernel"]["cases"][0].update(change)
+    with pytest.raises(ValueError, match=message):
+        replay(spec)
+
+
+def test_kernel_case_checks_cannot_override_full_update_regression():
+    spec = kernel_case_replay()
+    evidence = spec["trials"][1]["evidence"]
+    evidence["kernel"]["cases"][1]["candidate_samples"] = [80] * 3
+    evidence["benchmark"]["arms"][1]["raw_metrics"]["samples"] = [102] * 3
+    trial = replay(spec)["trials"]["b"]
+    assert trial["kernel"]["decision"] == "accepted"
+    assert trial["decision"] == "rejected"
+    evidence["kernel"]["unit"] = "us"
+    with pytest.raises(ValueError, match="unit"):
+        replay(spec)

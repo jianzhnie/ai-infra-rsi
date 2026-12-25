@@ -10,12 +10,12 @@ from autoresearch.common.validation import (
     exact_fields,
     require_list_size,
     required_text,
-    unique_records,
 )
 
 from .benchmark import validate_settings
 from .benchmark_arms import METRIC_REGISTRY, validate_environment
 from .budget import CostLedger, serial_budget_limit, trial_usage, validate_budget
+from .kernel_cases import validate_cases
 from .trials import evaluate_trials, required_gates, trial_contract
 
 REVISIONS = {"agent_revision", "evaluator_revision", "rule_revision"}
@@ -54,8 +54,15 @@ def validate_plan(plan: dict) -> dict:
         "budget",
     }
     tasks = {}
-    for task in unique_records(plan["tasks"], fields, "holdout task", "task_id"):
-        key = task["task_id"]
+    require_list_size(plan["tasks"], "holdout tasks", 1)
+    for task in plan["tasks"]:
+        has_cases = isinstance(task, dict) and "kernel_cases" in task
+        exact_fields(
+            task, fields | {"kernel_cases"} if has_cases else fields, "holdout task"
+        )
+        key = required_text(task["task_id"], "task_id")
+        if key in tasks:
+            raise ValueError("Duplicate task_id")
         if key != key.strip():
             raise ValueError("Unexpected whitespace in task_id")
         if key in sources:
@@ -64,12 +71,9 @@ def validate_plan(plan: dict) -> dict:
         validate_settings(task)
         required_gates(task)
         objective = task["objective"]
-        boundary = {
-            "effective_tokens_per_second": "complete_optimizer_update",
-            "goodput": "request_window",
-        }.get(objective["metric"])
-        if boundary and task["measurement"]["boundary"] != boundary:
-            raise ValueError(f"Expected measurement boundary {boundary}")
+        if has_cases and objective["metric"] != "latency":
+            raise ValueError("Kernel cases require caller latency")
+        cases = validate_cases(task["kernel_cases"]) if has_cases else None
         if set(objective) - {"metric", "direction", "constraints", "acceptance"}:
             raise ValueError("Unknown planned objective field")
         acceptance = objective.get("acceptance", {})
@@ -86,7 +90,11 @@ def validate_plan(plan: dict) -> dict:
             "baseline",
         )
         validate_environment(baseline["environment"])
-        tasks[key] = (trial_contract(task, baseline, task["unit"]), task["budget"])
+        tasks[key] = (
+            trial_contract(task, baseline, task["unit"]),
+            task["budget"],
+            cases,
+        )
     return tasks
 
 
@@ -96,9 +104,12 @@ def _summarize_run(
     budget: dict,
     artifacts: set[str],
     arm_costs: CostLedger,
+    kernel_cases: dict | None,
 ) -> dict:
     devices = contract["environment"]["device_count"]
-    decisions, costs = evaluate_trials(trials, devices, artifacts, contract)
+    decisions, costs = evaluate_trials(
+        trials, devices, artifacts, contract, kernel_cases=kernel_cases
+    )
     ledger, usage = trial_usage(costs, decisions, devices)
     medians = {
         key: item["comparison"]["candidate"]["median"]
@@ -114,12 +125,17 @@ def _summarize_run(
         arm_costs.add(outcome, cost)
     select = max if contract["objective"]["direction"] == "maximize" else min
     best = select(medians, key=medians.__getitem__, default=None)
-    return {
+    result = {
         "outcomes": {key: item["decision"] for key, item in decisions.items()},
         **usage,
         "best_id": best,
         "best_median": medians.get(best),
     }
+    if kernel_cases is not None:
+        result["kernel_reviews"] = {
+            key: row["kernel"] for key, row in decisions.items() if "kernel" in row
+        }
+    return result
 
 
 def _pair_outcome(control, treatment, direction):
@@ -158,10 +174,10 @@ def _observations(plan, runs, tasks, arms):
         for field, revision in expected.items():
             if run[field] != revision:
                 raise ValueError(f"Unexpected {field} in search {key}")
-        contract, budget = tasks[task_id]
+        contract, budget, cases = tasks[task_id]
         try:
             observations[key] = _summarize_run(
-                run["trials"], contract, budget, artifacts, costs[arm]
+                run["trials"], contract, budget, artifacts, costs[arm], cases
             )
         except ValueError as exc:
             raise ValueError(f"Search {key}: {exc}") from exc
@@ -177,7 +193,7 @@ def compare(plan: dict, runs: list) -> dict:
     observations, costs = _observations(plan, runs, tasks, arms)
 
     pairs = []
-    for task_id, (contract, _) in tasks.items():
+    for task_id, (contract, _, _) in tasks.items():
         objective = contract["objective"]
         for repeat in plan["repeat_ids"]:
             rows = {arm: observations.get((task_id, repeat, arm)) for arm in arms}

@@ -58,6 +58,8 @@ python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 
 算子回接使用 `latency` 和 `minimize`。训练看 `complete_optimizer_update`，服务看 `end_to_end_request`。沿用调用方全部检查，再加 `numerics`（独立参考数值）、`dispatch`（确实命中新实现）、`representative_shapes`（代表性形状和边界）。不同时间单位不可混入同一轮回放。局部微基准只能作为筛选依据。
 
+回放训练吞吐固定 `complete_optimizer_update`，服务达标吞吐固定 `request_window`。提交[逐形状样本](../../../docs/validation.md#算子回接的逐形状复核)时同时核对总体测量、检查项和每个必测形状，按最严格的结论处理。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 
