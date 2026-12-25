@@ -108,7 +108,7 @@ python3 -m autoresearch.performance serving-sweep "$skills/optimize-serving-sche
 | 输入与规则 | 结果如何使用 |
 | --- | --- |
 | [模型清单](../.agents/skills/onboard-model/SKILL.md) | 检查 `status` 与 `gaps`，键覆盖后验证运行时 |
-| [并行组合](../.agents/skills/choose-parallel-layout/references/search.md) | 对照 `rejected_by_first_reason` 与样例，按实际进程组验证候选 |
+| [并行组合](../.agents/skills/choose-parallel-layout/references/search.md) | 对照 `rejected_by_first_reason` 与样例，按实际进程组验证候选。EP=1 时专家轴为空，按段保留完整专家状态预算 |
 | [训练更新](../.agents/skills/compute-model-mfu/references/sweep.md) | 逐步取最慢 rank，汇总有效吞吐与 MFU，按 `blocked_by` 排查 |
 | [推理回放](../.agents/skills/optimize-serving-scheduler/references/sweep.md) | 全曲线过关后按目标点 goodput 排复测顺序 |
 
@@ -155,6 +155,8 @@ python3 -m autoresearch.performance rl-iteration iterations.json
 
 ## PyTorch trace 分析
 
+逐 rank 解析缓存会核对源文件状态、解析版本、元数据和各列内容。分析缓存还核对由文件名推断的 rank、分析选项和报告内容。旧缓存、损坏的压缩缓存和摘要校验失败的缓存会按需从原始 trace 重建。带有显示标记的 `compact` 输出仅供可视化，请与原始输入分目录保存。校验用于发现损坏，不能认证来源。复查原始数据用 `--no-cache`，正式关联用[原始 trace 诊断](../docs/validation.md#从原始-trace-复核瓶颈)。诊断逐事件生成 `events_sha256`，保留原文件摘要，跳过两级缓存。
+
 | 维护内容 | 代码位置 |
 | --- | --- |
 | 命令参数和 rank 分析 | [cli.py](profile_analyzer/cli.py) 解析参数，[rank_analysis.py](profile_analyzer/rank_analysis.py) 在运行时加载 NumPy，管理并行解析、缓存和报告 |
@@ -177,6 +179,8 @@ Trace 分析和 CUDA Graph 整理共用 `profile_analyzer/trace_io.py` 读取 JS
 
 - 查看 Kernel 的调用位置、重叠与融合机会时，使用 `triage`。它只依赖 Python 标准库，默认按阶段选择 trace。双文件模式用 mapping 还原调用位置，用 formal 计算重叠。
 - 查看完整 step 中的计算、通信、空闲和跨 rank 差异时，使用默认的 overview 或 rank 子命令。这里按时间区间归并，多个并发 Kernel 的耗时之和可能超过实际经过时间。
+
+兼容性提示见[显存和通信口径](../docs/validation.md#本仓离线工具)。旧脚本如果依赖默认每节点 8 卡的假设，需要先确认 rank 连续布局并显式传 `--gpus-per-node`。逐 rank 报告新增 PP 未估算时长，空显存桶的峰值为 `null`。`--bins`、`--peak-tflops` 和带宽参数必须为正值。
 
 `overview --json` 保留 `profile_analyzer/v2.2` schema，先输出 `summary`，默认每个 rank 最多显示 5 个空闲间隔和 10 个 Kernel。`--json-full` 包含保留的完整明细，`--quick --json` 仅含摘要及版本、路径和明细级别。更改 Kernel 或空闲间隔的保留上限会重新计算分析结果，可复用解析缓存。逐步核对方法见[离线工作流](../.agents/skills/llm-torch-profiler-analysis/references/offline-analysis-workflow.md)。
 

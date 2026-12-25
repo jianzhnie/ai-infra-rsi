@@ -178,9 +178,9 @@ flowchart TD
 
 | 工作项 | 交付物与当前落点 | 验收标准与剩余缺口 |
 | --- | --- | --- |
-| Skill Contract | `scripts/check_skills.py`、`tests/test_skills.py` | 检测重名、损坏 Frontmatter、死链接和索引漂移；自由文本中的脚本路径与解释器/权限仍需补充验证，不能宣称已全部覆盖 |
+| Skill Contract | `scripts/check_skills.py`、`tests/test_skills.py` | 检测重名、损坏 Frontmatter、死链接和索引漂移；另检查[本仓命令示例](skills.md)中的字面入口和部分子命令。动态路径、外部解释器与执行权限需在目标环境核对 |
 | Validation Report | [状态与模板](validation.md#validation-report-状态与模板)及 JSON 校验器 | 明确区分通过、失败、跳过、阻塞、未运行、不适用；Markdown 的详细状态与现有 JSON 状态需按规则映射 |
-| Check Runner 回归 | `scripts/check.py`、`tests/test_checks.py` | 失败后继续、完整失败汇总、退出码、fix 后完整复查、超时、缺依赖和非根目录调用均有行为测试；继续补充子进程启动异常等缺口 |
+| Check Runner 回归 | `scripts/check.py`、`tests/test_checks.py` | 失败后继续、完整失败汇总、退出码、fix 后完整复查、超时、缺依赖和非根目录调用均有行为测试；也覆盖子进程启动失败、报告误覆盖防护和写入失败后保留原有失败项 |
 | Installer 安全回归 | `tests/test_skill_installer.py`、`tests/test_github_utils.py` | 路径越界、符号链接、目标冲突、部分失败回滚有回归；网络与凭证边界按实际覆盖报告，不以现有用例声称安全穷尽 |
 | 客户端兼容矩阵 | [能力与验证矩阵](clients.md#能力与验证矩阵) | 声明、静态检查、真实客户端验证分开；真实测试绑定精确版本、revision 和日志，目前真实加载仍为 not-tested |
 
@@ -215,6 +215,17 @@ flowchart TD
 
 ## 统一验证入口
 
-scripts/check.py 顺序执行 lint、format、skills、adapters、tests 和 shell，汇总每项状态，独立检查失败后继续后续项。需要定位问题时可用 --only adapters 或 --only skills,adapters；--fix 只修复 Python 风格，角色适配仍须显式运行 scripts/sync_agents.py 生成。
+`python3 scripts/check.py --check` 依次执行 lint、format、skills、adapters、tests 和 shell，独立检查失败后继续后续项。`--only skills,adapters` 可单独复核资源与适配。`--fix` 只修复 Python 风格，角色适配由 `scripts/sync_agents.py` 显式生成。检查报告的写入与复用规则见[贡献指南](../CONTRIBUTING.md)。
 
-资源契约检查验证发现名称、来源引用和索引；adapters 检查共享角色能否重现已提交的客户端配置；行为测试验证工具输入输出和失败场景。这些结果都不证明真实客户端加载、GPU 数值或性能收益，相关状态见 [兼容矩阵](clients.md#能力与验证矩阵) 与任务验证报告。
+### 离线审查与回归范围
+
+按问题定位回归入口，例如从仓库根目录运行 `python3 -m pytest -q tests/test_profile_analyzer.py tests/test_profile_diagnosis.py`。下表列出已覆盖的行为和仍需独立确认的事实。真实任务与客户端证据分别按 Phase 1 和[兼容矩阵](clients.md#能力与验证矩阵)管理。
+
+| 涉及的模块 | 已覆盖的失败场景与回归入口 | 仍需核对 |
+| --- | --- | --- |
+| Skills、角色与适配 | 来源仓库、目录和提交错配，命令入口失效，路由预检被跳过。见 [契约](../tests/test_skill_contracts.py)、[路由](../tests/test_scenario_routing.py)和[角色同步](../tests/test_sync_agents.py) | 固定链接能定位资料，改写内容和真实客户端调用限制需分别复核 |
+| `common`、`workflow` | 同一环境回执绑定不同设备、跨臂复用、失败漏计、开发集混入留出集。见[基准](../tests/test_benchmark.py)、[回放](../tests/test_replay.py)和[迁移](../tests/test_transfer.py) | 采集独立性、规则实际加载、失败日志完整性 |
+| `performance`、`layouts` | 训练、服务与 RL 计量边界错位，稠密模型和 EP 关闭时误用专家组。见[配置筛选](../tests/test_performance_sweeps.py)、[整轮 RL](../tests/test_rl_iteration.py)和[原始窗口](validation.md#从原始窗口复算) | 目标版本真实解析、运行时组成员、最坏 rank 显存 |
+| `profile_analyzer` | 窗口越界、跨设备峰值、无依据的通信等待、显示副本和混合采集。见[逐 rank](../tests/test_profile_analyzer.py)、[图回放](../tests/test_cuda_graph_trace.py)、[归因](../tests/test_profile_triage.py)和[关键路径](../tests/test_profile_diagnosis.py) | 原始时钟、物理拓扑、依赖与实际调度 |
+| `ascend`、`benchmarks`、`numerics` | 重复采集、微基准与调用方错配、缺测与非有限值。见[昇腾](../tests/test_ascend_migration.py)、[微基准](../tests/test_gemm_benchmarks.py)和[数值比较](../tests/test_compare_numerics.py) | 真机正确性、稳定性和端到端收益 |
+| `skill_installer`、`tools`、`scripts` | 目录越界、部分安装失败、缺少依赖、误覆盖报告和误提交产物。见[安装器](../tests/test_skill_installer.py)、[Shell](../tests/test_shell_check.py)、[检查入口](../tests/test_checks.py)和[版本控制](../tests/test_layout.py) | 本地文件系统权限、目标环境网络与工具版本 |

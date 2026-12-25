@@ -73,7 +73,7 @@ Ascend 实现按职责集中在 [autoresearch/ascend](autoresearch/README.md#asc
 python3 scripts/check.py --check
 ```
 
-需要自动修复 Python 风格时使用 `python3 scripts/check.py --fix`；修复后会完整重新验证。默认或 `--check` 不修改源码。
+需要自动修复 Python 风格时使用 `python3 scripts/check.py --fix`；修复后会完整重新验证。默认或 `--check` 不修改源码。可用 `--json <path>` 写入新文件或更新本工具生成的原格式报告，详见[贡献指南](CONTRIBUTING.md)。
 
 安装开发依赖后运行上述入口；Git 提交检查按需安装：
 

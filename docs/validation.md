@@ -64,7 +64,7 @@ python3 -m autoresearch.workflow.benchmark .agents/skills/compare-performance-ru
 
 每窗 `log` 给出 `device_count`、`reward_semantics_hash`、`effective_tokens`、`peak_memory_bytes` 和一个 `iteration`。其中 `iteration` 沿用 `rl-iteration` 的单条记录，包含 rollout、reward、logprob、update 和 weight_sync 五个区间。阶段可以重叠，分母包含空闲和权重同步。接受数与过期数之和不能超过生成数。接受数可以为零，任一窗口违反预设比例或显存上限都不能采用候选。还须独立复核下表的五项语义检查。
 
-在仓库根目录运行以下合成回放。第一项 OOM 的 60 秒计入预算，第二项完成后首次确认时间为 120 秒。这里仅演示计时与判定逻辑。
+在仓库根目录运行以下合成回放。原顺序 `grid` 先遇到一次耗时 60 秒的 OOM，首次达标时间为 120 秒。`priority` 先复核合格候选，首次达标时间为 60 秒。两种顺序均计入 OOM，总耗时均为 120 秒。重排同一批记录只演示计时与判定逻辑，尚未验证搜索策略效果。
 
 ```bash
 work=$(mktemp -d)
@@ -99,7 +99,7 @@ python3 -S -m autoresearch.workflow.replay "$work/replay.json"
 - 每个 `raw_metrics.windows[]` 用唯一的 `artifact_id`，`log` 只含 `config` 与 `result`，分别放完整的 `nccl-to-hccl` 输入和 rank 0 JSON。`mode=hccl`，`soak_seconds=0`。两组可比较不同 execution 或 sync。每组 `code_revision` 和 `config_hash` 必须分别等于该组的 `revision` 和 `input_sha256`。后者沿用迁移工具的排序键 JSON 摘要，和窗口整体的 `log_sha256` 口径不同。
 - 要求拓扑、rank 到主机的映射、路由矩阵、固定或轮换方式及窗口预算一致。重放计数、载荷检查、逐 rank 计时与资源校验，拒绝重复的完整计时矩阵。轮换路由的 `routes` 提供分路由尾延迟，`slowest_step` 仍指按窗口拼接的全局计时步。`wall_seconds` 是计时段之和，不包含预热和校验。此边界只用于前向筛选，不能替代训练更新、服务请求或长稳验收。
 
-**审计**　`evidence` 输出逐窗样本、耗时、阻断原因和 `log_sha256`。环境快照可多次引用，其 ID 不能充当搜索回执、筛选、复核、正式窗口或形状证据。若不同窗口 ID 的日志摘要相同，后出现的窗口用 `same_log_as` 指向输入顺序中首个 ID，范围覆盖同次对照、回放或迁移命令。低精度计时可能重复，标记本身不改变数值判定。采用前须核对采集批次，独立性不明时暂停晋级。摘要按原始 `log` 对象的排序键紧凑 UTF-8 JSON 计算。回放和迁移还检查跨试验和搜索组的产物 ID 复用，串行总成本至少覆盖两组正式窗口。留出计划须冻结同一 `measurement`，迁移报告在各轮的 `window_reviews` 中保留逐窗结果。仍需人工核对原始文件、采集独立性、请求内容、到达时间表和实际执行路径。摘要和 ID 无法验证这些事实。
+**审计**　`evidence` 输出逐窗样本、耗时、阻断原因和 `log_sha256`。环境字段的首尾不能有空白。同次对照、回放或迁移中，环境快照 ID 可多次引用，但必须始终对应同一环境指纹。该 ID 不能充当搜索回执、筛选、复核、正式窗口或形状证据。若不同窗口 ID 的日志摘要相同，后出现的窗口用 `same_log_as` 指向输入顺序中首个 ID，范围覆盖同次对照、回放或迁移命令。低精度计时可能重复，标记本身不改变数值判定。采用前须核对采集批次，独立性不明时暂停晋级。摘要按原始 `log` 对象的排序键紧凑 UTF-8 JSON 计算。回放和迁移还检查跨试验和搜索组的产物 ID 复用，串行总成本至少覆盖两组正式窗口。留出计划须冻结同一 `measurement`，迁移报告在各轮的 `window_reviews` 中保留逐窗结果。仍需人工核对原始文件、采集独立性、请求内容、到达时间表和实际执行路径。摘要和 ID 无法验证这些事实。
 
 
 ## 从单次改动到跨任务验证
@@ -410,6 +410,8 @@ python3 -m autoresearch.workflow.benchmark "$bench/benchmark-windows.json" --pro
 
 **关联正式对照**　按[绑定记录](../.agents/skills/compare-performance-runs/templates/profile-binding.json)固定任务、工作负载、正式计时边界、臂、代码版本、配置和设备环境。`manifest` 相对绑定文件解析，`manifest_sha256` 取 `diagnose` 对清单计算的摘要，按排序键紧凑 UTF-8 JSON 计算，保留数组顺序。运行时重读原文件。可重复传入 `--profile`，每臂最多一次，禁止两臂复用同一份 trace 或复用正式窗口 ID。诊断步与正式窗口独立采集，步号不必相同。
 
+复核时同时查看 `traces[].sha256` 和 `events_sha256`。前者绑定原始文件字节，后者由程序按原顺序对完整事件数组计算排序键、紧凑 UTF-8 JSON 摘要。GPU 使用 `traceEvents`，昇腾 Level1 使用顶层数组。事件摘要只在诊断结果中返回，旧清单格式保持不变。两臂即使改名、重新压缩或调整缩进，只要任一事件数组完全一致就拒绝绑定。昇腾还会拒绝不同 rank 使用同一事件数组，以及两臂使用相同的非空 `capture_id`。旧采集缺少该标识时仍核验原始事件，需另外复核采集批次。摘要不同也不能证明两次测量独立。
+
 `profiles` 只附加说明，不进入样本、约束、预算或接受判定。绑定不匹配时命令报错，不输出半份报告。记录一致性无法证明采集来源、实际调度或隔离性。正式收益仍按[原始窗口](#从原始窗口复算)检验，另行记录诊断开销和人工复核结论。
 
 
@@ -420,6 +422,10 @@ python3 -m autoresearch.workflow.benchmark "$bench/benchmark-windows.json" --pro
 ### 本仓离线工具
 
 对照逐 rank 报告时先检查 `coverage.errors`、`duplicates_skipped` 和 `primary.window`，再核对 `primary.conservation.ok`。时间守恒仅说明分项与选中窗口一致，不能证明窗口覆盖完整更新。缺少步骤标注时，GPU 活动跨度可能漏掉首尾等待。
+
+**显存**　逐 rank 分析按 GPU 活动事件数选取主设备。设备容量按 `deviceProperties.id` 匹配。仅有一份未标 ID 的设备信息时，只用于设备 0。`memory` 中的 `peak_*` 与时间桶统计左闭右开窗口 `[t0, t1)`。`trace_peak_*` 与旧版 `v1.peak_reserved_gib` 覆盖同一设备的整份 trace。没有样本的时间桶返回 `samples=0` 和空峰值，整个窗口无样本时返回空时间线。设备总量减去 allocator 峰值预留量无法给出设备真实可用空间。
+
+**通信**　进程可见设备数不能确定节点布局。当前版本默认保留未知拓扑，连续按节点编号且每节点 rank 数相同才传 `--gpus-per-node N`。`--link-bw nvlink=450,net=50` 演示以 GB/s 指定名义带宽，两项均为示例。`p2p_wait_us` 和 `pp_wait_pct` 保留兼容字段名，表示未被计算覆盖的 PP 通信时间和占比。`transfer_est_us` 与 `wait_est_us` 只累计可估算部分，后者为按名义带宽估算传输后的剩余时间。被截断、字节数不明、对端不唯一、拓扑或带宽缺失的部分计入 `unestimated_kernel_us`。三项之和对应 PP Kernel 总时长。只有未分解时长为零，才能解读完整的估算比例。判定慢 rank 仍需同一实例的对端时间线。
 
 - [autoresearch](../autoresearch/README.md)：逐 rank 计算、通信、Host、内存和流水线分析。
 - [LLM profiler Skill](../.agents/skills/llm-torch-profiler-analysis/SKILL.md)：Kernel 归属、重叠与融合线索。
