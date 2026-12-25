@@ -114,8 +114,10 @@ def test_invalid_scenario_names_raise_validation_errors(field, invalid) -> None:
         ("training", ["parallel_search"], ["choose-parallel-layout"]),
     ],
 )
-def test_preflight_routes_precede_baseline(domain, symptoms, expected):
+@pytest.mark.parametrize("has_baseline", [False, True])
+def test_preflight_routes_precede_baseline(domain, symptoms, expected, has_baseline):
     case = scenario(domain)
+    case["has_baseline"] = has_baseline
     case["symptoms"] = symptoms
     result = route_scenario(case)
     phases = result["phases"]

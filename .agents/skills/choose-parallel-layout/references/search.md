@@ -38,12 +38,23 @@ jq -e '.plans[0].config' "$out/plans.json" > "$out/patch.json"
 
 - 每个搜索轴可给列表或 `"auto"`。自动从 world 的正因数生成，MBS 用 GBS 的正因数，ETP 取 1。先过原有算术检查。world 上限 4096，GBS 上限 100 万，算术可行数乘 world 不超过 200 万，导出上限 limit 乘 world 不超过 32768。超限先缩小轴范围。
 - 采用均匀层切分、KV heads 均分且不复制、SP 需要 TP 大于 1 的保守策略。每种实际输入长度必须整除到 CP 和对齐粒度，启用 SP 时额外按 TP 切。需自行核验实际 packing、padding、mask 和位置语义。专家数据并行度为 world / PP / EP，必须能被 edp_shard_size 整除。
-- 拓扑用 rank_nodes 的下标表示全局 rank，值是节点标识。三个行优先视图依次为 (PP, DP, CP, TP)、(PP, FSDP 副本, FSDP 分片, TP)、(PP, EDP 副本, EDP 分片, EP)。保留 DP 副本数，FSDP 分片数取布局 dp_shard × CP。groups 按轴列出所有成员列表，单元素组也保留。同一 rank 在每个轴只出现一次。
+- 拓扑用 rank_nodes 的下标表示全局 rank，值是节点标识。三个行优先视图依次为 (PP, DP, CP, TP)、(PP, FSDP 副本, FSDP 分片, TP)、(PP, EDP 副本, EDP 分片, EP)。保留 DP 副本数，FSDP 分片数取布局 dp_shard × CP。groups 按轴列出所有成员列表。每个启用的逻辑轴都保留单元素组，同一 rank 仅出现一次。节点标识不可带首尾空白。
 - require_local 中任一轴有跨节点组即排除，空列表只统计。先按各轴跨节点组数之和升序，再按预估显存和理想空泡升序，最多输出 limit 个。candidate_count 是截断前数量。组数只表示跨节点范围，不反映链路带宽、消息大小或实测性能。
+
+### Dense 与关闭 EP 的 MoE
+
+固定版本的 `resolve_parallel_layout` 对所有模型都检查 `world / PP / EP` 能否整除 `edp_shard_size`。但是 `MeshContext._build_expert_parallel_mesh` 在 EP=1 时不会建组。此时 `groups` 里的 `ep`、`edp_replicate`、`edp_shard` 均为空列表，跨节点计数为零。旧记录若为这三项填了假定的组成员，需要重新按实际网格整理。只有静态计划时，保持未验证状态。
+
+例如从上面的输入构造 Dense 计划。关闭专家轴，清零专家参数，保留其他预算。首个候选预计占用 8 GiB，包含工作区和预留。
+
+```bash
+jq '.search.num_experts=0 | .search.axes.ep=[1] | .memory.expert_params=0' "$input" > "$out/dense.json"
+python3 -m autoresearch.performance parallel-plan "$out/dense.json"
+```
 
 ### 核对显存账目
 
-使用每设备可用容量的最小值。参数量是全模型互斥的 dense 和 routed expert 两部分。state_bytes_per_param 包含权重、梯度和优化器状态，假设全部按对应组均匀分片。dense 除以 PP × TP × FSDP 分片，expert 除以 PP × EP × EDP 分片。激活字节估算用最长输入 / CP × MBS × min(PP, 每次更新微批数) × 每段层数 × 每 token 每层激活字节。按非交错 1F1B 估算，不提前计入 SP 节省。
+使用每设备可用容量的最小值。参数量是全模型互斥的 dense 和 routed expert 两部分。state_bytes_per_param 包含权重、梯度和优化器状态，假设全部按对应组均匀分片。dense 除以 PP × TP × FSDP 分片，EP 大于 1 时 expert 除以 PP × EP × EDP 分片。MoE 关闭 EP 时，按每段完整专家状态估算，只除以 PP。若框架另有分片，此估算可能偏高。激活字节估算用最长输入 / CP × MBS × min(PP, 每次更新微批数) × 每段层数 × 每 token 每层激活字节。按非交错 1F1B 估算，不提前计入 SP 节省。
 
 用同模型、精度和重计算策略的历史峰值校准系数。workspace_gib 覆盖临时聚合、路由、通信和非均匀层开销，reserve_gib 留给碎片及误差。required 包含两者，headroom 为容量减 required。估算不足以保证不会 OOM，实际以最坏 rank 峰值为准。
 
@@ -70,4 +81,4 @@ PYTHONPATH="$HP:${PYTHONPATH:-}" python3 -m autoresearch.performance hp-parser \
   --index 0 --yaml "$HP/examples/training_demo/qwen3_moe/train_parallel_offline.yaml"
 ```
 
-index 从 0 开始。核对原 YAML 摘要及解析后补丁。示例只验证字段和拓扑，另行检查模型、训练策略与实际输入是否适用。未传 `--observed` 时 runtime_groups 保持 not_run。已有独立采集时，可附加 `--observed capture.json`。文件只含 revision、input_sha256、yaml_sha256、config、groups 五项，最后一项来自运行时组成员记录。计划或 YAML 改动、成员不符都应拒绝。matched 只表示输入记录一致。
+index 从 0 开始。核对解析前后原 YAML 的 SHA-256（64 位小写十六进制）及解析后补丁，布尔值与整数不能互换。示例只验证字段和拓扑，另行检查模型、训练策略与实际输入是否适用。未传 `--observed` 时 runtime_groups 保持 not_run。已有独立采集时，可附加 `--observed capture.json`。文件只含 revision、input_sha256、yaml_sha256、config、groups 五项，最后一项来自运行时组成员记录。计划或 YAML 改动、成员不符都应拒绝。matched 只表示输入记录一致。

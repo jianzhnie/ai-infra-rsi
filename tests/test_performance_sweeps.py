@@ -586,3 +586,86 @@ def test_detailed_export_rejects_ttft_after_benchmark_end():
                 "errors": [""],
             }
         )
+
+
+def test_dense_plan_and_cli_do_not_invent_an_expert_mesh(tmp_path):
+    spec = read_json(template("parallel-plan"))
+    spec["search"]["num_experts"] = 0
+    spec["search"]["axes"].update(ep=[1], mbs=[1])
+    spec["memory"]["expert_params"] = 0
+    spec["topology"].update(rank_nodes=["A", "B"] * 4, require_local=["edp_shard"])
+    arithmetic = search_layouts(spec["search"])["candidates"][0]
+    assert arithmetic["groups_in_expert_pool"] is None
+    plan = plan_layouts(spec)["plans"][0]
+    assert plan["layout"] == arithmetic
+    assert plan["memory_gib"]["expert_state"] == 0
+    assert plan["memory_gib"]["required"] == 8
+    for axis in ("ep", "edp_replicate", "edp_shard"):
+        assert plan["groups"][axis] == []
+        assert plan["cross_node_groups"][axis] == 0
+    assert plan["cross_node_groups"]["cp"] == 4
+    source = tmp_path / "dense.json"
+    source.write_text(json.dumps(spec))
+    result = subprocess.check_output(
+        [
+            sys.executable,
+            "-S",
+            "-m",
+            "autoresearch.performance",
+            "parallel-plan",
+            str(source),
+        ]
+    )
+    assert json.loads(result)["plans"] == [plan]
+    # The pinned resolver still checks stage divisibility for EP=1.
+    spec["model"]["edp_shard_size"] = 3
+    assert plan_layouts(spec)["rejected_by_first_reason"] == {"edp_shard_mismatch": 1}
+
+
+def test_moe_without_ep_cannot_claim_expert_shard_savings_or_groups():
+    spec = read_json(template("parallel-plan"))
+    spec["search"]["axes"].update(ep=[1], mbs=[1])
+    assert plan_layouts(spec)["rejected_by_first_reason"] == {"memory_budget": 1}
+    spec["memory"]["capacity_gib"] = 16
+    plan = plan_layouts(spec)["plans"][0]
+    assert plan["memory_gib"]["expert_state"] == 8
+    assert plan["memory_gib"]["headroom"] == 0
+    assert plan["groups"]["ep"] == []
+    observed = {key: plan[key] for key in ("config", "groups", "input_sha256")}
+    observed.update(revision=spec["revision"], parser_accepted=True)
+    assert (
+        plan_layouts(spec, observed)["plans"][0]["status"]
+        == "parser_and_groups_matched"
+    )
+    observed["groups"]["ep"] = [[r] for r in range(8)]
+    with pytest.raises(ValueError, match="rank groups"):
+        plan_layouts(spec, observed)
+
+
+def test_rank_node_identifiers_do_not_hide_padding():
+    spec = read_json(template("parallel-plan"))
+    spec["topology"]["rank_nodes"] = ["A"] * 4 + ["A "] * 4
+    with pytest.raises(ValueError, match="node"):
+        plan_layouts(spec)
+
+
+@pytest.mark.parametrize("corrupt", ["bad_yaml", "wrong_type", "missing_field"])
+def test_group_check_requires_a_valid_typed_parser_receipt(corrupt):
+    from autoresearch.performance.layouts.parser_check import verify_groups
+
+    spec = read_json(template("parallel-plan"))
+    plan = plan_layouts(spec)["plans"][0]
+    observed = {key: plan[key] for key in ("config", "groups", "input_sha256")}
+    observed.update(
+        revision=spec["revision"],
+        yaml_sha256=None if corrupt == "bad_yaml" else "a" * 64,
+    )
+    receipt = {k: v for k, v in observed.items() if k != "groups"}
+    receipt["parser_accepted"] = True
+    if corrupt == "wrong_type":
+        receipt["config"] = json.loads(json.dumps(plan["config"]))
+        receipt["config"]["accelerator"]["tp_size"] = True
+    if corrupt == "missing_field":
+        del receipt["parser_accepted"]
+    with pytest.raises(ValueError, match="receipt"):
+        verify_groups(spec, receipt, observed)

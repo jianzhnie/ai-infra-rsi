@@ -78,7 +78,10 @@ def _constraint(row, model, search):
     tp, cp, pp = row["tp"], row["cp"], row["pp"]
     if row["etp"] != 1:
         return "unsupported_etp"
-    if row["groups_in_expert_pool"] % model["edp_shard_size"]:
+    # The pinned resolver checks EDP even for dense models, for which
+    # arithmetic search intentionally has no expert pool.
+    edp = search["world_size"] // pp // row["ep"]
+    if edp % model["edp_shard_size"]:
         return "edp_shard_mismatch"
     if model["layers"] % pp:
         return "uneven_pipeline_layers"

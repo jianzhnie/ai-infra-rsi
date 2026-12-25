@@ -5,7 +5,7 @@ from collections import Counter
 from autoresearch.common.validation import (
     exact_fields,
     require_list_size,
-    required_text,
+    required_identifier,
 )
 
 GROUPS = (
@@ -25,7 +25,7 @@ def validate_topology(topology, search):
     topology = exact_fields(topology, {"rank_nodes", "require_local"}, "topology")
     nodes = topology["rank_nodes"]
     require_list_size(nodes, "rank_nodes", search["world_size"])
-    counts = Counter(required_text(node, "node") for node in nodes)
+    counts = Counter(required_identifier(node, "node") for node in nodes)
     if len(nodes) != search["world_size"] or set(counts.values()) != {
         search["ranks_per_node"]
     }:
@@ -60,7 +60,12 @@ def rank_groups(row, edp_shard):
         fsdp_shard=row["dp_shard"] * cp,
         tp=tp,
     )
-    mesh(pp=pp, edp_replicate=edp // edp_shard, edp_shard=edp_shard, ep=row["ep"])
+    # MeshContext._build_expert_parallel_mesh returns early for EP=1.
+    # Retain the public axis names without inventing runtime memberships.
+    if row["ep"] == 1:
+        result.update(edp_replicate=[], edp_shard=[], ep=[])
+    else:
+        mesh(pp=pp, edp_replicate=edp // edp_shard, edp_shard=edp_shard, ep=row["ep"])
     return result
 
 

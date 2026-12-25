@@ -145,12 +145,11 @@ def route_scenario(scenario: dict) -> dict:
         preflight.extend(["discover-training-system", "verify-training-semantics"])
         action = "validate_configuration_before_benchmark"
     if "parallel_search" in symptoms:
-        preflight.append("choose-parallel-layout")
-        if not scenario["has_baseline"] and not {
-            "model_onboarding",
-            "config_invalid",
-        }.intersection(symptoms):
+        # An existing baseline cannot attest to a new layout. Preserve any
+        # earlier preflight action (model mapping or configuration repair).
+        if not preflight:
             action = "screen_parallel_layouts_then_validate_baseline"
+        preflight.append("choose-parallel-layout")
     # A skill is loaded at its earliest phase. Never modify shared route lists.
     phases = {
         "contract": ["define-performance-contract"],

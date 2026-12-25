@@ -39,13 +39,14 @@ def estimate_memory(row, model, memory):
     # Conservative live microbatches for non-interleaved 1F1B, without SP savings.
     live = min(pp, row["micro_batches_per_update"])
     tokens = max(model["sequence_lengths"]) * row["mbs"] * live / cp
+    # With EP disabled there is no EDP mesh. Budget the full stage's
+    # routed parameters until an alternative sharding policy is verified.
+    expert_shards = row["ep"] * model["edp_shard_size"] if row["ep"] > 1 else 1
     parts = {
         "dense_state": memory["dense_params"]
         * scale
         / (row["tp"] * row["dp_shard"] * cp),
-        "expert_state": memory["expert_params"]
-        * scale
-        / (row["ep"] * model["edp_shard_size"]),
+        "expert_state": memory["expert_params"] * scale / expert_shards,
         "activations": tokens
         * (model["layers"] // pp)
         * memory["activation_bytes_per_token_layer"]
