@@ -1,5 +1,7 @@
 """Aggregate synchronized update records before comparing training layouts."""
 
+import math
+
 from autoresearch.common.stats import linear_percentile
 from autoresearch.common.validation import (
     exact_fields,
@@ -17,7 +19,7 @@ def _summarize(run: dict, spec: dict) -> dict:
     peaks = spec["device_peak_flops_per_second"]
     duration = []
     samples = []
-    model_flops = 0.0
+    model_flops = []
     tokens = 0
     max_memory = 0.0
     slow_ranks = set()
@@ -42,8 +44,8 @@ def _summarize(run: dict, spec: dict) -> dict:
             update["effective_tokens"], "effective_tokens", positive=True
         )
         tokens += count
-        model_flops += finite_number(
-            update["theoretical_model_flops"], "theoretical_model_flops"
+        model_flops.append(
+            finite_number(update["theoretical_model_flops"], "theoretical_model_flops")
         )
         max_memory = max(
             max_memory,
@@ -54,8 +56,8 @@ def _summarize(run: dict, spec: dict) -> dict:
     ledger = compute_utilization(
         {
             "effective_tokens": tokens,
-            "wall_seconds": sum(duration),
-            "theoretical_model_flops": model_flops,
+            "wall_seconds": math.fsum(duration),
+            "theoretical_model_flops": math.fsum(model_flops),
             "actual_executed_flops": None,
             "device_peak_flops_per_second": peaks,
             "peak_source": spec["peak_source"],
@@ -68,7 +70,14 @@ def _summarize(run: dict, spec: dict) -> dict:
         reasons.append("semantics_" + run["semantics"])
     if max_memory > spec["memory_limit_gib"]:
         reasons.append("memory_limit")
-    if ledger["mfu"] > 1:
+    implausible = [
+        update["update_id"]
+        for update, work, seconds in zip(
+            run["updates"], model_flops, duration, strict=True
+        )
+        if work > ledger["peak_flops_per_second_total"] * seconds
+    ]
+    if implausible or ledger["mfu"] > 1:
         reasons.append("audit_flops_or_peak")
     return {
         "label": run["label"],
@@ -77,6 +86,7 @@ def _summarize(run: dict, spec: dict) -> dict:
         "update_p95_seconds": linear_percentile(duration, 0.95),
         "slowest_rank_ids_seen": sorted(slow_ranks),
         "tokens_per_second_per_device_samples": samples,
+        "implausible_update_ids": implausible,
         "blocked_by": reasons,
     }
 

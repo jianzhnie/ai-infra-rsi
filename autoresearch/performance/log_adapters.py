@@ -37,7 +37,10 @@ def training_log(spec):
             raise ValueError(f"Invalid or duplicate rank {rank} at step {step}")
         ranks[rank] = record
     updates = []
+    first_step = min(steps)
     for step, ranks in sorted(steps.items()):
+        if step != first_step + len(updates):
+            raise ValueError(f"Missing step before {step}")
         if len(ranks) != world:
             raise ValueError(f"Missing rank at step {step}")
         tokens = {
@@ -46,10 +49,10 @@ def training_log(spec):
             )
             for r in ranks.values()
         }
-        flops = {
-            finite_number(r["global_model_flops"], "global_model_flops")
-            for r in ranks.values()
-        }
+        # Preserve integer identity above 2**53 when checking replicated work.
+        for row in ranks.values():
+            finite_number(row["global_model_flops"], "global_model_flops")
+        flops = {r["global_model_flops"] for r in ranks.values()}
         if len(tokens) != 1 or len(flops) != 1:
             raise ValueError(f"Inconsistent global work at step {step}")
         updates.append(
@@ -58,7 +61,10 @@ def training_log(spec):
                 "effective_tokens": tokens.pop(),
                 "theoretical_model_flops": flops.pop(),
                 "rank_seconds": [
-                    finite_number(ranks[i]["duration_ms"], "duration_ms") / 1000
+                    finite_number(
+                        finite_number(ranks[i]["duration_ms"], "duration_ms") / 1000,
+                        "rank seconds",
+                    )
                     for i in range(world)
                 ],
                 "max_rank_memory_gib": max(
@@ -70,7 +76,8 @@ def training_log(spec):
         )
     return {
         "updates": updates,
-        "wall_seconds": sum(max(u["rank_seconds"]) for u in updates),
+        "wall_seconds": math.fsum(max(u["rank_seconds"]) for u in updates),
+        "peak_memory_bytes": max(row["peak_bytes"] for row in spec["records"]),
         "effective_tokens": sum(u["effective_tokens"] for u in updates),
     }
 

@@ -58,3 +58,17 @@ def test_invalid_measurements_are_rejected(field: str) -> None:
     record[field] = float("nan")
     with pytest.raises(ValueError, match="finite"):
         compute_utilization(record)
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"effective_tokens": 12.5},
+        {"actual_executed_flops": 2**53, "theoretical_model_flops": 2**53 + 1},
+        {"wall_seconds": 1e-240, "device_peak_flops_per_second": [1e-240]},
+        {"wall_seconds": 1e300},
+    ],
+)
+def test_impossible_work_or_capacity_is_rejected(change):
+    with pytest.raises(ValueError):
+        compute_utilization(ledger() | change)

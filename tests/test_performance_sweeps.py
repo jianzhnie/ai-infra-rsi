@@ -529,3 +529,25 @@ def test_plan_rejects_overflow_in_memory_estimate():
     spec["memory"].update(workspace_gib=1e308, reserve_gib=1e308)
     with pytest.raises(ValueError, match="memory estimate"):
         plan_layouts(spec)
+
+
+def test_rank_log_requires_contiguous_steps_and_exact_global_work():
+    spec = read_json(template("training-log"))
+    rows = spec["records"]
+    later = [row | {"step": row["step"] + 2} for row in rows]
+    with pytest.raises(ValueError, match="Missing step"):
+        training_log(spec | {"records": later + rows})
+    for i, row in enumerate(rows):
+        row["global_model_flops"] = 2**53 + i
+    with pytest.raises(ValueError, match="Inconsistent"):
+        training_log(spec)
+
+
+def test_training_sweep_audits_individual_steps_before_ranking():
+    spec = read_json(template("training-sweep"))
+    spec["runs"][1]["updates"][0]["rank_seconds"] = [0.5, 0.8]
+    report = summarize_training_sweep(spec)
+    run = report["runs"][1]
+    assert run["utilization"]["mfu"] < 1
+    assert report["retest_order"] == ["baseline"]
+    assert run["implausible_update_ids"] == ["s1"]

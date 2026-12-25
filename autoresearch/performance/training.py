@@ -39,7 +39,10 @@ def load_distribution(values: list[int]) -> dict:
 def compute_utilization(record: dict) -> dict:
     if not isinstance(record, dict) or set(record) != MFU_INPUT_FIELDS:
         raise ValueError("MFU input has missing or unknown fields")
-    tokens = finite_number(record["effective_tokens"], "effective_tokens")
+    finite_number(record["effective_tokens"], "effective_tokens")
+    tokens = nonnegative_integer(
+        record["effective_tokens"], "effective_tokens", positive=True
+    )
     wall_seconds = finite_number(record["wall_seconds"], "wall_seconds")
     theoretical = finite_number(
         record["theoretical_model_flops"], "theoretical_model_flops"
@@ -51,29 +54,33 @@ def compute_utilization(record: dict) -> dict:
         finite_number(peak, f"device peak {index}") for index, peak in enumerate(peaks)
     ]
     required_text(record["peak_source"], "peak_source")
-    peak_total = sum(peak_values)
+    peak_total = finite_number(sum(peak_values), "total device peak")
+    capacity = finite_number(wall_seconds * peak_total, "window FLOP capacity")
+    rate = finite_number(tokens / wall_seconds, "effective_tokens_per_second")
     actual = record["actual_executed_flops"]
     if actual is None:
         hfu = None
         hfu_status = "unknown_actual_flops_not_measured"
     else:
         actual = finite_number(actual, "actual_executed_flops")
-        if actual < theoretical:
+        if record["actual_executed_flops"] < record["theoretical_model_flops"]:
             raise ValueError(
                 "actual_executed_flops cannot be below theoretical model FLOPs"
             )
-        hfu = actual / (wall_seconds * peak_total)
+        hfu = finite_number(actual / capacity, "hfu")
         hfu_status = "measured"
     return {
         "device_count": len(peak_values),
         "effective_tokens": tokens,
         "wall_seconds": wall_seconds,
-        "effective_tokens_per_second": tokens / wall_seconds,
-        "effective_tokens_per_second_per_device": tokens
-        / wall_seconds
-        / len(peak_values),
-        "theoretical_flops_per_effective_token": theoretical / tokens,
-        "mfu": theoretical / (wall_seconds * peak_total),
+        "effective_tokens_per_second": rate,
+        "effective_tokens_per_second_per_device": finite_number(
+            rate / len(peak_values), "per-device throughput"
+        ),
+        "theoretical_flops_per_effective_token": finite_number(
+            theoretical / tokens, "FLOPs per token"
+        ),
+        "mfu": finite_number(theoretical / capacity, "mfu"),
         "hfu": hfu,
         "hfu_status": hfu_status,
         "peak_flops_per_second_total": peak_total,
