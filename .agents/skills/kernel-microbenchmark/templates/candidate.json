@@ -1,0 +1,56 @@
+{
+  "format": "bf16-gemm-v1",
+  "environment": {
+    "device": "synthetic",
+    "device_count": 1,
+    "framework": "synthetic",
+    "runtime": "synthetic"
+  },
+  "cases": [
+    {
+      "case_id": "tail",
+      "m": 3,
+      "n": 4,
+      "k_per_rank": 8,
+      "seed": 0,
+      "layout": "NN",
+      "timer": {
+        "method": "graph",
+        "inner": 2,
+        "replays": 3,
+        "slots": 2,
+        "warmup": 5,
+        "rounds": 3
+      },
+      "variants": [
+        {
+          "name": "torch_mm",
+          "ranks": [
+            {
+              "rank": 0,
+              "elapsed_ms": [
+                0.6,
+                1.2,
+                4.8
+              ],
+              "checks": [
+                {
+                  "slot": 0,
+                  "index": 0,
+                  "reference": 2.125,
+                  "actual": 2.0
+                },
+                {
+                  "slot": 1,
+                  "index": 0,
+                  "reference": 2.125,
+                  "actual": 2.0
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 import argparse
 from pathlib import Path
 
+from autoresearch.benchmarks import evidence as gemm
 from autoresearch.common.json_io import print_json, read_json
 from autoresearch.performance import (
     kernels,
@@ -108,6 +109,11 @@ COMMANDS = {
         "speculative records",
         "Compare speculative decoding cost and output evidence.",
     ),
+    "gemm": (
+        gemm.summarize,
+        "GEMM evidence",
+        "Recompute BF16 GEMM or GEMM + reduce-scatter device timings.",
+    ),
     "graph-execution": (
         kernels.summarize_graph,
         "graph records",
@@ -147,6 +153,10 @@ def make_parser() -> argparse.ArgumentParser:
         command = subparsers.add_parser(name, help=description, description=description)
         command.add_argument("input", type=Path, help="JSON input records")
         command.set_defaults(handler=handler, label=label)
+        if name == "gemm":
+            command.add_argument(
+                "--candidate", type=Path, help="Compare a matching raw candidate run"
+            )
         if name == "hp-parser":
             command.add_argument("--observed", type=Path)
             command.add_argument("--yaml", type=Path, required=True)
@@ -178,6 +188,8 @@ def main(argv: list[str] | None = None) -> None:
             if evidence is None:
                 raise ValueError("Expected evidence object")
             result = args.handler(record, evidence)
+        elif args.command == "gemm" and args.candidate:
+            result = kernels.compare_gemm(record, read_json(args.candidate))
         elif args.command == "model-preflight":
             result = args.handler(record, read_json(args.config), read_json(args.index))
         elif args.command == "serving":

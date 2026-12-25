@@ -213,3 +213,51 @@ def moe_windows():
             )
         arm["raw_metrics"] = {"unit": "ms", "windows": windows}
     return spec
+
+
+def gemm_run(method="graph"):
+    """Synthetic elapsed rounds before per-call normalization."""
+    multi = method == "gemm_rs"
+    world = 2 if multi else 1
+    timer = {
+        "method": method,
+        "inner": 2 if method == "graph" else 1,
+        "replays": 3 if method == "graph" else 1,
+        "slots": 1 if method == "cupti" else 2,
+        "warmup": 5,
+        "rounds": 3,
+    }
+    variants = []
+    for name in ["standard", "symmetric"] if multi else ["torch_mm"]:
+        ranks = []
+        for rank in range(world):
+            times = [1.2, 2.4, 3.6]
+            if multi:
+                times = (
+                    ([3, 1, 2] if rank == 0 else [1, 4, 2])
+                    if name == "standard"
+                    else [2, 2, 2]
+                )
+            checks = [
+                {"slot": s, "index": 0, "reference": 2.125, "actual": 2.0}
+                for s in range(timer["slots"])
+            ]
+            ranks.append({"rank": rank, "elapsed_ms": times, "checks": checks})
+        variants.append({"name": name, "ranks": ranks})
+    case = {
+        "case_id": "tail",
+        "m": 3,
+        "n": 4,
+        "k_per_rank": 8,
+        "seed": 0,
+        "layout": "NT" if multi else "NN",
+        "timer": timer,
+        "variants": variants,
+    }
+    env = {
+        "device": "synthetic",
+        "device_count": world,
+        "framework": "synthetic",
+        "runtime": "synthetic",
+    }
+    return {"format": "bf16-gemm-v1", "environment": env, "cases": [case]}

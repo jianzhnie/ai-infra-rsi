@@ -201,3 +201,33 @@ def summarize_quantization(records: list[dict]) -> dict:
             }
         )
     return {"record_count": len(results), "records": results}
+
+
+def compare_gemm(baseline, candidate):
+    """Show matched local deltas. These samples cannot establish a caller win."""
+    from autoresearch.benchmarks.evidence import summarize
+
+    before, after = summarize(baseline), summarize(candidate)
+    if before["raw_sha256"] == after["raw_sha256"]:
+        raise ValueError("Reused GEMM evidence")
+    if before["environment"] != after["environment"] or len(before["cases"]) != len(
+        after["cases"]
+    ):
+        raise ValueError("GEMM environments or case counts differ")
+    comparisons = []
+    for a, b in zip(before["cases"], after["cases"], strict=True):
+        for key in ("case_id", "m", "n", "k_per_rank", "seed", "layout", "timer"):
+            if a[key] != b[key]:
+                raise ValueError(f"GEMM cases differ in {key}")
+        for left, right in zip(a["variants"], b["variants"], strict=True):
+            result = {"case_id": a["case_id"], "variant": left["name"]}
+            for metric in ("median", "p99"):
+                speedup = left["latency_us"][metric] / right["latency_us"][metric]
+                result[metric + "_speedup"] = finite_number(speedup, "speedup")
+            comparisons.append(result)
+    return {
+        "scope": before["scope"],
+        "baseline": before,
+        "candidate": after,
+        "comparisons": comparisons,
+    }

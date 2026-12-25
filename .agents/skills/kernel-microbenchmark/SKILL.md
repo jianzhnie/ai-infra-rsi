@@ -30,6 +30,10 @@ description: 在相同形状、缓存与同步条件下比较单算子耗时。
 
 3. 多卡测量对齐通信组和最慢 rank。报告带宽时写清字节模型，峰值上限只用于量纲检查。对照[性能诊断](../../../docs/validation.md#性能诊断)与 [FlashInfer 计时](references/flashinfer-benchmark.md)。
 
+### 离线复算
+
+先用[合成基线](templates/baseline.json)和[候选](templates/candidate.json)复核计时单位。用 `python3 -m autoresearch.performance gemm baseline.json --candidate candidate.json` 读取原始记录。两边须有相同设备环境、形状顺序、种子、布局、计时器和轮换策略。每轮先取最慢 rank，再计算中位数和 P99。示例中位数改善 2 倍，P99 退化。三轮记录只供核对计算。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

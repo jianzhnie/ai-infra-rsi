@@ -493,3 +493,124 @@ def test_moe_evidence_requires_matching_measurements(fault):
         del windows[1]["log"]["config"]["moe"]
     with pytest.raises(ValueError):
         validate(record)
+
+
+@pytest.mark.parametrize(
+    "name,slots", [("", 1), ("gemm", True), ("gemm", 0), ("gemm", 1.0)]
+)
+def test_gemm_row_rejects_ambiguous_case_or_rotation(name, slots):
+    with pytest.raises(ValueError):
+        bf16_row(name, 2, 4, 8, 1, slots=slots)
+
+
+@pytest.mark.parametrize("us", [1e-320, 1e308])
+def test_gemm_rates_never_publish_nonfinite_or_underflowed_values(us):
+    with pytest.raises(ValueError):
+        bf16_row("case", 2, 4, 8, us)
+
+
+def test_graph_raw_rounds_are_normalized_once():
+    from workflow_samples import gemm_run
+
+    from autoresearch.benchmarks.evidence import summarize
+
+    raw = gemm_run()
+    original = copy.deepcopy(raw)
+    report = summarize(raw)
+    assert raw == original and report["scope"] == "device_microbenchmark_only"
+    (case,) = report["cases"]
+    (variant,) = case["variants"]
+    assert case["calls_per_round"] == 12
+    assert case["logical_flops"] == 2 * 3 * 4 * 8
+    assert variant["latency_us"]["median"] == pytest.approx(200)
+    assert variant["latency_us"]["p99"] == pytest.approx(298)
+    assert variant["logical_gbps"] == pytest.approx(136 / 200000)
+    assert variant["checks"] == 2
+    assert variant["max_witness_abs_error"] == 0.125
+
+
+def test_rs_global_work_padding_and_same_round_stragglers():
+    from workflow_samples import gemm_run
+
+    from autoresearch.benchmarks.evidence import summarize
+
+    (case,) = summarize(gemm_run("gemm_rs"))["cases"]
+    standard, symmetric = case["variants"]
+    assert case["padded_m"] == 4 and case["k_global"] == 16
+    assert case["logical_flops"] == 2 * 3 * 4 * 16
+    assert standard["latency_us"]["median"] == 3000
+    assert standard["tflops"] == pytest.approx(384 / 3e9)
+    assert "logical_gbps" not in standard
+    assert [r["slowest_ranks"] for r in standard["rounds"]] == [[0], [1], [0, 1]]
+    assert standard["rounds"][1]["rank_spread_us"] == 3000
+    assert symmetric["checks"] == 4
+    assert case["symmetric_speedup"] == pytest.approx(1.5)
+
+
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "extra",
+        "count",
+        "elapsed",
+        "number",
+        "missing",
+        "rank",
+        "slot",
+        "output",
+        "padding",
+        "index",
+        "duplicate",
+        "variant",
+        "layout",
+        "zero",
+        "bool",
+        "inner",
+        "method",
+    ],
+)
+def test_gemm_rejects_inconsistent_raw_records(fault):
+    from workflow_samples import gemm_run
+
+    from autoresearch.benchmarks.evidence import summarize
+
+    raw = gemm_run("gemm_rs")
+    case = raw["cases"][0]
+    ranks = case["variants"][0]["ranks"]
+    witness = ranks[1]["checks"][1]
+    if fault == "extra":
+        case["tflops"] = 100
+    elif fault == "count":
+        case["timer"]["rounds"] = 2
+    elif fault == "elapsed":
+        ranks[1]["elapsed_ms"].pop()
+    elif fault == "number":
+        witness["actual"] = float("nan")
+    elif fault == "missing":
+        ranks.pop()
+    elif fault == "rank":
+        ranks[1]["rank"] = True
+    elif fault == "slot":
+        witness["slot"] = 0
+    elif fault == "output":
+        witness["actual"] = 1000
+    elif fault == "padding":
+        witness.update(index=7, actual=1, reference=0)
+    elif fault == "index":
+        witness["index"] = 8
+    elif fault == "duplicate":
+        raw["cases"] *= 2
+    elif fault == "variant":
+        case["variants"][1]["name"] = "standard"
+    elif fault == "layout":
+        case["layout"] = "NN"
+    elif fault == "zero":
+        ranks[1]["elapsed_ms"][0] = 0
+    elif fault == "bool":
+        ranks[1]["elapsed_ms"][0] = True
+    elif fault == "inner":
+        case["timer"]["inner"] = 3
+    else:
+        case["timer"]["method"] = "cupti"
+    with pytest.raises(ValueError):
+        summarize(raw)

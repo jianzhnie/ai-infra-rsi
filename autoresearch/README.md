@@ -40,6 +40,15 @@ python3 -m autoresearch.numerics baseline.log candidate.log -o comparison.html
 
 ## GPU 微基准
 
+离线复算只用标准库。以下合成数据中，计时器每轮经过 2 组权重、每图 2 遍、共 3 次回放。基线第二轮 `2.4 ms / 12 = 200 µs`。候选中位数为 100 µs，P99 从 298 µs 增至 394 µs。三个样本仅用于手算核对。
+
+```bash
+cases=.agents/skills/kernel-microbenchmark/templates
+python3 -m autoresearch.performance gemm "$cases/baseline.json" --candidate "$cases/candidate.json"
+```
+
+[原始记录校验](benchmarks/evidence.py)逐工作区核查数值证据，重算逐轮最慢 rank、波动、分位数及理论速率。省略 `--candidate` 可单独读取一个记录。成对比较保留每个形状和变体的结果，同一文件不能同时充当基线和候选。
+
 从仓库根目录按设备和依赖选择命令。第三条以单节点 8 卡为例。
 
 ```bash
