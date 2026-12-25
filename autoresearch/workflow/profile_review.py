@@ -46,6 +46,8 @@ def review_profiles(record: dict, summary: dict, paths: list[Path]) -> dict:
     arms = {arm["id"]: arm for arm in record["arms"]}
     artifacts = evidence_ids(record, summary)
     digests = set()
+    event_digests = set()
+    captures = set()
     reports = {}
     for path in paths:
         link = exact_fields(read_json(path), BINDING_FIELDS, "profile binding")
@@ -70,9 +72,20 @@ def review_profiles(record: dict, summary: dict, paths: list[Path]) -> dict:
             raise ValueError("MoE traces require matching MoE forward evidence")
         report = diagnose(manifest, source.parent)
         if is_moe:
+            capture = report["capture_id"]
+            if capture is not None:
+                if capture in captures:
+                    raise ValueError("Reused MoE capture_id across benchmark arms")
+                captures.add(capture)
             formal = arm["raw_metrics"]["windows"][0]["log"]["config"]
             if _moe_signature(manifest["config"]) != _moe_signature(formal):
                 raise ValueError("MoE profile differs from arm configuration")
+        # Equal activity on two ranks within a GPU run can be legitimate.
+        # Compare normalized arrays only against previously bound arms.
+        events = {trace["events_sha256"] for trace in report["traces"]}
+        if not events.isdisjoint(event_digests):
+            raise ValueError("Reused raw trace events across benchmark arms")
+        event_digests.update(events)
         for trace in report["traces"]:
             claim_artifact(artifacts, trace["artifact_id"], "trace artifact_id")
             if trace["sha256"] in digests:

@@ -38,7 +38,7 @@ _ENVIRONMENT_FIELDS = {
 def validate_environment(value: object) -> dict:
     environment = exact_fields(value, _ENVIRONMENT_FIELDS, "Environment")
     for field in sorted(_ENVIRONMENT_FIELDS - {"device_count"}):
-        required_text(environment[field], f"environment {field}")
+        required_identifier(environment[field], f"environment {field}")
     nonnegative_integer(environment["device_count"], "device_count", positive=True)
     return environment
 
@@ -80,18 +80,25 @@ class EvidenceIndex:
     """One namespace for a benchmark or the entire set of serial searches."""
 
     ids: set[str] = dataclasses.field(default_factory=set)
-    environments: set[str] = dataclasses.field(default_factory=set)
+    environments: dict[str, str] = dataclasses.field(default_factory=dict)
     logs: dict[str, str] = dataclasses.field(default_factory=dict)
 
-    def register(self, arms: list[dict], receipts: dict) -> None:
+    def register(self, arms: list[dict], receipts: dict) -> dict[str, str]:
+        fingerprints = {}
         # Snapshots are reusable only as environment evidence.
         for arm in arms:
             snapshot = required_identifier(
                 arm["environment_artifact"], "environment_artifact"
             )
+            fingerprint = environment_fingerprint(arm["environment"])
+            fingerprints[arm["id"]] = fingerprint
             if snapshot not in self.environments:
                 claim_artifact(self.ids, snapshot, "environment_artifact")
-                self.environments.add(snapshot)
+                self.environments[snapshot] = fingerprint
+            elif self.environments[snapshot] != fingerprint:
+                raise ValueError(
+                    f"Conflicting environment for environment_artifact: {snapshot}"
+                )
         for rows in receipts.values():
             for row in rows:
                 key = row["artifact_id"]
@@ -100,6 +107,7 @@ class EvidenceIndex:
                 first = self.logs.setdefault(row["log_sha256"], key)
                 if first != key:
                     row["same_log_as"] = first
+        return fingerprints
 
 
 def evidence_ids(record, summary):
@@ -128,7 +136,6 @@ def summarize_arms(
         raise ValueError("v2 requires exactly baseline and candidate arms")
     summaries = {}
     environments = {}
-    fingerprints = {}
     observed_constraints = {}
     identities = set()
     observed_units = set()
@@ -147,7 +154,6 @@ def summarize_arms(
         identities.add(arm_identity(arm))
         environment = validate_environment(arm["environment"])
         environments[expected_id] = environment
-        fingerprints[expected_id] = environment_fingerprint(environment)
         raw_metrics = required_mapping(arm["raw_metrics"], f"{expected_id} raw_metrics")
         if "evidence" in measurement:
             if metric == "latency" and raw_metrics.get("unit") != "ms":
@@ -195,5 +201,5 @@ def summarize_arms(
         if environments["baseline"][field] != environments["candidate"][field]:
             raise ValueError(f"Arm environments differ in {field}")
     index = evidence_index if evidence_index is not None else EvidenceIndex()
-    index.register(arms, receipts)
+    fingerprints = index.register(arms, receipts)
     return summaries, observed_constraints, fingerprints, receipts

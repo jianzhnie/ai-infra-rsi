@@ -288,6 +288,41 @@ def observed_run(plan, arm):
     }
 
 
+@pytest.mark.parametrize("field", ["device", "framework"])
+def test_transfer_v2_rejects_padding_in_holdout_identity(field):
+    plan = plan_v2()
+    task = copy.deepcopy(plan["tasks"][0])
+    task["task_id"] = "renamed"
+    task["baseline"]["environment"][field] += " "
+    plan["tasks"].append(task)
+    with pytest.raises(ValueError, match="whitespace"):
+        transfer.compare(plan, [])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_snapshot_id_is_bound_to_one_environment_across_held_out_tasks(reverse):
+    plan = plan_v2()
+    task = copy.deepcopy(plan["tasks"][0])
+    task["task_id"] = "other-device"
+    task["baseline"]["environment"]["device"] = "other"
+    plan["tasks"].append(task)
+    control = observed_run(plan, "control")
+    treatment = observed_run(plan, "treatment")
+    treatment["task_id"] = task["task_id"]
+    record = treatment["trials"][1]["evidence"]["benchmark"]
+    record["task_id"] = task["task_id"]
+    for arm in record["arms"]:
+        arm["environment"]["device"] = "other"
+    runs = [treatment, control] if reverse else [control, treatment]
+    with pytest.raises(ValueError, match="environment_artifact"):
+        transfer.compare(plan, runs)
+    for arm in record["arms"]:
+        arm["environment_artifact"] = "other-device/snapshot"
+    report = transfer.compare(plan, runs)
+    assert report["arms"]["treatment"]["confirmed"] == 1
+    assert report["arms"]["control"]["confirmed"] == 1
+
+
 def test_transfer_v2_blocks_renamed_development_workloads():
     plan = plan_v2()
     plan["source_workloads"]["alias"] = plan["tasks"][0]["workload"]
