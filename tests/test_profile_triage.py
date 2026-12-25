@@ -374,3 +374,39 @@ def test_rank_analysis_explains_optional_dependency(tmp_path):
     assert result.returncode != 0
     assert ".[profiler]" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        '{"traceEvents":[],"traceEvents":[]}',
+        '{"traceEvents":[{"ph":"X","ts":0,"dur":NaN}]}',
+    ],
+)
+def test_triage_cli_rejects_ambiguous_trace_files(tmp_path, payload, capsys):
+    path = tmp_path / "rank0.pt.trace.json"
+    path.write_text(payload)
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--input", str(path)])
+    captured = capsys.readouterr()
+    assert exc.value.code != 0 and not captured.out
+    assert "JSON" in captured.err and "Traceback" not in captured.err
+
+
+def test_diagnosis_help_and_unprofiled_benchmark_do_not_require_numpy():
+    root = Path(__file__).resolve().parents[1]
+    baseline = (
+        root
+        / ".agents/skills/compare-performance-runs/templates/benchmark-windows.json"
+    )
+    for module, args in [
+        ("profile_analyzer", ["diagnose", "--help"]),
+        ("workflow.benchmark", [str(baseline)]),
+    ]:
+        result = subprocess.run(
+            [sys.executable, "-S", "-m", "autoresearch." + module, *args],
+            cwd=root,
+            capture_output=True,
+            text=True,
+        )
+        assert result.returncode == 0, result.stderr
