@@ -17,7 +17,10 @@ guide_lines() {
     jq -r '.guide // ""' "$1" | awk '
         {
             marker = $0
-            sub(/^ ? ? ?/, "", marker)
+            # Strip at most the three spaces allowed before a Markdown block.
+            sub(/^ /, "", marker)
+            sub(/^ /, "", marker)
+            sub(/^ /, "", marker)
             if (match(marker, /^(```+|~~~+)/)) {
                 kind = substr(marker, 1, 1)
                 size = RLENGTH
@@ -72,10 +75,10 @@ jq --argjson sections "$sections" '{
     tasks: .meta.tasks,
     recipe_verified_hardware: .meta.hardware,
     omni_tasks: (.omni.tasks // null |
-        if . then map(objects |= {id, label, endpoint, model_id, description})
+        if . then map(objects |= {id: .id, label: .label, endpoint: .endpoint, model_id: .model_id, description: .description})
         else null end),
     variants: (.variants // {} | map_values(
-        {model_id, precision, vram_minimum_gb, supported_hardware} |
+        {model_id: .model_id, precision: .precision, vram_minimum_gb: .vram_minimum_gb, supported_hardware: .supported_hardware} |
         with_entries(select(.value != null)))),
     features: (.features // {} | keys),
     opt_in_features,
