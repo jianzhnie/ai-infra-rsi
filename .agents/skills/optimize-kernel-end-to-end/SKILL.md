@@ -29,6 +29,8 @@ description: 判断局部算子变化能否改善真实训练更新或推理请�
 6. 在相同口径下比较 microbenchmark，然后逐层、模型、完整 update 或 matched serving 验证。
 7. 用 `run-bounded-optimization-loop` 记录候选；局部变快但端到端不变时只报告局部收益并保留/回滚由契约决定。
 
+回放时按[调用方复核要求](../compare-performance-runs/SKILL.md#独立复核与失败留档)提交完整更新或请求耗时。保存实际调度到的实现、转换开销、回退路径和未见形状。昇腾还要绑定同一版本的 Host 分块与设备代码。实现未命中或无法核实时，`dispatch` 分别记为 `failed` 或 `unknown`。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

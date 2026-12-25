@@ -56,6 +56,8 @@ python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 
 同一回放需固定任务、环境、基线、工作负载、测量边界与判定阈值。不同设备规模、自然与热点路由、冷与热缓存分别建账。数值失败、噪声过大和吞吐回退仍计入成本。
 
+算子回接使用 `latency` 和 `minimize`。训练看 `complete_optimizer_update`，服务看 `end_to_end_request`。沿用调用方全部检查，再加 `numerics`（独立参考数值）、`dispatch`（确实命中新实现）、`representative_shapes`（代表性形状和边界）。不同时间单位不可混入同一轮回放。局部微基准只能作为筛选依据。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

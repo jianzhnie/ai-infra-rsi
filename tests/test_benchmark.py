@@ -411,3 +411,74 @@ def test_forecast_keeps_integer_seconds_at_budget_boundary():
         "forecast": [{"id": "a", "seconds": 2**53 + 1, "pass_probability": 1}],
     }
     assert recommend(spec)["next_candidate"] is None
+
+
+def kernel_replay():
+    spec = replay_spec()
+    ev = spec["trials"][1]["evidence"]
+    record = ev["benchmark"]
+    record["objective"].update(metric="latency", direction="minimize")
+    ev["checks"].update(
+        numerics="passed", dispatch="passed", representative_shapes="passed"
+    )
+    for arm, samples in zip(
+        record["arms"], [[99, 100, 101], [89, 90, 91]], strict=True
+    ):
+        arm["raw_metrics"].update(unit="ms", samples=samples)
+    return spec
+
+
+def test_kernel_replay_requires_a_verified_caller():
+    spec = kernel_replay()
+    assert replay(spec)["grid"]["confirmed"] == ["b"]
+    ev = spec["trials"][1]["evidence"]
+    ev["checks"]["dispatch"] = "unknown"
+    assert replay(spec)["trials"]["b"]["decision"] == "inconclusive"
+    ev["checks"]["numerics"] = "failed"
+    assert replay(spec)["trials"]["b"]["decision"] == "rejected"
+    ev["benchmark"]["measurement"]["boundary"] = "isolated_kernel"
+    with pytest.raises(ValueError, match="caller"):
+        replay(spec)
+
+
+def test_kernel_replay_rejects_different_time_units_across_trials():
+    spec = kernel_replay()
+    other = copy.deepcopy(spec["trials"][1])
+    other["id"] = "a"
+    other["evidence"].update(screen_id="screen-a", confirmation_id="confirm-a")
+    arms = other["evidence"]["benchmark"]["arms"]
+    arms[1]["config_hash"] = "c" * 64
+    for arm in arms:
+        arm["raw_metrics"]["unit"] = "us"
+    spec["trials"][0] = other
+    with pytest.raises(ValueError, match="Incompatible"):
+        replay(spec)
+
+
+def test_kernel_replay_serving_uses_request_checks_and_minimizes_latency():
+    spec = kernel_replay()
+    ev = spec["trials"][1]["evidence"]
+    benchmark = ev["benchmark"]
+    benchmark["measurement"]["boundary"] = "end_to_end_request"
+    benchmark["objective"]["constraints"] = []
+    for arm in benchmark["arms"]:
+        arm["raw_metrics"]["constraint_metrics"] = {}
+    with pytest.raises(ValueError, match="gates"):
+        replay(spec)
+    ev["checks"] = dict.fromkeys(
+        (
+            "quality",
+            "failure_rate",
+            "tail_latency",
+            "numerics",
+            "dispatch",
+            "representative_shapes",
+        ),
+        "passed",
+    )
+    assert replay(spec)["grid"]["confirmed"] == ["b"]
+    ev["checks"]["tail_latency"] = "failed"
+    assert replay(spec)["grid"]["confirmed"] == []
+    benchmark["objective"]["direction"] = "maximize"
+    with pytest.raises(ValueError, match="minimization"):
+        replay(spec)

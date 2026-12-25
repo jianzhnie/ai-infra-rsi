@@ -4,72 +4,16 @@ import argparse
 from decimal import Decimal
 from pathlib import Path
 
-from autoresearch.common.decisions import comparison_decision
 from autoresearch.common.json_io import print_json, read_json
 from autoresearch.common.validation import (
     exact_fields,
     finite_number,
     nonnegative_integer,
-    required_text,
     unique_records,
 )
 
-from .benchmark import validate
-from .benchmark_arms import arm_identity
 from .budget import serial_budget_limit, validate_budget
-
-GATES = {
-    "effective_tokens_per_second": {"loss", "grad", "recovery"},
-    "goodput": {"quality", "tail_latency", "failure_rate"},
-}
-
-
-def _confirmation(evidence, devices, artifacts):
-    exact_fields(
-        evidence, {"screen_id", "confirmation_id", "checks", "benchmark"}, "evidence"
-    )
-    for field in ("screen_id", "confirmation_id"):
-        artifact = required_text(evidence[field], field)
-        if artifact in artifacts:
-            raise ValueError("Duplicate screen or confirmation evidence")
-        artifacts.add(artifact)
-    record = evidence["benchmark"]
-    if not isinstance(record, dict) or record.get("version") != 2:
-        raise ValueError("Confirmation requires Benchmark v2")
-    summary = validate(record)
-    metric = summary["metric"]
-    if metric not in GATES or summary["direction"] != "maximize":
-        raise ValueError("Expected throughput or goodput maximization")
-    if metric == "effective_tokens_per_second" and not any(
-        item["metric"] == "peak_memory_bytes" and item["op"] == "<="
-        for item in summary["constraints"]
-    ):
-        raise ValueError("Training requires a peak memory limit")
-    checks = exact_fields(evidence["checks"], GATES[metric], "gates")
-    if any(value not in ("passed", "failed", "unknown") for value in checks.values()):
-        raise ValueError("Invalid gate status")
-    baseline, candidate = record["arms"]
-    if baseline["environment"]["device_count"] != devices:
-        raise ValueError("Device count differs from replay")
-    decision = comparison_decision(
-        rejected=summary["decision"] == "rejected" or "failed" in checks.values(),
-        uncertain=summary["decision"] == "inconclusive" or "unknown" in checks.values(),
-    )
-    # Independent baseline samples can vary, but the baseline identity cannot.
-    contract = [
-        record[key] for key in ("task_id", "workload", "measurement", "objective")
-    ]
-    contract.extend(
-        [
-            arm_identity(baseline),
-            baseline["environment"],
-        ]
-    )
-    return (
-        contract,
-        arm_identity(candidate),
-        {"decision": decision, "checks": checks, "comparison": summary},
-    )
+from .trials import evaluate_trials
 
 
 def _prefix(order, cost, decisions, budget, devices):
@@ -136,34 +80,7 @@ def replay(spec):
         "order"
     ]
     devices = spec["device_count"]
-    decisions = {}
-    cost = {}
-    artifacts = set()
-    identities = set()
-    contract = None
-    for trial in unique_records(
-        spec["trials"], {"id", "status", "seconds", "evidence"}, "trial", "id"
-    ):
-        key = trial["id"]
-        finite_number(trial["seconds"], "seconds")
-        cost[key] = Decimal(str(trial["seconds"]))
-        if trial["status"] in ("oom", "timeout", "failed"):
-            if trial["evidence"] is not None:
-                raise ValueError("Failed trial cannot carry confirmation")
-            decisions[key] = {"decision": trial["status"]}
-            continue
-        if trial["status"] != "completed":
-            raise ValueError("Unknown trial status")
-        current, identity, decision = _confirmation(
-            trial["evidence"], devices, artifacts
-        )
-        if contract is not None and contract != current:
-            raise ValueError("Incompatible benchmark contracts or baselines")
-        contract = current
-        if identity in identities:
-            raise ValueError("Duplicate candidate")
-        identities.add(identity)
-        decisions[key] = decision
+    decisions, cost = evaluate_trials(spec["trials"], devices, set())
     if sorted(priority) != sorted(cost):
         raise ValueError("Forecast must cover the same grid")
     return {
