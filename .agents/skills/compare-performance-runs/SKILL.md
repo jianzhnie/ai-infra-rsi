@@ -68,6 +68,8 @@ python3 -m autoresearch.workflow.benchmark benchmark-v2.json
 
 回放训练吞吐固定 `complete_optimizer_update`，服务达标吞吐固定 `request_window`。提交[逐形状样本](../../../docs/validation.md#算子回接的逐形状复核)时同时核对总体测量、检查项和每个必测形状，按最严格的结论处理。
 
+RL 仅接受 `rl-iteration-v1` 原始窗口。按完整迭代墙钟复算 `accepted_samples_per_second`。逐窗检查生成量、有效 token、策略版本与奖励语义，任一窗口违反比例门槛或显存上限就拒绝候选。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

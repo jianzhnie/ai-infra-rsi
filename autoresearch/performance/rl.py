@@ -2,8 +2,10 @@
 
 from autoresearch.common.stats import occupied_duration, ratio
 from autoresearch.common.validation import (
+    exact_fields,
     finite_number,
     nonnegative_integer,
+    required_identifier,
     required_text,
     unique_records,
 )
@@ -132,3 +134,79 @@ def summarize_iterations(iterations: list[dict]) -> dict:
             }
         )
     return {"iteration_count": len(results), "iterations": results}
+
+
+def validate_iteration_policy(policy: dict) -> None:
+    """Freeze the generation and training workload before observing any windows."""
+    exact_fields(
+        policy,
+        {
+            "format",
+            "policy_version",
+            "generated_samples",
+            "effective_tokens",
+            "reward_semantics_hash",
+            "max_stale_ratio",
+            "min_acceptance_ratio",
+        },
+        "RL evidence",
+    )
+    required_identifier(policy["reward_semantics_hash"], "reward_semantics_hash")
+    for name in ("policy_version", "generated_samples", "effective_tokens"):
+        nonnegative_integer(policy[name], name, positive=True)
+    for name in ("max_stale_ratio", "min_acceptance_ratio"):
+        if finite_number(policy[name], name, allow_zero=True) > 1:
+            raise ValueError(f"{name} exceeds one")
+
+
+def review_iteration_window(log: dict, policy: dict, devices: int) -> dict:
+    """One complete iteration per independent restart from a fixed policy."""
+    exact_fields(
+        log,
+        {
+            "iteration",
+            "peak_memory_bytes",
+            "device_count",
+            "effective_tokens",
+            "reward_semantics_hash",
+        },
+        "RL window",
+    )
+    if (
+        nonnegative_integer(log["device_count"], "device_count", positive=True)
+        != devices
+    ):
+        raise ValueError("RL device_count differs from the environment")
+    peak = nonnegative_integer(
+        log["peak_memory_bytes"], "peak_memory_bytes", positive=True
+    )
+    nonnegative_integer(log["effective_tokens"], "effective_tokens", positive=True)
+    result = summarize_iterations([log["iteration"]])["iterations"][0]
+    for record, fields in (
+        (result, ("policy_version", "generated_samples")),
+        (log, ("effective_tokens", "reward_semantics_hash")),
+    ):
+        for key in fields:
+            if record[key] != policy[key]:
+                raise ValueError(f"RL {key} differs from frozen workload")
+    generated = result["generated_samples"]
+    accepted, stale = result["accepted_samples"], result["stale_samples"]
+    reasons = []
+    if result["stale_sample_ratio"] > policy["max_stale_ratio"]:
+        reasons.append("stale_ratio")
+    if accepted / generated < policy["min_acceptance_ratio"]:
+        reasons.append("acceptance_ratio")
+    return {
+        "iteration_id": result["iteration_id"],
+        "policy_version": result["policy_version"],
+        "generated_samples": generated,
+        "accepted_samples": accepted,
+        "stale_samples": stale,
+        "unaccepted_nonstale_samples": generated - accepted - stale,
+        "stale_sample_ratio": result["stale_sample_ratio"],
+        "acceptance_ratio": accepted / generated,
+        "peak_memory_bytes": peak,
+        "wall_seconds": result["iteration_wall_ms"] / 1000,
+        "sample": result["accepted_samples_per_second"],
+        "blocked_by": reasons,
+    }

@@ -261,3 +261,74 @@ def gemm_run(method="graph"):
         "runtime": "synthetic",
     }
     return {"format": "bf16-gemm-v1", "environment": env, "cases": [case]}
+
+
+def rl_replay():
+    """Construct fixed-policy iterations without running a rollout or a trainer."""
+    spec = replay_spec()
+    evidence = spec["trials"][1]["evidence"]
+    evidence["checks"] = dict.fromkeys(
+        [
+            "reward_quality",
+            "policy_freshness",
+            "train_infer_consistency",
+            "training_semantics",
+            "recovery",
+        ],
+        "passed",
+    )
+    bench = evidence["benchmark"]
+    bench["task_id"] = "synthetic-rl"
+    bench["objective"]["metric"] = "accepted_samples_per_second"
+    bench["workload"].update(
+        dataset_revision="held-out-prompts",
+        semantics_hash="synthetic-rl-v1",
+        batch_and_sequence="5 prompts x 4 rollouts",
+    )
+    bench["measurement"].update(
+        boundary="complete_rl_iteration",
+        evidence={
+            "format": "rl-iteration-v1",
+            "policy_version": 7,
+            "reward_semantics_hash": "reward-kl-v1",
+            "generated_samples": 20,
+            "effective_tokens": 512,
+            "max_stale_ratio": 0.1,
+            "min_acceptance_ratio": 0.75,
+        },
+    )
+    for arm, duration in zip(bench["arms"], (1000, 900), strict=True):
+        windows = []
+        for i in range(3):
+            stop = duration + (i - 1) * 10
+            name = f"{arm['id']}-{i + 1}"
+            phases = [
+                ("rollout", 0, 400),
+                ("reward", 360, 470),
+                ("logprob", 470, 550),
+                ("update", 550, stop - 60),
+                ("weight_sync", stop - 60, stop),
+            ]
+            iteration = {
+                "iteration_id": name,
+                "policy_version": 7,
+                "start_ms": 0,
+                "end_ms": stop,
+                "generated_samples": 20,
+                "accepted_samples": 16,
+                "stale_samples": 2,
+                "phases": {
+                    key: {"start_ms": start, "end_ms": end}
+                    for key, start, end in phases
+                },
+            }
+            log = {
+                "device_count": 1,
+                "reward_semantics_hash": "reward-kl-v1",
+                "effective_tokens": 512,
+                "peak_memory_bytes": 910,
+                "iteration": iteration,
+            }
+            windows.append({"artifact_id": f"rl/{name}", "log": log})
+        arm["raw_metrics"] = {"unit": "samples/s", "windows": windows}
+    return spec

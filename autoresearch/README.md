@@ -80,6 +80,8 @@ python3 -m autoresearch.workflow.task_results compare contract.json baseline.jso
 
 可按[原始窗口协议](../docs/validation.md#从原始窗口复算)提供训练、服务或昇腾 MoE 前向日志。[evidence.py](performance/evidence.py) 从逐 rank 或逐请求记录复算样本，复用正式对照、回放和留出任务预检时的同一口径。[MoE 适配](performance/moe_windows.py) 仅供 Benchmark v2 的 `moe_forward` 前向筛选。
 
+RL 回放可按[完整迭代样例](../docs/validation.md#从原始窗口复算)在临时目录生成输入。固定策略、奖励语义和训练量，逐窗复算接受样本吞吐、过期率与峰值显存，保留失败试验的预算。
+
 [benchmark_arms.py](workflow/benchmark_arms.py) 校验环境指纹、版本与配置标识、配对样本和单位，基准判定、回放和留出任务共用配置标识与证据索引。环境快照只供环境核对，同内容的独立窗口需复核 `same_log_as`。旧记录中的额外根字段和拼错的门槛按[兼容说明](../docs/validation.md#性能与环境)处理。[trials.py](workflow/trials.py) 统一复核训练吞吐、服务达标吞吐和算子回接后的完整延迟。回放和跨任务对照共用检查项、证据 ID 与候选去重规则。[kernel_cases.py](workflow/kernel_cases.py) 复核代表性形状，原始窗口模式由 [kernel_observations.py](performance/kernel_observations.py) 逐次核对执行路径和两组数值误差。[transfer_plan.py](workflow/transfer_plan.py) 校验开发集、计划与搜索记录，[transfer_results.py](workflow/transfer_results.py) 按重复编号配对。
 
 场景、账本和回放共用 [budget.py](workflow/budget.py)。实验次数上限必须是正整数。设备时长和墙钟时间在规划时必须为正，检查账本时可以为零，表示预算耗尽。串行预测和回放允许任务恰好用完预算。账本按十进制累计已启动项的成本，达到上限后禁止再启动。工作流与性能分析共用 [validation.py](common/validation.py) 校验数值、非空文本和字段集合。

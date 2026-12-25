@@ -1,6 +1,9 @@
 """Check candidate ordering, cost accounting and caller verification."""
 
 import copy
+import json
+import subprocess
+import sys
 
 import pytest
 from workflow_samples import (
@@ -8,6 +11,7 @@ from workflow_samples import (
     kernel_replay,
     raw_caller,
     replay_spec,
+    rl_replay,
     serving_windows,
 )
 
@@ -425,3 +429,98 @@ def test_case_regression_at_decimal_limit_is_allowed():
     case = spec["trials"][1]["evidence"]["kernel"]["cases"][1]
     case.update(baseline_samples=[1.0] * 3, candidate_samples=[1.05] * 3)
     assert replay(spec)["trials"]["b"]["decision"] == "accepted"
+
+
+def test_rl_uses_full_iteration_wall_and_keeps_oom_cost():
+    spec = rl_replay()
+    result = replay(spec)
+    review = result["trials"]["b"]
+    assert review["decision"] == "accepted"
+    report = review["comparison"]
+    assert report["baseline"]["median"] == 16
+    assert report["candidate"]["median"] == pytest.approx(16 / 0.9)
+    window = report["evidence"]["candidate"][1]
+    assert window["wall_seconds"] == 0.9
+    assert window["stale_sample_ratio"] == 0.1
+    assert window["accepted_samples"] == 16
+    assert window["unaccepted_nonstale_samples"] == 2
+    assert result["grid"]["first_confirmed_seconds"] == 120
+    assert result["grid"]["cost_by_outcome"]["oom"]["wall_seconds"] == 60
+    spec["trials"][1]["seconds"] = 5
+    with pytest.raises(ValueError, match="serial windows"):
+        replay(spec)
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"stale_samples": 3}, "stale_ratio"),
+        ({"accepted_samples": 0}, "acceptance_ratio"),
+    ],
+)
+def test_bad_rl_window_outweighs_positive_median(change, reason):
+    spec = rl_replay()
+    ev = spec["trials"][1]["evidence"]
+    ev["benchmark"]["arms"][1]["raw_metrics"]["windows"][0]["log"]["iteration"].update(
+        change
+    )
+    trial = replay(spec)["trials"]["b"]
+    assert trial["comparison"]["relative_improvement"] > 0
+    assert trial["decision"] == "rejected"
+    assert reason in trial["comparison"]["evidence"]["candidate"][0]["blocked_by"]
+
+
+@pytest.mark.parametrize(
+    ("key", "value"),
+    [
+        ("reward_semantics_hash", "changed"),
+        ("device_count", True),
+        ("effective_tokens", 511),
+        ("policy_version", 8),
+        ("generated_samples", 21),
+    ],
+)
+def test_rl_refuses_drift_in_budget_and_semantics(key, value):
+    spec = rl_replay()
+    bench = spec["trials"][1]["evidence"]["benchmark"]
+    raw = bench["arms"][0]["raw_metrics"]["windows"][0]["log"]
+    (raw["iteration"] if key in raw["iteration"] else raw)[key] = value
+    with pytest.raises(ValueError, match=key):
+        replay(spec)
+
+
+def test_rl_checks_require_independent_semantic_review_and_raw_records():
+    spec = rl_replay()
+    ev = spec["trials"][1]["evidence"]
+    ev["checks"]["reward_quality"] = "unknown"
+    assert replay(spec)["trials"]["b"]["decision"] == "inconclusive"
+    ev["checks"]["training_semantics"] = "failed"
+    assert replay(spec)["trials"]["b"]["decision"] == "rejected"
+    del ev["checks"]["training_semantics"]
+    with pytest.raises(ValueError, match="gates"):
+        replay(spec)
+    del ev["benchmark"]["measurement"]["evidence"]
+    with pytest.raises(ValueError, match="raw"):
+        replay(spec)
+
+
+def test_rl_peak_memory_gate_covers_every_rank_window():
+    spec = rl_replay()
+    bench = spec["trials"][1]["evidence"]["benchmark"]
+    bench["arms"][0]["raw_metrics"]["windows"][1]["log"]["peak_memory_bytes"] = 1001
+    assert replay(spec)["trials"]["b"]["decision"] == "rejected"
+    del bench["objective"]["constraints"]
+    with pytest.raises(ValueError, match="memory"):
+        replay(spec)
+
+
+def test_rl_replay_cli_uses_only_offline_input(tmp_path):
+    path = tmp_path / "rl.json"
+    path.write_text(json.dumps(rl_replay()))
+    result = subprocess.check_output(
+        [sys.executable, "-S", "-m", "autoresearch.workflow.replay", str(path)],
+        text=True,
+    )
+    report = json.loads(result)
+    assert report["grid"]["first_confirmed_seconds"] == 120
+    assert report["trials"]["b"]["decision"] == "accepted"

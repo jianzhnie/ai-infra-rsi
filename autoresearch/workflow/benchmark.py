@@ -197,6 +197,8 @@ def validate_settings(value: dict) -> tuple[float, float | None]:
     if measurement["profiler_enabled"] is not False:
         raise ValueError("Formal benchmark measurements must disable the profiler")
 
+    if metric == "accepted_samples_per_second" and "evidence" not in measurement:
+        raise ValueError("RL acceptance requires raw iteration evidence")
     if "evidence" in measurement:
         unit = validate_evidence(measurement, objective)
         if "unit" in value and value["unit"] != unit:

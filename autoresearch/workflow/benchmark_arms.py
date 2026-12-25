@@ -20,6 +20,7 @@ METRIC_REGISTRY = {
     "effective_tokens_per_second": (("tokens/s",), False),
     "mfu": (("ratio",), False),
     "goodput": (("requests/s",), True),
+    "accepted_samples_per_second": (("samples/s",), True),
     "latency": (("ns", "us", "ms", "s"), False),
     "peak_memory_bytes": (("bytes",), True),
 }

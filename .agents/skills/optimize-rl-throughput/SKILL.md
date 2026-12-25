@@ -34,6 +34,8 @@ description: 联合优化强化学习采样、奖励、训练和权重同步的�
 
 运行 `python3 -m autoresearch.performance rl-rollout rollout.json`，报告 accepted samples/s、accepted/device-hour 和 stale ratio。零接受合法，核对样本守恒。异步方案检查 policy lag、背压与队列增长。保留原始样本和资源配置，最终用相同预算下的整轮 A/B 判断收益。
 
+按[完整迭代回放](../../../docs/validation.md#从原始窗口复算)比较相同策略与工作量下的接受样本吞吐。每窗先检查过期率、接受率和显存上限，再独立验证奖励质量、策略新鲜度、训推一致性、训练语义与恢复。保留 OOM 和超时成本。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

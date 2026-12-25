@@ -12,12 +12,13 @@ from autoresearch.common.validation import (
     unique_records,
 )
 
-from . import moe_windows
+from . import moe_windows, rl
 from .log_adapters import request_records, training_log
 from .serving.sweep import evaluate_window, validate_policy
 
 TRAINING = "hyperparallel-rank-v1"
 SERVING = "vllm-ascend-request-v1"
+RL = "rl-iteration-v1"
 
 
 def validate_evidence(measurement: dict, objective: dict) -> str:
@@ -51,13 +52,14 @@ def validate_evidence(measurement: dict, objective: dict) -> str:
             finite_number(row["global_model_flops"], "global_model_flops")
         if latency and len(updates) != 1:
             raise ValueError("Caller latency requires one full update per window")
-        supported.add("peak_memory_bytes")
-        if not any(
-            c["metric"] == "peak_memory_bytes" and c["op"] == "<=" for c in constraints
-        ):
-            raise ValueError("Training evidence requires a peak memory limit")
         boundary = "complete_optimizer_update"
         primary, unit = "effective_tokens_per_second", "tokens/s"
+    elif policy.get("format") == RL:
+        rl.validate_iteration_policy(policy)
+        boundary = "complete_rl_iteration"
+        primary, unit = "accepted_samples_per_second", "samples/s"
+        if metric != primary:
+            raise ValueError("RL evidence requires accepted_samples_per_second")
     elif policy.get("format") == SERVING:
         exact_fields(
             policy,
@@ -84,6 +86,12 @@ def validate_evidence(measurement: dict, objective: dict) -> str:
         raise ValueError("Objective or boundary does not match raw evidence")
     if objective["direction"] != ("minimize" if latency else "maximize"):
         raise ValueError("Objective direction does not match raw evidence")
+    if policy["format"] in (TRAINING, RL):
+        supported.add("peak_memory_bytes")
+        if not any(
+            c["metric"] == "peak_memory_bytes" and c["op"] == "<=" for c in constraints
+        ):
+            raise ValueError("Training and RL evidence requires a peak memory limit")
     if any(c["metric"] not in supported for c in constraints):
         raise ValueError("Cannot compute constraint from raw evidence")
     return "ms" if latency else unit
@@ -136,16 +144,18 @@ def recompute_windows(
     """Return ordinary benchmark inputs plus receipts without copying request data."""
     exact_fields(raw, {"unit", "windows"}, "window raw_metrics")
     fields = {"artifact_id", "log"}
-    training = policy["format"] == TRAINING
+    kind = policy["format"]
     if policy["format"] == SERVING:
         fields.add("replay_id")
     receipts = []
     latency = metric == "latency"
     for window in unique_records(raw["windows"], fields, "window", "artifact_id"):
         log = window["log"]
-        if training:
+        if kind == TRAINING:
             result = _training_window(log, policy, devices, latency)
-        elif policy["format"] == moe_windows.FORMAT:
+        elif kind == RL:
+            result = rl.review_iteration_window(log, policy, devices)
+        elif kind == moe_windows.FORMAT:
             result = moe_windows.launch(log, policy, devices)
         else:
             result = _serving_window(window, policy, latency)
@@ -157,7 +167,7 @@ def recompute_windows(
             }
         )
     constraints = {}
-    if training:
+    if kind in (TRAINING, RL):
         constraints["peak_memory_bytes"] = max(r["peak_memory_bytes"] for r in receipts)
     return {
         "unit": raw["unit"],

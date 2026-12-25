@@ -11,6 +11,7 @@ from workflow_samples import (
     kernel_replay,
     raw_caller,
     replay_spec,
+    rl_replay,
     training_windows,
 )
 
@@ -511,3 +512,25 @@ def test_environment_id_cannot_be_used_as_another_run_receipt(reverse):
     runs = [control, treatment]
     with pytest.raises(ValueError, match="Duplicate"):
         transfer.compare(plan, runs[::-1] if reverse else runs)
+
+
+def test_held_out_rl_plan_is_checked_before_search_and_replayed():
+    plan = plan_v2()
+    spec = rl_replay()
+    data = spec["trials"][1]["evidence"]["benchmark"]
+    task = plan["tasks"][0]
+    task.update(
+        {
+            field: data[field]
+            for field in ("objective", "workload", "measurement", "task_id")
+        },
+        unit="samples/s",
+    )
+    run = observed_run(plan, "treatment")
+    run.update(task_id=task["task_id"], trials=spec["trials"])
+    result = transfer.compare(plan, [run])
+    assert result["pairs"][0]["treatment"]["best_median"] == pytest.approx(16 / 0.9)
+    assert result["pair_counts"] == {"unpaired": 1}
+    task["measurement"]["evidence"]["max_stale_ratio"] = 1.1
+    with pytest.raises(ValueError, match="max_stale_ratio"):
+        transfer.compare(plan, [])

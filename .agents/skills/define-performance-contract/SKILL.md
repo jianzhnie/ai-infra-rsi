@@ -32,6 +32,8 @@ description: 在测量前固定工作负载、计时边界、指标方向和通�
 5. 为每个 arm 分配唯一 `(code_revision, config_hash)`；同 commit 不同配置是合法实验。逐 arm 保存实际环境，不以共享环境描述代替采集。
 6. 将契约交给 Benchmark v2 和验证报告使用；契约变化视为新实验并重新跑 baseline。
 
+RL 采用 `accepted_samples_per_second` 和 `complete_rl_iteration`。按[原始窗口规则](../../../docs/validation.md#从原始窗口复算)预先冻结策略版本、奖励语义、生成样本数、有效 token 数、最低接受率、最高过期率和显存上限。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

@@ -16,6 +16,13 @@ from .kernel_cases import review_kernel
 
 TRAINING = {"loss", "grad", "recovery"}
 SERVING = {"quality", "tail_latency", "failure_rate"}
+RL = {
+    "reward_quality",
+    "policy_freshness",
+    "train_infer_consistency",
+    "training_semantics",
+    "recovery",
+}
 KERNEL = {"numerics", "dispatch", "representative_shapes"}
 
 
@@ -38,13 +45,16 @@ def required_gates(record: dict) -> set[str]:
         gates = TRAINING
     elif metric == "goodput" and direction == "maximize":
         gates = SERVING
+    elif metric == "accepted_samples_per_second" and direction == "maximize":
+        gates = RL
     else:
         raise ValueError(
-            "Expected throughput or goodput maximization, or caller latency minimization"
+            "Expected throughput, goodput or accepted sample maximization, or caller latency minimization"
         )
     expected = {
         "effective_tokens_per_second": "complete_optimizer_update",
         "goodput": "request_window",
+        "accepted_samples_per_second": "complete_rl_iteration",
     }.get(metric)
     if expected and record["measurement"]["boundary"] != expected:
         raise ValueError(f"Expected measurement boundary {expected}")

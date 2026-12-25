@@ -27,6 +27,8 @@ description: 分解强化学习整轮的采样、奖励、训练和权重同步�
 
 运行 `python3 -m autoresearch.performance rl-iteration iterations.json` 做离线汇总。该工具不采集真实 verl/MindSpeed 数据。
 
+用于独立 A/B 的每个窗口从固定策略开始，只取一个完整迭代。按[原始窗口规则](../../../docs/validation.md#从原始窗口复算)保存五阶段区间、样本去向、有效 token 数、峰值显存和奖励语义标识。不能用多个阶段时长之和代替墙钟。
+
 <!-- BEGIN ACCEPTANCE -->
 ## 验收标准
 

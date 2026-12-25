@@ -26,7 +26,7 @@ python3 -m autoresearch.workflow.task_results compare contract.json baseline.jso
 python3 -m autoresearch.workflow.benchmark report.json
 ```
 
-Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`mfu`、`goodput`、`latency`、`peak_memory_bytes`，由 `objective.direction` 明确方向。v2 根字段为 `version`、`task_id`、`objective`、`workload`、`measurement`、`arms`：
+Benchmark v1 保持 latency 协议；v2 支持 `effective_tokens_per_second`、`mfu`、`goodput`、`accepted_samples_per_second`、`latency`、`peak_memory_bytes`，由 `objective.direction` 明确方向。v2 根字段为 `version`、`task_id`、`objective`、`workload`、`measurement`、`arms`：
 
 - arms 依次包含 baseline 和 candidate；每个 arm 记录 `code_revision`、64 位 `config_hash` 和实际环境，允许同 commit 不同配置。
 - 正式测量至少三次，样本数与 repeats 一致且关闭 profiler；常规样本模式的主指标位于 `raw_metrics.samples`。
@@ -53,11 +53,24 @@ python3 -m autoresearch.workflow.benchmark .agents/skills/compare-performance-ru
 | --- | --- | --- |
 | 训练 `effective_tokens_per_second` ↑ | `complete_optimizer_update` | 全局有效 token 总数除以逐步最慢 rank 耗时之和，单位 `tokens/s` |
 | 服务 `goodput` ↑ | `request_window` | 同时满足全部已启用 SLO 的成功请求数除以排空窗口秒数，单位 `requests/s` |
+| RL `accepted_samples_per_second` ↑ | `complete_rl_iteration` | 单次完整迭代接受的样本数除以起止时间差，单位 `samples/s` |
 | 训练算子 `latency` ↓ | `complete_optimizer_update` | 每窗恰好一个完整更新，取最慢 rank 耗时，单位 `ms` |
 | 服务算子 `latency` ↓ | `end_to_end_request` | 每窗成功请求的端到端 P99，单位 `ms`。跨窗取这些 P99 的中位数，不能解读为所有请求的总体 P99 |
 | 昇腾 MoE 前向 `latency` ↓ | `moe_forward` | 每步取 rank 最大耗时，同一启动内拼接计时步，再按预设分位数生成一个 ms 样本 |
 
-**训练**　`format` 取 `hyperparallel-rank-v1`。按步号顺序给出 `updates`，每项包含 `step`、`global_effective_tokens` 和 `global_model_flops`。每窗的 [log](../.agents/skills/compute-model-mfu/templates/training-log.json) 须匹配完整清单和设备数，拒绝首尾截断、跳步、缺 rank 和全局工作量漂移。对齐各步起点，计时区间不能重叠。必须约束 `peak_memory_bytes <= 上限`，每组使用所有步、rank 和窗口的最高字节数。原始模式仅支持主指标约束和训练显存约束。
+**训练**　`format` 取 `hyperparallel-rank-v1`。按步号顺序给出 `updates`，每项包含 `step`、`global_effective_tokens` 和 `global_model_flops`。每窗的 [log](../.agents/skills/compute-model-mfu/templates/training-log.json) 须匹配完整清单和设备数，拒绝首尾截断、跳步、缺 rank 和全局工作量漂移。对齐各步起点，计时区间不能重叠。必须约束 `peak_memory_bytes <= 上限`，每组使用所有步、rank 和窗口的最高字节数。训练原始窗口支持主指标和显存约束。
+
+**RL**　仅接受原始窗口。在 `measurement.evidence` 中将 `format` 设为 `rl-iteration-v1`，预先固定正整数 `policy_version`、`generated_samples`、`effective_tokens` 和奖励语义标识 `reward_semantics_hash`。事先确定 `max_stale_ratio`、`min_acceptance_ratio`，二者均为 0 到 1 的比例，等于门槛可通过。每次从同一策略版本独立采集一个完整迭代。只比较相同生成预算和有效训练 token 数的窗口。
+
+每窗 `log` 给出 `device_count`、`reward_semantics_hash`、`effective_tokens`、`peak_memory_bytes` 和一个 `iteration`。其中 `iteration` 沿用 `rl-iteration` 的单条记录，包含 rollout、reward、logprob、update 和 weight_sync 五个区间。阶段可以重叠，分母包含空闲和权重同步。接受数与过期数之和不能超过生成数。接受数可以为零，任一窗口违反预设比例或显存上限都不能采用候选。还须独立复核下表的五项语义检查。
+
+在仓库根目录运行以下合成回放。第一项 OOM 的 60 秒计入预算，第二项完成后首次确认时间为 120 秒。这里仅演示计时与判定逻辑。
+
+```bash
+work=$(mktemp -d)
+PYTHONPATH=tests python3 -S -c 'from workflow_samples import rl_replay; import json; print(json.dumps(rl_replay()))' > "$work/replay.json"
+python3 -S -m autoresearch.workflow.replay "$work/replay.json"
+```
 
 **服务**　例如预先固定下列 `measurement.evidence`。每个窗口另填同一 `replay_id` 和[请求日志](../.agents/skills/optimize-serving-scheduler/templates/serving-log.json)。日志里的请求 ID 集合必须完整，完成顺序可变。示例日志中有一次超时，按下列策略会被拒绝。
 
@@ -112,9 +125,10 @@ python3 -m autoresearch.workflow.transfer plan.json runs.json
 | --- | --- | --- | --- |
 | 训练 | `effective_tokens_per_second` 越高越好 | `complete_optimizer_update` | `loss`、`grad`、`recovery` 和显存上限 |
 | 服务 | `goodput` 越高越好 | `request_window` | `quality`、`tail_latency`、`failure_rate` |
+| RL | `accepted_samples_per_second` 越高越好 | `complete_rl_iteration` | `reward_quality`、`policy_freshness`、`train_infer_consistency`、`training_semantics`、`recovery` 和显存上限 |
 | 算子回接 | `latency` 越低越好 | 训练用 `complete_optimizer_update`，服务用 `end_to_end_request` | 继承对应调用方的全部要求，另查 `numerics`、`dispatch`、`representative_shapes` |
 
-训练显存上限写入 `objective.constraints`，约束为 `peak_memory_bytes <= 上限`。所有计划都显式填写最小相对改善与最大波动。把训练采样规则、服务请求轨迹和 SLO、算子布局与精度等纳入各自的工作负载标识。换口径时重建计划和基线。
+训练和 RL 的显存上限写入 `objective.constraints`，约束为 `peak_memory_bytes <= 上限`。所有计划都显式填写最小相对改善与最大波动。把训练采样规则、服务请求轨迹和 SLO、算子布局与精度等纳入各自的工作负载标识。换口径时重建计划和基线。
 
 **固定版本**　预检返回 `plan_sha256`。在每组搜索启动前保存这份摘要，复核时沿用原值。摘要按排序后的紧凑 UTF-8 JSON 计算，换行、缩进和对象键顺序不影响它。修改预算、阈值或任务集合后需要新计划。摘要只能检查记录一致性，不能证明计划在运行前就已冻结。
 
@@ -172,7 +186,7 @@ python3 -m autoresearch.workflow.benchmark "$caller" --microbenchmark "$cases/bi
 
 ### 算子回接的逐形状复核
 
-训练吞吐只接受 `complete_optimizer_update`，服务达标吞吐只接受 `request_window`。这两条计时边界在回放与迁移中相同。单独运行 Benchmark v2 可以检查其他计时窗口，不能把结果直接当成整机验收。
+训练吞吐只接受 `complete_optimizer_update`，服务达标吞吐只接受 `request_window`。RL 只接受 `complete_rl_iteration`。回放与迁移使用相同的计时边界。单独运行 Benchmark v2 可以检查其他计时窗口，不能把结果直接当成整机验收。
 
 第二版迁移计划的延迟任务必须声明 `kernel_cases`。回放和第一版计划的延迟任务在启用原始窗口时同样必须声明，旧样本模式可选。每个 `case_id` 绑定实际形状、布局、精度和适用的前反向路径，并预先给出独立参考 `reference_id`、最大绝对误差 `max_abs_error`、调用方延迟最大相对退化 `max_relative_regression`。例如 `0.05` 允许最多 5% 退化。不同输入下的阈值需分别给出。
 
