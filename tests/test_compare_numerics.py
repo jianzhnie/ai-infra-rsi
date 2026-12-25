@@ -202,3 +202,77 @@ def test_hash_diffs_are_shared_by_classification_and_report(tmp_path) -> None:
     assert rows[0][2:4] == ("diff", {"Output hash": 0.5})
     report = compare.generate_html(rows, "a", "b")
     assert report.count("color: rgb(248,80,80)") == 2
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        log(mean="nan"),
+        log(mean="-inf"),
+        log(output_hash="4,nan"),
+        log(output_hash="inf"),
+        "[empty]\n",
+        "[shape]\n Shape: (1,)\n",
+    ],
+)
+def test_missing_or_nonfinite_pair_does_not_count_as_a_match(tmp_path, text):
+    a, b = entries(tmp_path, log("other") + text, log("other") + text)
+    rows = compare.match_entries(a, b)
+    assert [row[2] for row in rows] == ["match", "unverified"]
+    html = compare.generate_html(rows, "a", "b")
+    assert "1 unverified" in html and "Show unverified" in html
+
+
+def test_stats_pass_needs_a_real_signature(tmp_path):
+    a, b = entries(
+        tmp_path, log("a/op_0_mul", output_hash=""), log("b/op_0_mul", output_hash="")
+    )
+    assert [r[2] for r in compare.match_entries(a, b)] == ["eager_only", "traced_only"]
+
+
+@pytest.mark.parametrize("bad", ["Mean: 0.0", "Phase: forward", "Output hash: 4.0"])
+def test_repeated_field_does_not_erase_difference(tmp_path, bad):
+    a, b, out = tmp_path / "a", tmp_path / "b", tmp_path / "r.html"
+    a.write_text(log())
+    b.write_text(log(mean="1.0") + "  " + bad + "\n")
+    out.write_text("old report")
+    result = run(a, b, "-o", out, "--overwrite")
+    assert result.returncode != 0 and f"{b}:11" in result.stderr
+    assert "Traceback" not in result.stderr
+    assert out.read_text() == "old report"
+
+
+@pytest.mark.parametrize("override", ["garbled", ",b", "a,b,c", "a,b\na,c", "a, "])
+def test_invalid_manual_mapping_is_not_silently_ignored(tmp_path, override):
+    a, b, pairs = tmp_path / "a", tmp_path / "b", tmp_path / "map.csv"
+    entries(tmp_path, log("a"), log("b"))
+    pairs.write_text("# forced matches\n" + override)
+    output = tmp_path / "diff.html"
+    result = run(
+        a.with_suffix(".log"), b.with_suffix(".log"), "--override", pairs, "-o", output
+    )
+    assert result.returncode != 0 and str(pairs) in result.stderr
+    assert "Traceback" not in result.stderr and not output.exists()
+
+
+def test_cli_and_string_api_render_identical_reports_with_quoted_keys(tmp_path):
+    left, right = entries(tmp_path, log("op,a"), log("op,b", phase="backward"))
+    pairs = tmp_path / "map.csv"
+    pairs.write_text('"op,a", "op,b"\n')
+    output = tmp_path / "diff.html"
+    result = run(
+        tmp_path / "a.log", tmp_path / "b.log", "--override", pairs, "-o", output
+    )
+    assert result.returncode == 0, result.stderr
+    excluded = {"aten.empty", "aten.detach"}
+    rows = compare.match_entries(left, right, overrides={"op,a": "op,b"})
+    assert output.read_text() == compare.generate_html(
+        rows, "a", "b", skipped1=excluded, skipped2=excluded
+    )
+    assert "manual override" in output.read_text()
+
+
+def test_no_traceback_on_missing_numerics_input(tmp_path):
+    result = run(tmp_path / "missing", tmp_path / "missing2", "-o", tmp_path / "r.html")
+    assert result.returncode != 0 and "missing" in result.stderr
+    assert "Traceback" not in result.stderr

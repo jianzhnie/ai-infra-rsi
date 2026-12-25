@@ -97,10 +97,8 @@ def _hash_intensity(e_val: str, t_val: str) -> float | None:
     max_rd = 0.0
     for a_s, b_s in zip(ev, tv, strict=True):
         # ``nan`` shows up for async-collective outputs that haven't
-        # synced yet (the destination buffer is uninitialized).  Two
-        # NaNs side-by-side = both sides observed the same unsynced
-        # bucket → treat as matching.  One side NaN + one numeric =
-        # structural mismatch.
+        # synced yet. Equal NaN positions have no measurable delta,
+        # but _compare_pair marks these rows unverified.
         a_nan = a_s == "nan"
         b_nan = b_s == "nan"
         if a_nan or b_nan:
@@ -115,6 +113,18 @@ def _hash_intensity(e_val: str, t_val: str) -> float | None:
         if rd > max_rd:
             max_rd = rd
     return max_rd
+
+
+def _finite_readings(entry: OpEntry) -> bool:
+    # Shape alone and matching nonfinite readings carry no parity evidence.
+    values = [v for label, v in entry.stats.items() if label != "Shape"]
+    for hashes in (entry.output_hash, entry.input_hashes):
+        if hashes:
+            values.extend(hashes.split(","))
+    try:
+        return bool(values) and all(math.isfinite(float(value)) for value in values)
+    except ValueError:
+        return False
 
 
 def _compare_pair(left: OpEntry, right: OpEntry) -> tuple[str, dict[str, float]]:
@@ -135,7 +145,11 @@ def _compare_pair(left: OpEntry, right: OpEntry) -> tuple[str, dict[str, float]]
     changed = left.phase != right.phase or any(
         error > DIFF_THRESHOLD for error in diffs.values()
     )
-    return ("diff" if changed else "match"), diffs
+    if changed:
+        return "diff", diffs
+    if not _finite_readings(left) or not _finite_readings(right):
+        return "unverified", diffs
+    return "match", diffs
 
 
 def match_entries(
@@ -189,7 +203,8 @@ def match_entries(
     Returns:
         List of ``(eager_entry | None, traced_entry | None, status,
         diffs, match_strategy)`` tuples. ``status`` is one of
-        ``"match"``, ``"diff"``, ``"eager_only"``, ``"traced_only"``.
+        ``"match"``, ``"diff"``, ``"unverified"`` (missing or nonfinite
+        readings), ``"eager_only"``, ``"traced_only"``.
         ``match_strategy`` records which pass paired the entries:
         ``"override"``, ``"exact"``, ``"fuzzy"``, ``"stats"``, or
         ``""`` for only-side rows. Eager-side entries appear in their
@@ -205,7 +220,9 @@ def match_entries(
         available = defaultdict(deque)
         for j, right in enumerate(traced):
             if j not in used:
-                available[right_key(right)].append(j)
+                key = right_key(right)
+                if key is not None:
+                    available[key].append(j)
         for i, left in enumerate(eager):
             if i in pairs:
                 continue
@@ -220,14 +237,21 @@ def match_entries(
 
     def automatic(strategy, key):
         def phase_key(entry):
-            return entry.phase, key(entry)
+            signature = key(entry)
+            return (entry.phase, signature) if signature is not None else None
 
         pair_pass(strategy, phase_key, phase_key)
 
     automatic("exact", lambda e: _strip_root_class_prefix(e.key))
     automatic("fuzzy", lambda e: _fuzzy_key(e.key))
 
-    def _stats_key(entry: OpEntry) -> tuple[str, str, str]:
+    def _stats_key(entry: OpEntry) -> tuple[str, str, str] | None:
+        if (
+            not entry.stats.get("Shape")
+            or not entry.output_hash
+            or not _finite_readings(entry)
+        ):
+            return None
         op_type = (
             _fuzzy_key(entry.key).split("/")[-1] if "/" in entry.key else entry.key
         )

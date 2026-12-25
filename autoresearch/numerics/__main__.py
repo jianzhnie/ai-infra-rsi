@@ -7,11 +7,52 @@
 """Compare two activation logs and write a self-contained HTML report."""
 
 import argparse
+import csv
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from autoresearch.common.validation import output_aliases_input
 
-from . import generate_html, match_entries, parse_log
+from . import match_entries, parse_log
+from .report import iter_html
+
+
+def _read_overrides(path: Path) -> dict[str, str]:
+    overrides = {}
+    with path.open(encoding="utf-8", newline="") as stream:
+        for number, raw in enumerate(stream, 1):
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            try:
+                fields = next(csv.reader([line], skipinitialspace=True, strict=True))
+            except csv.Error as exc:
+                raise ValueError(f"{path}:{number}: invalid override: {exc}") from exc
+            if len(fields) != 2 or not all(field.strip() for field in fields):
+                raise ValueError(f"{path}:{number}: expected two nonempty CSV keys")
+            left, right = (field.strip() for field in fields)
+            if left in overrides:
+                raise ValueError(f"{path}:{number}: duplicate override for {left}")
+            overrides[left] = right
+    return overrides
+
+
+def _write_report(output: Path, chunks, overwrite: bool) -> None:
+    if not overwrite:
+        with output.open("x", encoding="utf-8") as stream:
+            stream.writelines(chunks)
+        return
+    # Preserve the previous report even if a later row cannot be rendered.
+    with NamedTemporaryFile(
+        "w", dir=output.parent, encoding="utf-8", delete=False
+    ) as stream:
+        temporary = Path(stream.name)
+        try:
+            stream.writelines(chunks)
+            stream.close()
+            temporary.replace(output)
+        finally:
+            temporary.unlink(missing_ok=True)
 
 
 def main():
@@ -51,26 +92,25 @@ def main():
     )
     args = parser.parse_args()
 
+    try:
+        _compare(args)
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+
+def _compare(args):
     output = Path(args.output)
     inputs = [Path(args.eager), Path(args.traced)]
     if args.override:
         inputs.append(Path(args.override))
     if output_aliases_input(output, inputs):
-        parser.error("output must not replace an input log or override file")
+        raise ValueError("output must not replace an input log or override file")
     if output.exists() and not args.overwrite:
-        parser.error("output already exists; use a new path or --overwrite")
+        raise ValueError("output already exists; use a new path or --overwrite")
 
-    overrides: dict[str, str] = {}
+    overrides = {}
     if args.override:
-        with open(args.override, encoding="utf-8") as f:
-            for raw in f:
-                line = raw.strip()
-                if not line or line.startswith("#"):
-                    continue
-                parts = line.split(",", 1)
-                if len(parts) != 2:
-                    continue
-                overrides[parts[0].strip()] = parts[1].strip()
+        overrides = _read_overrides(Path(args.override))
         print(f"Loaded {len(overrides)} override(s) from {args.override}")
 
     eager, skipped_eager = parse_log(args.eager)
@@ -79,11 +119,11 @@ def main():
         if not entries or not any(
             entry.stats or entry.output_hash or entry.input_hashes for entry in entries
         ):
-            parser.error(f"no captured activation statistics in {path}")
+            raise ValueError(f"no captured activation statistics in {path}")
         if any(entry.phase not in {"forward", "backward"} for entry in entries):
-            parser.error(f"unsupported activation phase in {path}")
+            raise ValueError(f"unsupported activation phase in {path}")
     results = match_entries(eager, traced, overrides=overrides)
-    html_content = generate_html(
+    chunks = iter_html(
         results,
         args.eager,
         args.traced,
@@ -93,8 +133,7 @@ def main():
         skipped2=skipped_traced,
     )
 
-    with output.open("w" if args.overwrite else "x", encoding="utf-8") as f:
-        f.write(html_content)
+    _write_report(output, chunks, args.overwrite)
     print(f"Wrote {args.output} ({len(results)} entries)")
 
 

@@ -9,6 +9,7 @@
 import html
 import math
 from collections import Counter
+from collections.abc import Iterator
 
 from .logs import STAT_FIELDS
 from .matching import DIFF_THRESHOLD
@@ -110,6 +111,21 @@ def generate_html(
     Returns:
         Complete HTML document as a string.
     """
+    return "".join(
+        iter_html(results, eager_path, traced_path, name1, name2, skipped1, skipped2)
+    )
+
+
+def iter_html(
+    results,
+    eager_path,
+    traced_path,
+    name1: str = "run1",
+    name2: str = "run2",
+    skipped1: set[str] | None = None,
+    skipped2: set[str] | None = None,
+) -> Iterator[str]:
+    """Emit the document in row-sized pieces for large CLI reports."""
     # HTML-escape user-provided names since they go into the document
     # body and attribute values.
     name1_safe = html.escape(name1)
@@ -167,7 +183,6 @@ def generate_html(
     table_header = "".join(f"<th>{label}</th>" for label in headers)
 
     def make_table(entries, section_id):
-        rows: list[str] = []
         for idx, (e, t, status, diffs, strategy) in enumerate(entries):
             row_id = f"{section_id}_{idx}"
 
@@ -175,6 +190,8 @@ def generate_html(
                 cls = "eager-only"
             elif status == "traced_only":
                 cls = "traced-only"
+            elif status == "unverified":
+                cls = "unverified"
             elif status == "diff":
                 cls = "has-diff"
             else:
@@ -259,14 +276,15 @@ def generate_html(
                 "fuzzy": "fuzzy op key",
                 "stats": "stats",
             }.get(strategy, "")
+            if status == "unverified":
+                strategy_label += " · unverified"
             strategy_html = (
                 f'<span class="strategy strategy-{strategy}">{strategy_label}</span>'
                 if strategy
                 else ""
             )
 
-            rows.append(
-                f"""
+            yield f"""
             <tr class="op-row {cls}" data-row-id="{row_id}"
                 onmouseenter="highlight('{row_id}')"
                 onmouseleave="unhighlight('{row_id}')">
@@ -291,11 +309,8 @@ def generate_html(
               <td>{t_phase}</td>
               {"".join(traced_cells[1:])}
             </tr>"""
-            )
 
-        return "\n".join(rows)
-
-    return f"""<!DOCTYPE html>
+    yield f"""<!DOCTYPE html>
 <html>
 <head>
 <meta charset="utf-8">
@@ -308,6 +323,7 @@ def generate_html(
   .summary {{ background: #16213e; padding: 12px 18px; border-radius: 8px; margin-bottom: 20px; display: inline-block; }}
   .summary span {{ margin-right: 20px; }}
   .match-count {{ color: #4ade80; }}
+  .unverified .match-cell {{ color: #fbbf24; }}
   .diff-count {{ color: #f87171; }}
   .only-count {{ color: #fbbf24; }}
   table {{ border-collapse: collapse; width: 100%; margin-bottom: 20px; }}
@@ -431,9 +447,10 @@ def generate_html(
 <body>
 <h1>Numerics Comparison: {name1_safe} vs {name2_safe}</h1>
 <p>Diagnostic statistics only. Matched norms do not prove tensor equality or numerical correctness.
-Matching is heuristic; inspect unmatched and excluded operations. Exit code reports tool execution, not parity.</p>
+Unverified pairs have missing or invalid readings. Matching is heuristic; inspect unmatched and excluded operations. Exit code reports tool execution, not parity.</p>
 <div class="summary">
   <span class="match-count">✓ {counts["match"]} matched</span>
+  <span class="only-count">? {counts["unverified"]} unverified</span>
   <span class="diff-count">✗ {counts["diff"]} diffs</span>
   <span class="only-count">← {counts["eager_only"]} {name1_safe} only</span>
   <span class="only-count">→ {counts["traced_only"]} {name2_safe} only</span>
@@ -443,6 +460,7 @@ Matching is heuristic; inspect unmatched and excluded operations. Exit code repo
 
 <div class="filter-bar">
   <label><input type="checkbox" checked onchange="toggleClass('all-match', this.checked)"> Show matched</label>
+  <label><input type="checkbox" checked onchange="toggleClass('unverified', this.checked)"> Show unverified</label>
   <label><input type="checkbox" checked onchange="toggleClass('has-diff', this.checked)"> Show diffs</label>
   <label><input type="checkbox" checked onchange="toggleClass('eager-only', this.checked)"> Show {name1_safe}-only</label>
   <label><input type="checkbox" checked onchange="toggleClass('traced-only', this.checked)"> Show {name2_safe}-only</label>
@@ -463,7 +481,9 @@ Matching is heuristic; inspect unmatched and excluded operations. Exit code repo
       <tr>
         {table_header}
       </tr>
-      {make_table(fwd, "fwd")}
+      """
+    yield from make_table(fwd, "fwd")
+    yield f"""
     </table>
   </div>
 </div>
@@ -475,105 +495,107 @@ Matching is heuristic; inspect unmatched and excluded operations. Exit code repo
       <tr>
         {table_header}
       </tr>
-      {make_table(bwd, "bwd")}
+      """
+    yield from make_table(bwd, "bwd")
+    yield """
     </table>
   </div>
 </div>
 
 
 <script>
-function highlight(rowId) {{
+function highlight(rowId) {
   document.querySelectorAll('[data-row-id="' + rowId + '"]').forEach(
     el => el.classList.add('highlighted'));
-}}
-function unhighlight(rowId) {{
+}
+function unhighlight(rowId) {
   document.querySelectorAll('[data-row-id="' + rowId + '"]').forEach(
     el => el.classList.remove('highlighted'));
-}}
-function toggleSection(id) {{
+}
+function toggleSection(id) {
   const el = document.getElementById(id);
   const toggle = document.getElementById(id + '-toggle');
-  if (el.classList.contains('collapsed')) {{
+  if (el.classList.contains('collapsed')) {
     el.classList.remove('collapsed');
     toggle.textContent = '▼';
-  }} else {{
+  } else {
     el.classList.add('collapsed');
     toggle.textContent = '▶';
-  }}
-}}
+  }
+}
 // Two independent filters can hide a row: the category checkboxes
 // (toggleClass) and the regex op-filter (applyOpFilter).  Each
 // maintains its own ``data-hidden-by-*`` attribute; a row is shown
 // only when neither flag is set.
-function _setHide(el, key, hide) {{
-  if (hide) {{
+function _setHide(el, key, hide) {
+  if (hide) {
     el.dataset['hideBy' + key] = '1';
-  }} else {{
+  } else {
     delete el.dataset['hideBy' + key];
-  }}
+  }
   const hidden = el.dataset.hideByCategory || el.dataset.hideByOpFilter;
   el.style.display = hidden ? 'none' : '';
-}}
-function toggleClass(cls, show) {{
-  document.querySelectorAll('.op-row.' + cls).forEach(el => {{
+}
+function toggleClass(cls, show) {
+  document.querySelectorAll('.op-row.' + cls).forEach(el => {
     _setHide(el, 'Category', !show);
-  }});
-}}
+  });
+}
 // Compile ``pattern`` as a regex and hide any row whose ``op`` key
 // (eager or traced, since paired-rows share both) doesn't match.
 // Paired rows are two ``<tr>``s sharing the same ``data-row-id``;
 // we hide both members together by row id.
 let _opFilterTimer = null;
-function applyOpFilter(pattern) {{
+function applyOpFilter(pattern) {
   // Debounce so typing isn't laggy on large tables.
   if (_opFilterTimer) clearTimeout(_opFilterTimer);
   _opFilterTimer = setTimeout(() => _applyOpFilterNow(pattern), 60);
-}}
-function _applyOpFilterNow(pattern) {{
+}
+function _applyOpFilterNow(pattern) {
   const status = document.getElementById('op-filter-status');
   const pat = (pattern || '').trim();
   let re = null;
-  if (pat) {{
-    try {{
+  if (pat) {
+    try {
       re = new RegExp(pat, 'i');
       status.textContent = '';
       status.style.color = '#888';
-    }} catch (err) {{
+    } catch (err) {
       status.textContent = 'invalid regex: ' + err.message;
       status.style.color = '#f87171';
       return;
-    }}
-  }} else {{
+    }
+  } else {
     status.textContent = '';
-  }}
+  }
   // Group rows by data-row-id so paired ``<tr>``s hide together.
   const groups = new Map();
-  document.querySelectorAll('.op-row').forEach(el => {{
+  document.querySelectorAll('.op-row').forEach(el => {
     const id = el.dataset.rowId;
     if (!groups.has(id)) groups.set(id, []);
     groups.get(id).push(el);
-  }});
+  });
   let kept = 0, total = 0;
-  for (const [id, els] of groups) {{
+  for (const [id, els] of groups) {
     total += 1;
     // Pull the key text from whichever row has the key-cell (rowspan=2).
     let keyText = '';
-    for (const el of els) {{
+    for (const el of els) {
       const kc = el.querySelector('.key-cell');
-      if (kc) {{ keyText = kc.textContent || ''; break; }}
-    }}
+      if (kc) { keyText = kc.textContent || ''; break; }
+    }
     const hide = re ? !re.test(keyText) : false;
     if (!hide) kept += 1;
     for (const el of els) _setHide(el, 'OpFilter', hide);
-  }}
-  if (re) {{
+  }
+  if (re) {
     status.textContent = kept + ' / ' + total + ' rows match';
-  }}
-}}
-function toggleIH(el) {{
+  }
+}
+function toggleIH(el) {
   el.classList.toggle('collapsed');
   el.classList.toggle('expanded');
-}}
+}
 </script>
 </body>
 </html>"""

@@ -36,6 +36,8 @@ python3 -m autoresearch.numerics baseline.log candidate.log -o comparison.html
 
 [logs.py](numerics/logs.py) 读取逐算子日志，[matching.py](numerics/matching.py) 按人工指定、精确键、模糊键、统计签名依次配对并计算误差，[report.py](numerics/report.py) 生成自包含 HTML。Python 调用方可从 `autoresearch.numerics` 导入 `parse_log`、`match_entries` 和 `generate_html`。
 
+CLI 按行写入 HTML，配对仍需保留两组算子记录。`generate_html` 继续返回完整字符串。消费 `match_entries` 的代码应将新增的 `unverified` 归入待核查项，只有 `match` 表示已比较的统计量在显示阈值内一致。缺测和相同的非有限值都不能证明数值一致。
+
 逐算子比较使用对称相对误差。交换两次运行的顺序不改变同一对数值的误差。Benchmark 的相对改善率以基线为分母，保留方向。两者分别计算。
 
 ## GPU 微基准

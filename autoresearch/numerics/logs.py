@@ -51,6 +51,16 @@ class OpEntry:
     input_producers: str = ""
 
 
+_CAPTURE_FIELDS = {
+    *STAT_FIELDS,
+    "Location",
+    "Phase",
+    "Output hash",
+    "Input hashes",
+    "Input producers",
+}
+
+
 def parse_log(path: str | Path) -> tuple[list[OpEntry], set[str]]:
     """Parse an activation log file.
 
@@ -80,12 +90,14 @@ def parse_log(path: str | Path) -> tuple[list[OpEntry], set[str]]:
     skipped: set[str] = set()
     current: OpEntry | None = None
     with open(path, encoding="utf-8") as f:
-        for line in f:
+        seen = set()
+        for line_number, line in enumerate(f, start=1):
             m = re.match(r"^\[(.+)\]", line)
             if m:
                 if current:
                     entries.append(current)
                 current = OpEntry(key=m.group(1))
+                seen.clear()
             elif line.startswith("Excluded ops dispatched:"):
                 payload = line.partition(":")[2].strip()
                 if payload and payload != "(none)":
@@ -94,8 +106,13 @@ def parse_log(path: str | Path) -> tuple[list[OpEntry], set[str]]:
                     )
             elif current:
                 label, separator, value = line.strip().partition(":")
-                if not separator:
+                if not separator or label not in _CAPTURE_FIELDS:
                     continue
+                if label in seen:
+                    raise ValueError(
+                        f"{path}:{line_number}: duplicate {label} in [{current.key}]"
+                    )
+                seen.add(label)
                 value = value.strip()
                 if label in STAT_FIELDS:
                     if value:
